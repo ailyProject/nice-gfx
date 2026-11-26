@@ -294,9 +294,11 @@ Surface *acquireFrameSurface(const Surface *a,const Surface *b,const Surface *c,
 // subsequent frames. No additional surface allocation or clock freezing occurs.
 Surface *captureGestureSurface(bool &geometryPrepared) {
   ProfileTimer captureTimer(*this,&RuntimeStats::captureMicros);
-  const bool pairedFade=snapshotTransition&&snapshotPhase==TransitionPhase::Paired&&transition.config.effect==TransitionEffect::Fade;
-  if((!pairedFade&&(!groupMotion.active||!groupMotion.prepared))||!snapshotTransition||snapshotPhase!=TransitionPhase::Paired||
-     surfaces.size()<2||snapshotPressed>=0||snapshotInput||snapshotKeyboard.visible||styledFocus()||behaviorVisualMoving()||snapshotAnimationSurface)return nullptr;
+  const bool paired=snapshotPhase==TransitionPhase::Paired;
+  const bool cachedFade=paired&&transition.config.effect==TransitionEffect::Fade;
+  const bool cachedZoom=transition.config.effect==TransitionEffect::ZoomIn&&transitionFrame.opacity!=255;
+  if(!snapshotTransition||(!cachedZoom&&(!paired||(!cachedFade&&(!groupMotion.active||!groupMotion.prepared))))||
+     surfaces.size()<(paired?2u:1u)||snapshotPressed>=0||snapshotInput||snapshotKeyboard.visible||styledFocus()||behaviorVisualMoving()||snapshotAnimationSurface)return nullptr;
   Surface *slot=nullptr;
   for(auto &candidate:surfaces)if(candidate.page==rasterFrame.current.page && &candidate!=snapshotSurface && &candidate!=previewSurface){
     if(systemModalBasePinned(candidate)){++stats.systemModalBaseWriterPinSkips;continue;}slot=&candidate;break;}

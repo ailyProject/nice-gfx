@@ -55,7 +55,7 @@ struct Style {
 };
 enum class AnimationEffect : uint8_t { None, FadeIn, FadeOut, SlideLeft, SlideRight, SlideUp, SlideDown, Float, Bounce, Shake, Pulse, Blink, SlideOutLeft, SlideOutRight, SlideOutUp, SlideOutDown };
 enum class AnimationEasing : uint8_t { Linear, EaseIn, EaseOut, EaseInOut, BackOut, BounceOut };
-enum class TransitionEffect : uint8_t { None, SlideLeft, SlideRight, SlideUp, SlideDown, Fade, Dissolve };
+enum class TransitionEffect : uint8_t { None, SlideLeft, SlideRight, SlideUp, SlideDown, Fade, Dissolve, ZoomIn };
 struct TransitionDesc { TransitionEffect effect; AnimationEasing easing; uint16_t duration; uint32_t seed=0x6d2b79f5u;uint8_t grain=1; };
 enum class AnimationTrigger : uint8_t { Enter, Click, Manual, Show };
 struct AnimationDesc {

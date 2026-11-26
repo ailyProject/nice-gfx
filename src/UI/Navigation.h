@@ -28,4 +28,8 @@ struct NavigationDesc {
   const NavigationGroupDesc *groups; uint16_t groupCount;
   const GestureBindingDesc *gestures; uint16_t gestureCount;
 };
+struct RouteAnchor {
+  Id trigger;
+  Id source;
+};
 } }

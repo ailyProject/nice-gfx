@@ -5,7 +5,7 @@ namespace nice_gfx { namespace htmlui {
 struct TransitionSample { int32_t outX, outY, inX, inY; uint8_t opacity; bool active; };
 struct TransitionPhaseSample { int32_t x, y; uint8_t opacity; bool active; };
 inline bool validTransition(const TransitionDesc &a) {
-  return uint8_t(a.effect)<=uint8_t(TransitionEffect::Dissolve) && a.grain>=1&&a.grain<=8&&
+  return uint8_t(a.effect)<=uint8_t(TransitionEffect::ZoomIn) && a.grain>=1&&a.grain<=8&&
     uint8_t(a.easing)<=uint8_t(AnimationEasing::EaseInOut) &&
     (a.effect==TransitionEffect::None || (a.duration>=1 && a.duration<=60000));
 }
@@ -16,7 +16,7 @@ inline TransitionSample sampleTransition(const TransitionDesc &a,uint32_t elapse
   const uint32_t progress=elapsed>=a.duration?1024:(elapsed<<10)/a.duration;
   const int32_t q=int32_t(animation_detail::easeQ10(progress,a.easing));
   s.active=elapsed<a.duration;
-  if(a.effect==TransitionEffect::Fade||a.effect==TransitionEffect::Dissolve)s.opacity=uint8_t(255*q/1024);
+  if(a.effect==TransitionEffect::Fade||a.effect==TransitionEffect::Dissolve||a.effect==TransitionEffect::ZoomIn)s.opacity=uint8_t(255*q/1024);
   else {
     const bool vertical=a.effect==TransitionEffect::SlideUp||a.effect==TransitionEffect::SlideDown;
     const int32_t distance=vertical?height:width;
@@ -34,7 +34,25 @@ inline TransitionSample sampleTransition(const TransitionDesc &a,uint32_t elapse
 inline TransitionPhaseSample sampleTransitionPhase(const TransitionDesc &a,uint32_t elapsed,int32_t width,int32_t height,bool entering,bool reverse=false) {
   const TransitionSample s=sampleTransition(a,elapsed,width,height,reverse);
   return {entering?s.inX:s.outX,entering?s.inY:s.outY,
-    uint8_t(!entering&&(a.effect==TransitionEffect::Fade||a.effect==TransitionEffect::Dissolve)?255-s.opacity:s.opacity),s.active};
+    uint8_t(!entering&&(a.effect==TransitionEffect::Fade||a.effect==TransitionEffect::Dissolve||a.effect==TransitionEffect::ZoomIn)?255-s.opacity:s.opacity),s.active};
+}
+inline int32_t zoomTransitionExtent(int32_t size,uint8_t progress) {
+  // 22% to 100%, quantized once per tile. Match the preview's integer bounds.
+  const int32_t fraction=22*255+78*int32_t(progress);
+  const int32_t extent=int32_t(int64_t(size)*fraction/(100*255));
+  return extent>0?extent:1;
+}
+// Both rectangles are in the same viewport coordinates and source is clipped
+// to viewport. Interpolating its four edges keeps every larger pose containing
+// the previous one, including integer rounding on the way to full size.
+inline Rect anchoredZoomTransitionRect(Rect viewport,Rect source,uint8_t progress) {
+  const auto edge=[progress](int32_t from,int32_t to) {
+    return int32_t((int64_t(from)*(255-progress)+int64_t(to)*progress+127)/255);
+  };
+  const int32_t left=edge(source.x,viewport.x),top=edge(source.y,viewport.y);
+  const int32_t right=edge(source.x+source.width,viewport.x+viewport.width);
+  const int32_t bottom=edge(source.y+source.height,viewport.y+viewport.height);
+  return {left,top,right-left,bottom-top};
 }
 // Stateless spatial random order: stable across tiles/cache/frame cadence and
 // deterministic for replay when the same seed is authored. Grain groups pixels.

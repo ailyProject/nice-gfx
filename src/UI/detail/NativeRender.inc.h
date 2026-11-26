@@ -302,6 +302,156 @@ void releaseColdFadeSurface(){
   coldFadeSurface=nullptr;coldFadePage=nullptr;
 }
 struct NativeRenderFrame {nice_gfx::NativeFramebuffer frame{};DirtyRect regions[16];uint8_t count=0;};
+// One slice map supplies both normal translated FrameSlices and the exact
+// optional rotated backend. Fixed chrome stays with the same retained owner.
+size_t retainedPairedSlideSlices(CachedSlideSlice *slices) const {
+  if(!snapshotTransition||snapshotPhase!=TransitionPhase::Paired||!snapshotSurface||!previewSurface||
+     transitionFrame.opacity!=255||snapshotKeyboard.visible||snapshotInput||
+     (snapshotGroupIndex>=0&&snapshotGroup.indicatorHeight))return 0;
+  const auto &v=snapshotMotionRect;const auto &t=transitionFrame;
+  const int32_t width=rasterFrame.current.page->width,height=rasterFrame.current.page->height;
+  if(v.x<0||v.y<0||v.width<=0||v.height<=0||v.x+v.width>width||v.y+v.height>height)return 0;
+  const bool horizontal=!t.outY&&!t.inY&&abs(t.outX-t.inX)==v.width&&abs(t.outX)<=v.width&&abs(t.inX)<=v.width;
+  const bool vertical=!t.outX&&!t.inX&&abs(t.outY-t.inY)==v.height&&abs(t.outY)<=v.height&&abs(t.inY)<=v.height;
+  if(!horizontal&&!vertical)return 0;
+  size_t count=0;
+  const auto add=[&](Rect r,int32_t x,int32_t y,uint8_t source){
+    if(r.width>0&&r.height>0)slices[count++]={{r.x,r.y,r.width,r.height},r.x-x,r.y-y,source};
+  };
+  const uint8_t fixed=groupMotion.active&&groupMotion.prepared?0:1;
+  add({0,0,width,v.y},0,0,fixed);
+  add({0,v.y+v.height,width,height-v.y-v.height},0,0,fixed);
+  add({0,v.y,v.x,v.height},0,0,fixed);
+  add({v.x+v.width,v.y,width-v.x-v.width,v.height},0,0,fixed);
+  add(intersect(v,{v.x+t.outX,v.y+t.outY,v.width,v.height}),t.outX,t.outY,0);
+  add(intersect(v,{v.x+t.inX,v.y+t.inY,v.width,v.height}),t.inX,t.inY,1);
+  return count;
+}
+
+size_t prepareRetainedPairedSlide(FrameSlice *pieces) const {
+  CachedSlideSlice slices[6];
+  const size_t count=retainedPairedSlideSlices(slices);
+  if(!count)return 0;
+  const int32_t width=rasterFrame.current.page->width;
+  for(size_t index=0;index<count;++index){
+    const auto &slice=slices[index];const auto *source=slice.source?snapshotSurface:previewSurface;
+    auto &piece=pieces[index];piece.area=slice.area;
+    piece.pixels=PixelView(source->pixels+size_t(slice.sourceY)*width+slice.sourceX,
+      slice.area.width,slice.area.height,width,cacheOrder);
+  }
+  return count;
+}
+
+Status composeBackendCachedSlide(Backend &panel) {
+  if(!panel.supportsCachedSlideComposition()||!panel.supportsFrameBlit()||circularKeyboard||
+     !behaviorVisuals.empty()||snapshotPressed>=0||!rasterFrame.preview.page)return Status::Unsupported;
+  CachedSlideSlice slices[6];
+  const size_t count=retainedPairedSlideSlices(slices);
+  if(!count)return Status::Unsupported;
+  const size_t regions=refresh->pendingRegions();uint64_t pixels=0;
+  const int32_t alignX=panel.windowAlignmentX(),alignY=panel.windowAlignmentY();
+  if(!regions||regions>16||!alignX||!alignY)return Status::Unsupported;
+  for(size_t index=0;index<regions;++index){
+    DirtyRect area;
+    if(!refresh->pendingRegion(index,area)||area.x%alignX||area.y%alignY||
+       area.width%alignX||area.height%alignY)return Status::Unsupported;
+    pixels+=area.pixels();
+  }
+  CachedSlideComposition composition;
+  composition.sources[0]=backendFrameSource(*previewSurface);
+  composition.sources[1]=backendFrameSource(*snapshotSurface);
+  composition.slices=slices;composition.count=count;
+  RenderTimer timer(*this);
+  const auto result=panel.composeCachedSlideFrame(composition);
+  if(result==Status::Ok){stats.renderedTiles+=regions;stats.renderedPixels+=pixels;}
+  return result;
+}
+Status composeBackendCachedZoom(Backend &panel){
+  Rect window;
+  if(snapshotPhase!=TransitionPhase::Paired||!previewSurface||!cachedZoomWindow(window,true))return Status::Unsupported;
+  // The last shrinking-window frame is just the cached desktop. Keep it on
+  // the same display-order path using a 1:1 copy of the remaining damage.
+  const bool closingEndpoint=transition.zoomClosing&&!transitionFrame.active;
+  const Surface *app=transition.zoomClosing&&!closingEndpoint?previewSurface:snapshotSurface;
+  const Surface *host=transition.zoomClosing?snapshotSurface:previewSurface;
+  const Rect viewport=snapshotMotionRect;
+  const DirtyRect viewportArea(viewport.x,viewport.y,viewport.width,viewport.height);
+  const DirtyRect windowArea(window.x,window.y,window.width,window.height);
+  uint64_t pixels=0;const size_t count=refresh->pendingRegions();
+  bool retainBackdrop=!transition.zoomClosing&&transition.zoomBackdropPresented&&
+    transitionFrame.opacity>=transition.zoomPresentedOpacity&&host->pixelsRevision==transition.zoomBackdropRevision;
+  if(!count||count>16)return Status::Unsupported;
+  for(size_t index=0;index<count;++index){
+    DirtyRect area;
+    if(!refresh->pendingRegion(index,area)||!modalBaseContains(viewport,{area.x,area.y,area.width,area.height}))return Status::Unsupported;
+    retainBackdrop=retainBackdrop&&modalBaseContains(window,{area.x,area.y,area.width,area.height});
+    pixels+=area.pixels();
+  }
+  RenderTimer timer(*this);
+  const auto source=backendFrameSource(*app);
+  const auto result=retainBackdrop||closingEndpoint?panel.composeCachedZoomWindow(source,viewportArea,windowArea):
+    panel.composeCachedZoomWindow(source,viewportArea,windowArea,backendFrameSource(*host));
+  if(result==Status::Ok){stats.renderedTiles+=count;stats.renderedPixels+=pixels;}
+  return result;
+}
+// A cached window transition already has two complete, immutable surfaces.
+// Render directly in display order to the opened native frame, leaving
+// pixels outside the pending damage and fixed chrome untouched.
+Status composeNativeCachedZoom(Backend &panel,PixelView &output) {
+  Rect window;
+  if(!cachedZoomWindow(window)||!panel.supportsFrameBlit()||
+     !refresh->pendingRegions()||refresh->pendingRegions()>16)return Status::Unsupported;
+  NativeRenderFrame target;
+  for(size_t i=0;i<refresh->pendingRegions();++i)
+    if(!refresh->pendingRegion(i,target.regions[target.count++]))return Status::Unsupported;
+  const auto mapped=panel.mapNativeFramebuffer(target.frame);
+  if(mapped!=Status::Ok)return mapped;
+  const auto &frame=target.frame;
+  const auto &page=*rasterFrame.current.page;
+  if(!frame.pixels||frame.width!=page.width||frame.height!=page.height||
+     frame.stride<frame.width||!frame.height||frame.stride>SIZE_MAX/2/frame.height||
+     frame.bytes<frame.stride*frame.height*2)return Status::Unsupported;
+  const size_t sourceBytes=size_t(page.width)*page.height*2;
+  const size_t targetBytes=frame.stride*frame.height*2;
+  const auto base=reinterpret_cast<uintptr_t>(frame.pixels);
+  if(base>UINTPTR_MAX-targetBytes||nativeMemoryOverlap(base,targetBytes,snapshotSurface->pixels,sourceBytes)||
+     (previewSurface&&nativeMemoryOverlap(base,targetBytes,previewSurface->pixels,sourceBytes)))return Status::Unsupported;
+  const PixelView pixels(frame.pixels,frame.width,frame.height,frame.stride,PixelOrder::Native);
+  if(!panel.canFrameBlit(pixels))return Status::Unsupported;
+  for(uint8_t i=0;i<target.count;++i){
+    const auto &r=target.regions[i];
+    if(r.x<0||r.y<0||r.width<=0||r.height<=0||int64_t(r.x)+r.width>page.width||int64_t(r.y)+r.height>page.height)
+      return Status::Unsupported;
+  }
+  {
+    RenderTimer timer(*this);
+    const Rect viewport=snapshotMotionRect;
+    const Surface *stationary=groupMotion.active&&groupMotion.prepared&&rasterFrame.preview.page?previewSurface:snapshotSurface;
+    for(uint8_t i=0;i<target.count;++i){
+      const auto &r=target.regions[i];
+      const Rect damage{r.x,r.y,r.width,r.height};
+      const Rect moving=intersect(viewport,damage);
+      Rect fixed[4];const int fixedCount=raster_occlusion::strips(damage,moving,fixed);
+      // Match the portable viewport painter's stationary ownership. The
+      // departing image is the backdrop only inside the moving viewport.
+      for(int index=0;index<fixedCount;++index){
+        const auto &strip=fixed[index];
+        for(int32_t row=strip.y;row<strip.y+strip.height;++row){
+          auto *out=frame.pixels+size_t(row)*frame.stride+strip.x;
+          const auto *in=stationary->pixels+size_t(row)*page.width+strip.x;
+          if(cacheOrder==PixelOrder::Native)std::memcpy(out,in,size_t(strip.width)*sizeof(uint16_t));
+          else for(int32_t column=0;column<strip.width;++column)out[column]=rgb565_blend::fromWire(in[column]);
+        }
+      }
+      if(moving.width>0&&moving.height>0)
+        paintCachedZoomWindow(window,{moving.x,moving.y,moving.width,moving.height},
+            frame.pixels+size_t(moving.y)*frame.stride+moving.x,frame.stride,PixelOrder::Native);
+      ++stats.renderedTiles;stats.renderedPixels+=r.pixels();
+    }
+  }
+  output=pixels;
+  return Status::Ok;
+}
 #ifndef NICE_GFX_UI_NATIVE_AFFINE
 #if defined(CONFIG_IDF_TARGET_ESP32P4) || defined(CONFIG_IDF_TARGET_ESP32S31)
 #define NICE_GFX_UI_NATIVE_AFFINE 1

@@ -34,6 +34,7 @@
 #include "Shapes.h"
 #include "detail/RasterOcclusion.h"
 #include "detail/Rgb565Blend.h"
+#include "detail/CachedZoom565.h"
 #include "detail/ContainerTemplateNative.h"
 #include "detail/BehaviorBackdrop.h"
 #include "detail/SystemModalDimNative.h"
@@ -802,21 +803,30 @@ struct View::Impl {
   enum class TransitionPhase : uint8_t { Paired, Components, Exit, Enter };
   struct Transition {
     Rect viewport{};
+    Rect zoomStart{};
+    Rect zoomFull{};
     const PageDesc *from=nullptr;
     RetainedVector<State> outgoing;
     std::vector<MotionRuntime> outgoingMotions;
     uint32_t started=0;
-    bool active=false,pending=false,reverse=false;
+    bool active=false,pending=false,reverse=false,zoomClosing=false;
     TransitionPhase phase=TransitionPhase::Paired;
-    TransitionDesc config{};
+    TransitionDesc config{},paired{};
     const TransitionDesc *incoming=nullptr;
     int destination=-1;
     RouteAction action=RouteAction::None;
     uint16_t background=0;
     bool sequential=false,sharedComponents=false;
+    Id launchTrigger=0;
+    // A completed cached Zoom frame establishes a frozen outgoing backdrop.
+    // Further expanding window frames can keep pixels outside their rectangle.
+    bool zoomBackdropPresented=false,zoomPosePresented=false;
+    uint64_t zoomBackdropRevision=0;
+    uint8_t zoomPresentedOpacity=0;
     TransitionSample sample{0,0,0,0,255,false};
   } transition;
   bool snapshotTransition=false;
+  bool snapshotNativeZoom=false;
   TransitionPhase snapshotPhase=TransitionPhase::Paired;
   uint16_t snapshotBackground=0;
   uint32_t transitionEpoch=0,snapshotTransitionEpoch=0,completedTransitionEpoch=0;
@@ -939,6 +949,10 @@ struct View::Impl {
   std::string pendingPath;
   RouteAction pendingAction=RouteAction::None;
   TransitionDesc pendingTransition{};
+  Rect pendingZoomStart{};
+  Id pendingLaunchTrigger=0;
+  std::vector<RouteAnchor> routeAnchors;
+  std::vector<Id> routeLaunchTriggers;
   bool pendingExplicitTransition=false,pendingInstant=false;
   int target=-1, activeControl=-1, owner=-1;
   Drag drag=Drag::None;
@@ -1096,6 +1110,45 @@ struct View::Impl {
   }
   Rect transitionViewport() const {return transition.viewport.width?transition.viewport:Rect{0,0,page().width,page().height};}
   void invalidateMotion(Rect r){refresh->invalidate(DirtyRect(r.x,r.y,r.width,r.height));}
+  Rect zoomWindowRect(const Rect &viewport,uint8_t opacity) const {
+    if(transition.phase!=TransitionPhase::Exit&&transition.zoomStart.width>0&&transition.zoomStart.height>0)
+      return anchoredZoomTransitionRect(transition.zoomFull.width?transition.zoomFull:viewport,transition.zoomStart,opacity);
+    const int32_t width=zoomTransitionExtent(viewport.width,opacity);
+    const int32_t height=zoomTransitionExtent(viewport.height,opacity);
+    return {viewport.x+(viewport.width-width)/2,viewport.y+(viewport.height-height)/2,width,height};
+  }
+  bool pairedAppZoom() const {
+    return transition.active&&transition.from&&
+      transition.phase==TransitionPhase::Paired&&transition.config.effect==TransitionEffect::ZoomIn;
+  }
+  Rect displayedZoomWindow() const {
+    return zoomWindowRect(transitionViewport(),transition.zoomPosePresented?transition.zoomPresentedOpacity:transition.sample.opacity);
+  }
+  bool canRetargetAppZoom(const char *path,RouteAction action) const {
+    if(!pairedAppZoom())return false;
+    if(transition.zoomClosing)return (action==RouteAction::Push||action==RouteAction::Replace)&&path&&
+      !std::strcmp(path,transition.from->path);
+    if(action==RouteAction::Home)return transition.from==&project->pages[project->initial];
+    return action==RouteAction::Back&&history.size()>1&&transition.from==&project->pages[history[history.size()-2]];
+  }
+  bool canQueueAppZoom(const char *path,RouteAction action) const {
+    if(!pairedAppZoom()||!transition.zoomClosing||!path||
+       (action!=RouteAction::Push&&action!=RouteAction::Replace)||!std::strcmp(path,transition.from->path))return false;
+    const int target=routeIndex(path);
+    if(target<0||target==history.back())return false;
+    const auto *entry=project->pages[target].enterTransition;
+    return entry&&entry->effect==TransitionEffect::ZoomIn;
+  }
+  void expediteAppClose(uint32_t now) {
+    constexpr uint16_t maxRemainingMs=60;
+    if(!pendingNavigation||pendingExplicitTransition||pendingInstant||refresh->busy()||
+       transition.config.duration<=maxRemainingMs||!canQueueAppZoom(pendingPath.c_str(),pendingAction))return;
+    if(!transition.pending&&uint32_t(now-transition.started)>=uint32_t(transition.config.duration-maxRemainingMs))return;
+    transition.zoomFull=displayedZoomWindow();
+    transition.config.duration=maxRemainingMs;
+    nextTransitionEpoch();transition.pending=true;transition.sample=pageSample(0);
+    invalidateMotion(transitionViewport());
+  }
   Rect navigationFooter(const NavigationGroupDesc &g) const {
     return {int32_t(g.insetLeft)+g.indicatorInset,int32_t(page().height)-g.insetBottom-g.bottom-g.indicatorHeight,int32_t(page().width)-g.insetLeft-g.insetRight-2*g.indicatorInset,g.indicatorHeight};
   }
@@ -1991,16 +2044,53 @@ struct View::Impl {
     if(restore)settleMotion(false,groupMotion.updated);else abortGroup();gesture=nullptr;navigationDot=-1;navigationFooterContact=false;
     target=activeControl=owner=-1;drag=Drag::None;mediaDragTarget=-1;
   }
-  void queueNavigation(const char *path,RouteAction action,const TransitionDesc *config=nullptr,bool instant=false) {
+  Rect routeAnchorRect(Id trigger) const {
+    const auto binding=std::lower_bound(routeAnchors.begin(),routeAnchors.end(),trigger,
+      [](const RouteAnchor &entry,Id id){return entry.trigger<id;});
+    if(binding==routeAnchors.end()||binding->trigger!=trigger)return {};
+    const int source=find(binding->source);
+    if(source<0||!visible(page(),state(),source)||!opacity(page(),state(),source))return {};
+    return intersect(rect(source),clip(page(),state(),source));
+  }
+  Rect returnZoomAnchor(uint16_t destination,const char *appPath) {
+    if(routeAnchors.empty())return {};
+    const Id preferred=routeLaunchTriggers[history.back()];
+    initializePage(destination);
+    const auto &host=project->pages[destination];const auto &values=pages[destination];
+    Rect best{};uint64_t bestArea=UINT64_MAX;
+    for(uint16_t n=0;n<host.count;++n){
+      const auto &node=host.nodes[n];
+      if(!node.route||std::strcmp(node.route,appPath)||!visible(host,values,n,true))continue;
+      const auto binding=std::lower_bound(routeAnchors.begin(),routeAnchors.end(),node.id,
+        [](const RouteAnchor &entry,Id id){return entry.trigger<id;});
+      if(binding==routeAnchors.end()||binding->trigger!=node.id)continue;
+      for(uint16_t source=0;source<host.count;++source)if(host.nodes[source].id==binding->source){
+        if(!visible(host,values,source)||!opacity(host,values,source))break;
+        const Rect bounds=intersect(rect(host,values,source),clip(host,values,source));
+        if(bounds.width<=0||bounds.height<=0)break;
+        if(node.id==preferred)return bounds;
+        const uint64_t area=uint64_t(bounds.width)*bounds.height;
+        if(area<bestArea){best=bounds;bestArea=area;}
+        break;
+      }
+    }
+    return best;
+  }
+  void queueNavigation(const char *path,RouteAction action,const TransitionDesc *config=nullptr,bool instant=false,Rect zoomStart={},Id launchTrigger=0) {
     pendingPath=path?path:"";pendingAction=action;pendingNavigation=true;
     pendingExplicitTransition=config!=nullptr;if(config)pendingTransition=*config;pendingInstant=instant;
+    pendingZoomStart=zoomStart;pendingLaunchTrigger=launchTrigger;
   }
   void endProcessing() {
     processing=false;
-    if(pendingNavigation&&(!transition.active||sharedComponentDeparture())&&!groupMotion.active) {
+    const bool canRetarget=pendingNavigation&&!pendingExplicitTransition&&!pendingInstant&&!refresh->busy()&&
+      canRetargetAppZoom(pendingPath.c_str(),pendingAction);
+    if(pendingNavigation&&(!transition.active||sharedComponentDeparture()||canRetarget)&&!groupMotion.active) {
       const std::string path=pendingPath;const RouteAction action=pendingAction;const TransitionDesc config=pendingTransition;
-      const bool explicitTransition=pendingExplicitTransition,instant=pendingInstant;pendingNavigation=false;
-      navigate(path.c_str(),action,explicitTransition?&config:nullptr,instant);
+      const bool explicitTransition=pendingExplicitTransition,instant=pendingInstant;const Rect zoomStart=pendingZoomStart;
+      const Id launchTrigger=pendingLaunchTrigger;
+      pendingNavigation=false;
+      navigate(path.c_str(),action,explicitTransition?&config:nullptr,instant,zoomStart,launchTrigger);
     }
   }
   void commitRoute(int destination,RouteAction action,const char *from,bool playEnter=true,bool resumeLoops=false) {
@@ -2023,13 +2113,18 @@ struct View::Impl {
   }
   TransitionSample pageSample(uint32_t elapsed) const {
     const Rect v=transitionViewport();
-    if(transition.phase==TransitionPhase::Paired)return sampleTransition(transition.config,elapsed,v.width,v.height,transition.reverse);
+    if(transition.phase==TransitionPhase::Paired){
+      auto sample=sampleTransition(transition.config,elapsed,v.width,v.height,transition.reverse);
+      if(transition.zoomClosing&&sample.active)sample.opacity=uint8_t(255-sample.opacity);
+      return sample;
+    }
     const TransitionPhaseSample s=sampleTransitionPhase(transition.config,elapsed,v.width,v.height,transition.phase==TransitionPhase::Enter,transition.reverse);
     return transition.phase==TransitionPhase::Exit?TransitionSample{s.x,s.y,0,0,s.opacity,s.active}:TransitionSample{0,0,s.x,s.y,s.opacity,s.active};
   }
-  void nextTransitionEpoch() {invalidateSystemModalBaseLive();if(!++transitionEpoch)++transitionEpoch;completedTransitionEpoch=0;}
+  void nextTransitionEpoch() {invalidateSystemModalBaseLive();if(!++transitionEpoch)++transitionEpoch;completedTransitionEpoch=0;transition.zoomBackdropPresented=transition.zoomPosePresented=false;}
   void pagePhase(TransitionPhase phase,const TransitionDesc &config) {
     nextTransitionEpoch();
+    transition.zoomFull={};
     transition.phase=phase;transition.config=config;transition.active=transition.pending=true;
     transition.sample=pageSample(0);
     refresh->invalidateAll();
@@ -2043,16 +2138,18 @@ struct View::Impl {
     // navigation, but must not reenter or retarget this accepted commit.
     if(down){const bool nested=processing;processing=true;cancel();processing=nested;}
     if(transition.sequential) {
-      const TransitionDesc incoming=*transition.incoming;
+      TransitionDesc incoming=*transition.incoming;
+      if(transition.reverse&&incoming.effect==TransitionEffect::ZoomIn)incoming.effect=TransitionEffect::Fade;
       transition.outgoing.clear();transition.from=nullptr;
       if(incoming.effect!=TransitionEffect::None)pagePhase(TransitionPhase::Enter,incoming);
       else {transition.active=transition.pending=false;transition.phase=TransitionPhase::Enter;}
-    } else if(!transition.sharedComponents&&project->transition.effect!=TransitionEffect::None&&destination!=history.back()) {
+    } else if(!transition.sharedComponents&&transition.paired.effect!=TransitionEffect::None&&destination!=history.back()) {
       // The paired transition sees the final component-departure pose.
-      transition.outgoing=state();transition.outgoingMotions=pageMotions[history.back()];pagePhase(TransitionPhase::Paired,project->transition);
+      transition.outgoing=state();transition.outgoingMotions=pageMotions[history.back()];pagePhase(TransitionPhase::Paired,transition.paired);
     } else {
       transition.active=transition.pending=false;transition.from=nullptr;transition.outgoing.clear();
     }
+    if(transition.launchTrigger&&size_t(destination)<routeLaunchTriggers.size())routeLaunchTriggers[destination]=transition.launchTrigger;
     processing=true;commitRoute(destination,action,from);processing=false;
   }
   void finishComponents() {
@@ -2070,13 +2167,17 @@ struct View::Impl {
     const NodeDesc &n=page().nodes[nav];const int destination=routeIndex(n.route);
     return destination>=0&&(destination==history.back()||sharesMediaWith(uint16_t(destination)))?index:-1;
   }
-  void beginDeparture(int destination,RouteAction action,bool sequential,bool sharedComponents=false) {
+  void beginDeparture(int destination,RouteAction action,TransitionDesc paired,bool sequential,bool sharedComponents,Rect zoomStart,Id launchTrigger) {
     nextTransitionEpoch();
     transition.from=&page();transition.outgoing=state();transition.outgoingMotions=pageMotions[history.back()];transition.destination=destination;transition.action=action;
     transition.viewport=navigationViewport(page().path,project->pages[destination].path);
+    transition.zoomStart=intersect(zoomStart,transition.viewport);
+    transition.zoomClosing=false;transition.launchTrigger=launchTrigger;
     transition.sequential=sequential;transition.sharedComponents=sharedComponents;transition.reverse=action==RouteAction::Back||action==RouteAction::Home;
+    transition.paired=paired;
     const PageDesc &incoming=project->pages[destination];
-    transition.incoming=incoming.enterTransition?incoming.enterTransition:&project->transition;
+    const auto *enter=incoming.enterTransition;
+    transition.incoming=enter&&(!transition.reverse||enter->effect!=TransitionEffect::ZoomIn)?enter:&project->transition;
     transition.background=incoming.background;
     transition.phase=TransitionPhase::Components;transition.active=transition.pending=true;
     transition.sample={0,0,0,0,255,true};
@@ -2145,19 +2246,29 @@ struct View::Impl {
     }
     return nullptr;
   }
-  bool navigate(const char *path,RouteAction action,const TransitionDesc *config=nullptr,bool instant=false) {
+  bool navigate(const char *path,RouteAction action,const TransitionDesc *config=nullptr,bool instant=false,Rect zoomStart={},Id launchTrigger=0) {
     instant=instant||displayPolicy.slowRefresh||menuMotionConfig.preset==MenuPreset::Reduced;
     if(!project||guarding||backAnimation.active||groupMotion.active) return false;
     if(processing) {
       // InputAction::Back is deferred inside its event scope; retain the physical
       // request's configured fallback before nullptr becomes the pending string.
       if(action==RouteAction::Back&&!path&&history.size()<2)path=backFallbackRoute();
-      queueNavigation(path,action,config,instant);return true;
+      queueNavigation(path,action,config,instant,zoomStart,launchTrigger);return true;
     }
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
     if(cancelNativePipelineWork(false)!=Status::Ok)return false;
 #endif
-    if(transition.active&&!sharedComponentDeparture())return false;
+    const bool retarget=!config&&!instant&&canRetargetAppZoom(path,action);
+    if(transition.active&&!sharedComponentDeparture()&&!retarget){
+      if(config||instant||!canQueueAppZoom(path,action))return false;
+      queueNavigation(path,action,config,instant,zoomStart,launchTrigger);return true;
+    }
+    if(retarget&&refresh->busy()){
+      queueNavigation(path,action,config,instant,zoomStart,launchTrigger);return true;
+    }
+    const bool reverseClose=retarget&&transition.zoomClosing;
+    const Rect previousWindow=retarget?displayedZoomWindow():Rect{};
+    const Rect swipeCloseFrom=retarget&&!reverseClose?previousWindow:Rect{};
     if(action==RouteAction::Home&&history.size()==1&&history.back()==project->initial) { processing=true;cancel();softCancel();if(instant){enterAnimations(false);refresh->invalidateAll();}endProcessing();return true; }
     if(action==RouteAction::Back&&history.size()<2) {
       // A declared route is an opt-in fallback for direct/Replace entry. Physical
@@ -2190,16 +2301,40 @@ struct View::Impl {
     if(!allowed) { allowed=routeEvent(EventType::BeforeNavigate,from,to,action);
       if(allowed&&guard) { guarding=true;allowed=guard(guardContext,from,to,action);guarding=false; } }
     if(!allowed) { routeEvent(EventType::NavigationCancel,from,to,action);processing=false;pendingNavigation=false;return false; }
+    if(retarget)transition.active=false;
+    if(reverseClose)zoomStart=previousWindow;
     const bool interactive=action==RouteAction::Back&&backPrepared;
     const bool same=destination==history.back();
     if(!same)prepareBehaviorDeparture();
     // A shared backdrop stays in the same coordinate space while content is
     // replaced. Whole-page snapshots would move it twice and gate rapid tabs.
     const bool sharedContinuous=!same&&sharesMediaWith(uint16_t(destination));
-    const bool sequential=!sharedContinuous&&!instant&&!config&&!interactive&&!same&&(page().exitTransition||project->pages[destination].enterTransition);
+    const bool forward=action==RouteAction::Push||action==RouteAction::Replace;
+    const auto *incoming=project->pages[destination].enterTransition;
+    const bool zoomTarget=incoming&&incoming->effect==TransitionEffect::ZoomIn;
+    // A growing incoming window needs the real departing page behind it.
+    // An explicit outgoing phase keeps its normal sequential semantics.
+    const bool pairedZoom=forward&&zoomTarget&&!page().exitTransition;
+    const bool sequential=!sharedContinuous&&!instant&&!config&&!interactive&&!same&&
+      (page().exitTransition||(incoming&&!zoomTarget));
     bool exits=false;
     if(!instant&&!config&&!interactive&&!same)for(uint16_t i=0;i<page().count;++i)if(page().nodes[i].exitAnimation&&page().nodes[i].exitAnimation->effect!=AnimationEffect::None&&visible(page(),state(),i)){exits=true;break;}
-    const TransitionDesc paired=config?*config:project->transition;
+    TransitionDesc paired=config?*config:pairedZoom?*incoming:project->transition;
+    bool closeZoom=false;
+    const auto *appEntry=page().enterTransition;
+    const bool swipeZoom=swipeCloseFrom.width>0&&swipeCloseFrom.height>0;
+    if(!forward&&!instant&&!config&&!interactive&&!same&&!sharedContinuous&&!sequential&&!exits&&
+       (swipeZoom||(appEntry&&appEntry->effect==TransitionEffect::ZoomIn))){
+      zoomStart=intersect(returnZoomAnchor(uint16_t(destination),from),navigationViewport(from,to));
+      if(swipeZoom&&zoomStart.width<=0){
+        const auto viewport=navigationViewport(from,to);
+        zoomStart={viewport.x+viewport.width/2,viewport.y+viewport.height-1,1,1};
+      }
+      closeZoom=zoomStart.width>0&&zoomStart.height>0;
+    }
+    if(closeZoom)paired=appEntry&&appEntry->effect==TransitionEffect::ZoomIn?*appEntry:
+      TransitionDesc{TransitionEffect::ZoomIn,AnimationEasing::EaseOut,140};
+    else if(!forward&&paired.effect==TransitionEffect::ZoomIn)paired.effect=TransitionEffect::Fade;
     const bool animated=!sharedContinuous&&!instant&&paired.effect!=TransitionEffect::None&&!same&&!interactive;
     cancel();
     softCancel();
@@ -2208,17 +2343,21 @@ struct View::Impl {
     inertia.active=false;
     if(animation.active) { state()[animation.node].scrollX=state()[animation.node].value*pagerStride(animation.node);animation.active=false; }
     if(sequential||exits) {
-      beginDeparture(destination,action,sequential,sharedContinuous);processing=false;return true;
+      beginDeparture(destination,action,paired,sequential,sharedContinuous,zoomStart,launchTrigger);processing=false;return true;
     }
     if(animated) {
       nextTransitionEpoch();
       transition.from=&page();transition.outgoing=state();transition.outgoingMotions=pageMotions[history.back()];transition.active=transition.pending=true;
       transition.viewport=navigationViewport(from,to);
+      transition.zoomStart=intersect(zoomStart,transition.viewport);
+      transition.zoomFull=closeZoom?intersect(swipeCloseFrom,transition.viewport):Rect{};
+      transition.zoomClosing=closeZoom;transition.launchTrigger=launchTrigger;
       transition.phase=TransitionPhase::Paired;transition.config=paired;
       transition.reverse=!config&&(action==RouteAction::Back||action==RouteAction::Home);
       transition.sample=pageSample(0);
     }
-    commitRoute(destination,action,from,!instant&&!same&&!config,same&&!instant);
+    if(launchTrigger&&size_t(destination)<routeLaunchTriggers.size())routeLaunchTriggers[destination]=launchTrigger;
+    commitRoute(destination,action,from,!instant&&!same&&!config&&!closeZoom&&!reverseClose,same&&!instant);
     // Navigation callbacks may schedule the next transition; tick consumes it.
     processing=false;
     return true;
@@ -2678,7 +2817,11 @@ struct View::Impl {
         // Labels keep their associated control's default navigation if neither
         // the label nor an ancestor declares its own navigation action.
         if(navigation<0&&activation>=0&&visible(page(),state(),activation,true)&&page().nodes[activation].routeAction!=RouteAction::None) navigation=activation;
-        if(navigation>=0) { const NodeDesc &n=page().nodes[navigation];queueNavigation(n.route,n.routeAction); }
+        if(navigation>=0) {
+          const NodeDesc &n=page().nodes[navigation];
+          const Rect source=routeAnchorRect(n.id);
+          queueNavigation(n.route,n.routeAction,nullptr,false,source,source.width>0&&source.height>0?n.id:0);
+        }
       }
   }
   NICE_GFX_UI_GEOMETRY_IRAM_ATTR Rect backgroundCover(int index,Rect clipped) const {
@@ -4078,6 +4221,35 @@ struct View::Impl {
 #include "detail/FixedChromeRender.inc.h"
 #include "detail/NativeResourceWarm.inc.h"
 #include "detail/SystemPanelTextPrepare.inc.h"
+  bool cachedZoomWindow(Rect &window,bool includeEndpoint=false) const {
+    const bool closing=transition.zoomClosing;
+    if(!snapshotTransitionEpoch||!snapshotTransition||transition.config.effect!=TransitionEffect::ZoomIn||
+       !snapshotSurface||(closing?(!previewSurface||(!includeEndpoint&&!transitionFrame.active)):(!includeEndpoint&&transitionFrame.opacity==255))||
+       buildingSurface||foregroundCapture||
+       displayPolicy.monochrome||snapshotInput||snapshotKeyboard.visible||!behaviorVisuals.empty()||
+       (snapshotGroupIndex>=0&&snapshotGroup.indicatorHeight))return false;
+    const auto &page=*rasterFrame.current.page;
+    if(rasterFrame.preview.page&&(!previewSurface||
+       rasterFrame.preview.page->width!=page.width||rasterFrame.preview.page->height!=page.height))return false;
+    const Rect viewport=snapshotMotionRect;
+    if(viewport.width<=0||viewport.height<=0)return false;
+    window=closing&&!transitionFrame.active?viewport:zoomWindowRect(viewport,transitionFrame.opacity);
+    return true;
+  }
+  bool paintZoomTransition(const DirtyRect &tile,uint16_t *pixels,size_t stride) {
+    Rect window;
+    if(!cachedZoomWindow(window))return false;
+    paintCachedZoomWindow(window,tile,pixels,stride,renderOrder);
+    return true;
+  }
+  void paintCachedZoomWindow(const Rect &window,const DirtyRect &tile,uint16_t *pixels,size_t stride,PixelOrder order) {
+    const auto &page=*rasterFrame.current.page;
+    const uint16_t background=order==PixelOrder::Wire?rgb565_blend::toWire(snapshotBackground):snapshotBackground;
+    const Surface *app=transition.zoomClosing?previewSurface:snapshotSurface;
+    const Surface *host=transition.zoomClosing?snapshotSurface:previewSurface;
+    detail::paintCachedZoom565(snapshotMotionRect,window,tile,pixels,stride,app->pixels,
+      host?host->pixels:nullptr,page.width,background,cacheOrder!=order);
+  }
   bool paintsKeyboard() const {
     return !snapshotTransition&&!rasterFrame.preview.page&&snapshotKeyboard.visible&&snapshotKeyboard.node>=0;
   }
@@ -4153,6 +4325,7 @@ struct View::Impl {
     }
     RenderTimer timer(self);
     ++self.stats.renderedTiles;self.stats.renderedPixels+=uint64_t(area.width)*area.height;
+    if(self.paintZoomTransition(area,pixels,stride))return Status::Ok;
 #if NICE_GFX_UI_RETAINED_PAGER
     if(self.paintRetainedPager(area,pixels,stride))return Status::Ok;
 #endif
@@ -4656,6 +4829,7 @@ struct View::Impl {
     prepareKeyboardText();
     snapshotGroupIndex=-1;if(const auto *g=navigationGroup(page().path,&snapshotGroupIndex))snapshotGroup=*g;
     rasterFrame.preview.page=nullptr;snapshotBackOffset=backOffset;snapshotTransition=transition.active&&transition.phase!=TransitionPhase::Components;transitionFrame=transition.sample;
+    snapshotNativeZoom=false;
     snapshotPhase=transition.phase;snapshotBackground=transition.background;
     snapshotMotionRect=transitionViewport();
     snapshotTransitionEpoch=transition.active?transitionEpoch:0;
@@ -4704,7 +4878,9 @@ struct View::Impl {
     if(!renderBudget.maxPixelsPerTick&&snapshotTransition&&snapshotPhase==TransitionPhase::Exit&&transition.config.effect==TransitionEffect::Fade&&
        transitionFrame.opacity>0&&(transitionFrame.opacity<255||exactBeforePatch)&&transition.destination>=0)
       restoreSurfacePage(project->pages[transition.destination],rasterFrame.current.page,rasterFrame.preview.page);
-    if(!systemModalBaseHasFrame()&&!directJpegPlanned&&!snapshotSurface&&!renderBudget.maxPixelsPerTick)findAnimationSurface();
+    const bool zoomTransition=snapshotTransitionEpoch&&snapshotTransition&&transition.config.effect==TransitionEffect::ZoomIn;
+    const bool zoomMotion=zoomTransition&&(transition.zoomClosing?transitionFrame.active:transitionFrame.opacity!=255);
+    if(!zoomMotion&&!systemModalBaseHasFrame()&&!directJpegPlanned&&!snapshotSurface&&!renderBudget.maxPixelsPerTick)findAnimationSurface();
     // A direct JPEG plan has already sampled this immutable frame's geometry.
     bool geometryPrepared=directJpegPlanned,previewGeometryPrepared=false,transitionRepairAttempted=false;
     // Prefer a bounded retained repair during page motion. Native rendering
@@ -4717,7 +4893,7 @@ struct View::Impl {
       // just its changed region instead of recapturing every static node.
       // Ordinary live frames keep the small cap; no animation clock is frozen.
       if((groupMotion.active&&groupMotion.prepared)||
-         (snapshotTransition&&snapshotPhase==TransitionPhase::Paired&&transition.config.effect==TransitionEffect::Fade))
+         (snapshotTransition&&snapshotPhase==TransitionPhase::Paired&&transition.config.effect==TransitionEffect::Fade)||zoomMotion)
         repairBudget=uint64_t(rasterFrame.current.page->width)*rasterFrame.current.page->height;
       if(snapshotTransition&&snapshotPhase==TransitionPhase::Enter&&!rasterFrame.preview.page&&transitionFrame.opacity==255&&
          !snapshotMotionRect.x&&!snapshotMotionRect.y&&snapshotMotionRect.width==rasterFrame.current.page->width&&snapshotMotionRect.height==rasterFrame.current.page->height){
@@ -4728,7 +4904,7 @@ struct View::Impl {
       // Always keep supported slide roots in their terminal pose in a retained
       // atlas. The larger first-entry budget is available only while the whole
       // page is outside the screen; visible/component-only repairs stay small.
-      if(repairTerminalAnimationSurface(geometryPrepared,repairBudget))findAnimationSurface();
+      if(!zoomMotion&&repairTerminalAnimationSurface(geometryPrepared,repairBudget))findAnimationSurface();
       if(snapshotTransition&&!snapshotAnimationSurface){
         snapshotSurface=patchSurface(geometryPrepared,repairBudget);transitionRepairAttempted=true;
         if(!snapshotSurface)snapshotSurface=captureGestureSurface(geometryPrepared);
@@ -4739,6 +4915,14 @@ struct View::Impl {
     // only the scheduler may publish after every region has completed.
     auto *framePanel=nice_gfx::detail::DisplayAccess::panel(display);
     if(!framePanel)return Status::NotInitialized;
+    if(zoomTransition&&(zoomMotion||transition.zoomClosing)&&transition.zoomBackdropPresented){
+      Rect window;
+      // A changing or unavailable backing cache can reveal different pixels
+      // outside the window. Expand damage before the backend acquires a frame.
+      const Surface *host=transition.zoomClosing?snapshotSurface:previewSurface;
+      if((zoomMotion&&!cachedZoomWindow(window))||!host||host->pixelsRevision!=transition.zoomBackdropRevision)
+        invalidateMotion(snapshotMotionRect);
+    }
     if(directJpegPlanned)refresh->invalidateAll();
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
     DirtyRect frameDamage[16];size_t frameDamageCount=0;
@@ -4850,6 +5034,21 @@ struct View::Impl {
         return started;
       }
     }
+    if(zoomTransition&&!renderBudget.maxPixelsPerTick&&!stagePlanned&&!retainedActive&&!directJpegPlanned
+#if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
+       &&!pipeline
+#endif
+       ){
+      const Status composed=composeBackendCachedZoom(*framePanel);
+      if(composed!=Status::Unsupported){
+        if(composed!=Status::Ok)return composed;
+        snapshotNativeZoom=true;++stats.frames;framePrepareTimer.stop();
+        FrameSlice written;written.area={0,0,rasterFrame.current.page->width,rasterFrame.current.page->height};written.written=true;
+        const Status started=refresh->start(render,this,PixelOrder::Wire,nullptr,&written,1);
+        if(started==Status::Ok&&refresh->busy())frameGuard.panel=nullptr;
+        return started;
+      }
+    }
 #if NICE_GFX_UI_RETAINED_PAGER
     if(!renderBudget.maxPixelsPerTick&&!stagePlanned&&!retainedActive&&!directJpegPlanned
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
@@ -4867,6 +5066,22 @@ struct View::Impl {
       }
     }
 #endif
+    if(snapshotTransition&&snapshotPhase==TransitionPhase::Paired&&
+       !renderBudget.maxPixelsPerTick&&!stagePlanned&&!retainedActive&&!directJpegPlanned
+#if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
+       &&!pipeline
+#endif
+       ){
+      const Status composed=composeBackendCachedSlide(*framePanel);
+      if(composed!=Status::Unsupported){
+        if(composed!=Status::Ok)return composed;
+        ++stats.frames;framePrepareTimer.stop();
+        FrameSlice written;written.area={0,0,rasterFrame.current.page->width,rasterFrame.current.page->height};written.written=true;
+        const Status started=refresh->start(render,this,PixelOrder::Wire,nullptr,&written,1);
+        if(started==Status::Ok&&refresh->busy())frameGuard.panel=nullptr;
+        return started;
+      }
+    }
 #if NICE_GFX_UI_SYSTEM_MODAL_SOURCE_COMPOSITION
     if(!stagePlanned&&!retainedActive&&!directJpegPlanned
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
@@ -4965,7 +5180,7 @@ struct View::Impl {
       rasterFrame.current.values.swap(rasterFrame.preview.values);rasterFrame.current.motions.swap(rasterFrame.preview.motions);std::swap(rasterFrame.current.geometry,rasterFrame.preview.geometry);
       rasterFrame.current.page=outgoingPage;rasterFrame.preview.page=nullptr;paintCache=&rasterFrame.current.geometry;
       snapshotPressed=snapshotFocus=snapshotGroupIndex=-1;
-      const bool retainedMotion=(groupMotion.active&&groupMotion.prepared)||transition.config.effect==TransitionEffect::Fade;
+      const bool retainedMotion=(groupMotion.active&&groupMotion.prepared)||transition.config.effect==TransitionEffect::Fade||zoomMotion;
       previewSurface=patchSurface(previewGeometryPrepared,retainedMotion?uint64_t(outgoingPage->width)*outgoingPage->height:0);
       if(!previewSurface)previewSurface=captureGestureSurface(previewGeometryPrepared);
       rasterFrame.current.values.swap(rasterFrame.preview.values);rasterFrame.current.motions.swap(rasterFrame.preview.motions);std::swap(rasterFrame.current.geometry,rasterFrame.preview.geometry);
@@ -4985,6 +5200,15 @@ struct View::Impl {
     const int32_t w=rasterFrame.current.page->width,h=rasterFrame.current.page->height;
     const Rect viewport=snapshotMotionRect;
     const auto &t=transitionFrame;
+    if(!renderBudget.maxPixelsPerTick&&zoomMotion
+#if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
+       &&!pipeline
+#endif
+       ){
+      const Status cachedZoom=composeNativeCachedZoom(*framePanel,surface);
+      if(cachedZoom==Status::Ok)direct=snapshotNativeZoom=true;
+      else if(cachedZoom!=Status::Unsupported)return cachedZoom;
+    }
     const Status backendFade=!direct?prepareBackendFade(pieces,count):Status::Unsupported;
     if(backendFade!=Status::Ok&&backendFade!=Status::Unsupported)return backendFade;
     const bool preparedFade=backendFade==Status::Ok;
@@ -5042,24 +5266,7 @@ struct View::Impl {
         }
       }
     }
-    const bool horizontal=t.outY==0&&t.inY==0&&abs(t.outX-t.inX)==viewport.width&&abs(t.outX)<=viewport.width&&abs(t.inX)<=viewport.width;
-    const bool vertical=t.outX==0&&t.inX==0&&abs(t.outY-t.inY)==viewport.height&&abs(t.outY)<=viewport.height&&abs(t.inY)<=viewport.height;
-    if(snapshotTransition&&snapshotPhase==TransitionPhase::Paired&&snapshotSurface&&previewSurface&&t.opacity==255&&
-       (horizontal||vertical)&&!snapshotKeyboard.visible&&!snapshotInput&&(snapshotGroupIndex<0||!snapshotGroup.indicatorHeight)){
-      const Surface *fixedSurface=groupMotion.active&&groupMotion.prepared?previewSurface:snapshotSurface;
-      const auto fixed=[&](Rect r){if(r.width<=0||r.height<=0)return;auto &p=pieces[count++];p.area=DirtyRect(r.x,r.y,r.width,r.height);
-        p.pixels=PixelView(fixedSurface->pixels+size_t(r.y)*w+r.x,r.width,r.height,w,cacheOrder);};
-      fixed({0,0,w,viewport.y});fixed({0,viewport.y+viewport.height,w,h-viewport.y-viewport.height});
-      fixed({0,viewport.y,viewport.x,viewport.height});fixed({viewport.x+viewport.width,viewport.y,w-viewport.x-viewport.width,viewport.height});
-      const auto add=[&](const Surface *s,int32_t x,int32_t y){
-        const int32_t left=std::max<int32_t>(viewport.x,viewport.x+x),top=std::max<int32_t>(viewport.y,viewport.y+y);
-        const int32_t right=std::min<int32_t>(viewport.x+viewport.width,viewport.x+x+viewport.width),bottom=std::min<int32_t>(viewport.y+viewport.height,viewport.y+y+viewport.height);
-        if(right<=left||bottom<=top)return;
-        auto &piece=pieces[count++];piece.area=DirtyRect(left,top,right-left,bottom-top);
-        piece.pixels=PixelView(s->pixels+size_t(top-y)*w+size_t(left-x),size_t(right-left),size_t(bottom-top),size_t(w),cacheOrder);
-      };
-      add(previewSurface,t.outX,t.outY);add(snapshotSurface,t.inX,t.inY);
-    }
+    if(!count)count=prepareRetainedPairedSlide(pieces);
     if(!renderBudget.maxPixelsPerTick&&!direct&&!count&&snapshotTransition&&!rasterFrame.preview.page&&
        snapshotSurface&&snapshotSurface->ready&&snapshotSurface->pixels&&snapshotSurface->page==rasterFrame.current.page&&
        (snapshotPhase==TransitionPhase::Enter||snapshotPhase==TransitionPhase::Exit)&&t.opacity==255&&
@@ -5215,6 +5422,15 @@ struct View::Impl {
     completeSystemModalPanelColdFeedbackFrame();
     ++stats.completedFrames;
     completeMotionFrame();
+    if(snapshotTransitionEpoch&&snapshotTransitionEpoch==transitionEpoch&&transition.config.effect==TransitionEffect::ZoomIn){
+      const Surface *host=transition.zoomClosing?snapshotSurface:previewSurface;
+      transition.zoomBackdropPresented=snapshotNativeZoom&&snapshotPhase==TransitionPhase::Paired&&host;
+      if(snapshotPhase==TransitionPhase::Paired&&snapshotSurface&&previewSurface&&(transitionFrame.active||!transition.zoomClosing)){
+        transition.zoomPosePresented=true;
+        transition.zoomPresentedOpacity=transitionFrame.opacity;
+      }
+      if(transition.zoomBackdropPresented)transition.zoomBackdropRevision=host->pixelsRevision;
+    }
     if(snapshotTransitionEpoch&&snapshotTransitionEpoch==transitionEpoch&&!transitionFrame.active)completedTransitionEpoch=transitionEpoch;
   }
   void settleTransition() {
@@ -5616,6 +5832,31 @@ bool View::configureNavigation(const NavigationDesc *config){
 #endif
   s.processing=true;s.invalidateSystemModalBaseLive();s.cancel();s.navigation=config;s.refresh->invalidateAll();s.endProcessing();return true;
 }
+bool View::configureRouteAnchors(const RouteAnchor *anchors,size_t count){
+  auto &s=*impl_;if(!s.project||s.processing||s.down||(count&&!anchors))return false;
+  if(!count){s.routeAnchors.clear();s.routeLaunchTriggers.clear();return true;}
+  std::vector<RouteAnchor> prepared(anchors,anchors+count);
+  std::sort(prepared.begin(),prepared.end(),[](const RouteAnchor &a,const RouteAnchor &b){return a.trigger<b.trigger;});
+  for(size_t i=0;i<count;++i)if(!prepared[i].trigger||!prepared[i].source||(i&&prepared[i-1].trigger==prepared[i].trigger))return false;
+  std::vector<uint8_t> seen(count,0);
+  size_t remaining=count;
+  for(uint16_t p=0;p<s.project->count;++p){
+    const auto &page=s.project->pages[p];
+    for(uint16_t n=0;n<page.count;++n){
+      const auto &node=page.nodes[n];
+      const auto binding=std::lower_bound(prepared.begin(),prepared.end(),node.id,
+        [](const RouteAnchor &entry,Id id){return entry.trigger<id;});
+      if(binding==prepared.end()||binding->trigger!=node.id)continue;
+      auto &found=seen[size_t(binding-prepared.begin())];if(found)return false;found=1;
+      if(node.routeAction!=RouteAction::Push&&node.routeAction!=RouteAction::Replace)return false;
+      if(std::none_of(page.nodes,page.nodes+page.count,[&](const NodeDesc &source){return source.id==binding->source;}))return false;
+      --remaining;
+    }
+  }
+  if(remaining)return false;
+  s.routeLaunchTriggers.assign(s.project->count,0);
+  s.routeAnchors.swap(prepared);return true;
+}
 bool View::configureSystemChrome(const Id *bars,size_t barCount,const Id *panels,size_t panelCount){
   auto &s=*impl_;if(!s.project||s.processing||s.refresh->busy()||barCount>128||panelCount>128||(barCount&&!bars)||(panelCount&&!panels)||(panelCount&&panelCount!=barCount))return false;
   struct RootLocation {Id id;bool isBar;uint16_t page=NoParent,node=NoParent;};
@@ -5817,7 +6058,12 @@ bool View::hasKeyBinding(Id key,KeyGesture gesture) const { const auto *b=impl_-
 bool View::inputButton(Id key,KeyGesture gesture,uint32_t now) { auto &s=*impl_;if(!s.project||s.processing||gesture==KeyGesture::None)return false;s.setKeyInput(true);const auto *b=s.keyBinding(key,gesture);return b&&inputAction(b->action,b->target,b->route,now); }
 bool View::inputAction(InputAction action,Id target,const char *route,uint32_t now) {
   auto &s=*impl_;if(!s.project||s.processing)return false;s.setKeyInput(true);
-  if(s.transition.active||s.backAnimation.active||s.groupMotion.settling)return false;
+  RouteAction request=RouteAction::None;
+  if(action==InputAction::Home)request=RouteAction::Home;
+  else if(action==InputAction::Back)request=RouteAction::Back;
+  else if(action==InputAction::Push)request=RouteAction::Push;
+  else if(action==InputAction::Replace)request=RouteAction::Replace;
+  if((s.transition.active&&!s.canRetargetAppZoom(route,request)&&!s.canQueueAppZoom(route,request))||s.backAnimation.active||s.groupMotion.settling)return false;
   s.processing=true;s.cancel();s.animation.active=s.inertia.active=false;
   const bool result=s.keyAction(action,target,route,now);s.endProcessing();return result;
 }
@@ -6337,7 +6583,7 @@ MemoryStats View::memoryStats()const{const auto &s=*impl_;MemoryStats m;
   for(const auto &poses:s.pageMotions)m.stateBytes+=poses.capacity()*sizeof(Impl::MotionRuntime);
   m.snapshotBytes+=(s.rasterFrame.current.motions.capacity()+s.rasterFrame.preview.motions.capacity()+s.transition.outgoingMotions.capacity()+s.groupMotion.outgoingMotions.capacity())*sizeof(Impl::MotionRuntime);
   m.stateBytes+=s.interactionPolicies.capacity()*sizeof(InteractionDesc);
-  m.stateBytes+=(s.systemBarRoots.capacity()+s.systemPanelRoots.capacity())*sizeof(Id)+s.systemChromePairs.capacity()*sizeof(Impl::SystemChromePair)+s.systemPanelMembers.capacity()*sizeof(Impl::SystemPanelMember)+s.pageTextOverrides.capacity()*sizeof(Impl::PageTextOverride)+s.pageProgressOverrides.capacity()*sizeof(Impl::PageProgressOverride);
+  m.stateBytes+=(s.systemBarRoots.capacity()+s.systemPanelRoots.capacity()+s.routeLaunchTriggers.capacity())*sizeof(Id)+s.systemChromePairs.capacity()*sizeof(Impl::SystemChromePair)+s.systemPanelMembers.capacity()*sizeof(Impl::SystemPanelMember)+s.pageTextOverrides.capacity()*sizeof(Impl::PageTextOverride)+s.pageProgressOverrides.capacity()*sizeof(Impl::PageProgressOverride)+s.routeAnchors.capacity()*sizeof(RouteAnchor);
   m.stateBytes+=s.mediaPolicies.capacity()*sizeof(MediaPlaybackDesc)+s.mediaTweens.capacity()*sizeof(Impl::MediaTween);
   m.stateBytes+=s.sharedMediaPolicies.capacity()*sizeof(Impl::SharedMediaPolicy)+s.sharedMediaCarry.capacity()*sizeof(Impl::SharedMediaCarry);
   m.stateBytes+=s.componentLinks.capacity()*sizeof(Impl::ComponentLink)+s.componentNodes.capacity()*sizeof(int32_t);
@@ -6498,7 +6744,8 @@ Status View::tick(uint32_t now){
   if(s.displayPolicy.slowRefresh)s.displayPolicy=DisplayPolicy::from(s.display.displayCapabilities());
   const Status displayStatus=s.display.pollDisplay(now);
   Impl::TickTimer timer(s);const uint64_t rasterBefore=s.stats.renderedTiles;
-  if(s.pendingNavigation&&!s.transition.active)s.endProcessing();
+  if(s.pendingNavigation)s.endProcessing();
+  s.expediteAppClose(now);
   if(s.groupMotion.active&&s.groupMotion.settling){
     const uint32_t elapsed=uint32_t(now-s.groupMotion.started);
     s.groupMotion.updated=now;
@@ -6516,7 +6763,16 @@ Status View::tick(uint32_t now){
       const TransitionSample old=s.transition.sample;
       s.transition.sample=s.pageSample(uint32_t(now-s.transition.started));
       const auto &next=s.transition.sample;
-      if(old.outX!=next.outX||old.outY!=next.outY||old.inX!=next.inX||old.inY!=next.inY||old.opacity!=next.opacity||old.active!=next.active)s.invalidateMotion(s.transitionViewport());
+      if(old.outX!=next.outX||old.outY!=next.outY||old.inX!=next.inX||old.inY!=next.inY||old.opacity!=next.opacity||old.active!=next.active){
+        const Rect viewport=s.transitionViewport();
+        const bool shrinking=s.transition.zoomClosing;
+        const uint8_t presented=s.transition.zoomPresentedOpacity;
+        const bool bounded=s.transition.config.effect==TransitionEffect::ZoomIn&&s.transition.phase==Impl::TransitionPhase::Paired&&
+          s.transition.zoomBackdropPresented&&(shrinking?(!next.active||next.opacity<=presented):next.opacity>=presented);
+        s.invalidateMotion(bounded?s.zoomWindowRect(viewport,shrinking?presented:next.opacity):viewport);
+        if(bounded&&shrinking&&s.transition.zoomFull.width&&next.active)
+          s.invalidateMotion(s.zoomWindowRect(viewport,next.opacity));
+      }
     }
   }
   if(s.backAnimation.active) {

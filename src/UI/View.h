@@ -33,6 +33,8 @@
 #define NICE_GFX_UI_ACTIONS_VERSION 1
 #define NICE_GFX_UI_FOCUS_STYLES_VERSION 1
 #define NICE_GFX_UI_NAVIGATION_VERSION 5
+#define NICE_GFX_UI_ZOOM_TRANSITION_VERSION 1
+#define NICE_GFX_UI_ROUTE_ANCHOR_VERSION 1
 #define NICE_GFX_UI_LOCAL_DAMAGE_VERSION 1
 #define NICE_GFX_UI_BRANCH_BOUNDS_VERSION 1
 #define NICE_GFX_UI_SHAPES_VERSION 1
@@ -440,6 +442,9 @@ class View {
   // only explicit overrideControls edge bindings can preempt them. Legacy
   // interaction uses edge-first order.
   bool configureNavigation(const NavigationDesc *config);
+  // A forward route may use a visible same-page element as its ZoomIn
+  // starting rectangle. The binding table is copied. Null/zero clears it.
+  bool configureRouteAnchors(const RouteAnchor *anchors, size_t count);
   // Optional project chrome, painted above authored viewport popups. Arrays are
   // copied; every root must be an ordinary container in the mounted project.
   bool configureSystemChrome(const Id *bars, size_t barCount, const Id *panels, size_t panelCount);
