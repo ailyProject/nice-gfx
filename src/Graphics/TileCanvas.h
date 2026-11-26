@@ -41,6 +41,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_attr.h"
+#include "esp_memory_utils.h"
 #endif
 
 namespace nice_gfx {
@@ -821,7 +822,10 @@ class TileCanvas : public NICE_GFX {
     if(!pixels)return;
     if(platform::rgb565_p4_memory::copy(dst,src,pixels))return;
 #if (defined(ARDUINO_ARCH_ESP32) || NICE_GFX_NATIVE_IDF) && defined(CONFIG_IDF_TARGET_ESP32S31) && defined(__GNUC__)
+    // A normal heap allocation can fall back to byte-addressable LP RAM.
+    // The HP core's PIE load/store faults on this region even when aligned.
     if(pixels>=32 && !((reinterpret_cast<uintptr_t>(dst)|reinterpret_cast<uintptr_t>(src))&15) &&
+       !esp_ptr_in_rtc_dram_fast(src) && !esp_ptr_in_rtc_dram_fast(dst) &&
        xPortGetCoreID()==1 && xPortCanYield()) {
       const size_t copied=pixels&~size_t(31);pieCopy64(dst,src,copied/32);pixels-=copied;
       if(!pixels)return;
