@@ -1,6 +1,10 @@
 // Included by GFX_UI.cpp after View::Impl, inside nice_gfx::htmlui.
 // These APIs update retained native state; they never parse HTML or CSS.
 namespace {
+#ifndef NICE_GFX_UI_SOLID_TRANSLATION_DAMAGE
+#define NICE_GFX_UI_SOLID_TRANSLATION_DAMAGE 0
+#endif
+
 bool sameDynamicRect(Rect a,Rect b) {
   return a.x==b.x&&a.y==b.y&&a.width==b.width&&a.height==b.height;
 }
@@ -21,7 +25,7 @@ template<class Runtime> bool dynamicDescendant(const Runtime &s,int child,int an
   for(int node=child;node>=0;node=s.parent(node))if(node==ancestor)return true;
   return false;
 }
-template<class Runtime> bool validDynamicBounds(const Runtime &s,int index,Rect r) {
+template<class Runtime> bool validDynamicBounds(Runtime &s,int index,Rect r) {
   if(!validDynamicRect(r))return false;
   const auto &page=s.page();const auto &state=s.state();const Rect old=s.layoutRect(page,state,index);
   // A pager owns an authored page stride. Runtime resizing would also require
@@ -31,7 +35,9 @@ template<class Runtime> bool validDynamicBounds(const Runtime &s,int index,Rect 
   if(parent>=0&&page.nodes[parent].kind==Kind::Pager&&!sameDynamicRect(r,old))return false;
   if(!validGradient(s.styleFor(page,state,index).gradient,r))return false;
   const int64_t dx=int64_t(r.x)-old.x,dy=int64_t(r.y)-old.y;
-  for(uint16_t child=uint16_t(index+1);child<page.count;++child)if(dynamicDescendant(s,child,index)) {
+  const bool ranged=s.prepareSubtreeRanges()&&s.subtreeEnds[index]!=NoParent;
+  const uint16_t end=ranged?s.subtreeEnds[index]:page.count;
+  for(uint16_t child=uint16_t(index+1);child<end;++child)if(ranged||dynamicDescendant(s,child,index)) {
     const Rect next=s.layoutRect(page,state,child);
     if(int64_t(next.x)+dx < -32768||int64_t(next.y)+dy < -32768||
        int64_t(next.x)+dx+next.width>32767||int64_t(next.y)+dy+next.height>32767)return false;
@@ -50,13 +56,130 @@ template<class Runtime> std::shared_ptr<DynamicNode> nextDynamicNode(const Runti
   const auto &current=s.state()[index].dynamic;
   return current?std::make_shared<DynamicNode>(*current):std::make_shared<DynamicNode>();
 }
-template<class Runtime> void finishDynamicMutation(View &view,Runtime &s,int index) {
+struct TranslationDamage {
+  static constexpr size_t MaxLeaves=4;
+  Rect areas[4+MaxLeaves]{};
+  size_t count=0;
+};
+
+#if NICE_GFX_UI_SOLID_TRANSLATION_DAMAGE
+Rect horizontalDamageBounds(Rect bounds,int32_t dx) {
+  const int32_t distance=std::abs(dx);
+  return {bounds.x+std::min<int32_t>(0,dx),bounds.y,bounds.width+distance,bounds.height};
+}
+
+void appendTranslationInk(TranslationDamage &plan,size_t firstInk,Rect damage) {
+  // Portrait transfer synchronizes physical rows, which correspond to X
+  // here. Share their transport when nearby ink touches the same columns.
+  for(size_t i=firstInk;i<plan.count;++i) {
+    const Rect old=plan.areas[i];
+    const int32_t left=std::min(old.x,damage.x),right=std::max(old.x+old.width,damage.x+damage.width);
+    const int32_t shared=old.width+damage.width-(right-left);
+    if(shared*2<std::min(old.width,damage.width))continue;
+    const int32_t top=std::min(old.y,damage.y),bottom=std::max(old.y+old.height,damage.y+damage.height);
+    const uint64_t separate=uint64_t(old.width)*old.height+uint64_t(damage.width)*damage.height;
+    if(uint64_t(right-left)*(bottom-top)>separate*3)continue;
+    plan.areas[i]={left,top,right-left,bottom-top};
+    return;
+  }
+  plan.areas[plan.count++]=damage;
+}
+
+template<class Runtime,class Value>
+Rect translationTextInk(Runtime &s,const NodeDesc &node,const Value &value,const Style &style,Rect bounds) {
+  constexpr uint16_t transparent=Transparent|ActiveTransparent|DisabledTransparent;
+  if((value.flags&transparent)!=transparent||style.borderWidth||!style.font)return bounds;
+  const Rect box=s.textBox(bounds,node,style);
+  const char *text=value.text.c_str();
+  const size_t length=std::strlen(text);
+  if(!length||box.width<=0||box.height<=0)return {0,0,0,0};
+  if(length>128)return bounds;
+
+  // NICE_GFX::drawChar paints to the right of its origin. A fallback may
+  // consume a square line-height cell and a compact glyph can overhang its
+  // advance. Bound both without examining the pixel data or changing layout.
+  const int32_t glyphWidth=std::max(style.font->width,style.font->height)*style.fontSize;
+  int32_t width=0,inkRight=0;
+  for(size_t offset=0;offset<length;) {
+    const auto glyph=s.nextCode(text,offset,length);
+    if(glyph<32||glyph==127)return bounds;
+    inkRight=std::max(inkRight,width+glyphWidth);
+    width+=nice_gfx::detail::monoAdvance(*style.font,glyph)*style.fontSize;
+    if(width>box.width)return bounds; // Wrapped text uses the ordinary box.
+  }
+  const int32_t spare=box.width-width;
+  const int32_t align=style.textAlign==1?spare/2:style.textAlign==2?spare:0;
+  return {box.x+align,box.y,std::min(box.width-align,inkRight),
+          std::min<int32_t>(box.height,style.font->height*style.fontSize)};
+}
+
+template<class Runtime>
+bool planTranslationDamage(Runtime &s,int index,Rect before,Rect after,TranslationDamage &plan) {
+  const int32_t dx=after.x-before.x;
+  if(!dx||before.y!=after.y||before.width!=after.width||before.height!=after.height||
+     before.width<=0||before.height<=0||std::abs(dx)>before.width/4||
+     s.displayPolicy.monochrome||s.displayPolicy.slowRefresh||s.refresh->busy()||
+     s.transition.active||s.groupMotion.active||s.backPrepared||s.backAnimation.active||
+     s.softInput.visible||s.keyInput||s.focusStyleCount||s.menuMotionConfigured||
+     s.systemChromeDragging||!s.behaviorVisuals.empty())return false;
+  const auto &page=s.page();const auto &state=s.state();
+  const auto ordinary=[&](int node) {
+    const auto &value=state[node];const auto &desc=page.nodes[node];
+    return value.kind==desc.kind&&value.parent==desc.parent&&!(value.flags&Disabled)&&
+      !value.animating&&!value.animationPending&&!value.animationX&&!value.animationY&&value.opacity==255&&
+      !desc.motion&&!desc.instrument&&!value.instrument&&!s.viewportOverlayRoot(page,node)&&
+      !s.componentFor(node)&&node!=s.activeControl;
+  };
+  if(!s.visible(page,state,index))return false;
+  for(int node=index;node>=0;node=s.parent(node))
+    if(state[node].kind!=Kind::Container||!ordinary(node))return false;
+  const auto &style=s.styleFor(page,state,index);
+  if((state[index].flags&Transparent)||style.gradient)return false;
+
+  // Across non-corner columns, every fill and border row is invariant under
+  // horizontal translation. Retain only the intersection of those columns
+  // before and after the move; siblings may overlap either card.
+  const int32_t margin=std::max<int32_t>(style.radius,style.borderWidth)+1;
+  const Rect clip=s.clip(page,state,index);
+  const Rect area=intersect(horizontalDamageBounds(before,dx),clip);
+  const Rect common=intersect({std::max(before.x,after.x)+margin,before.y,
+                              before.width-2*margin-std::abs(dx),before.height},area);
+  if(common.width<=0||common.height<=0)return false;
+  plan.count=size_t(raster_occlusion::strips(area,common,plan.areas));
+  const size_t firstInk=plan.count;
+  // Subtree ranges intentionally reject all dynamic bounds overrides. Read
+  // the retained parent links directly, so a previous translate can be live.
+  size_t leaves=0;
+  for(uint16_t node=0;node<page.count;++node) {
+    const auto &value=state[node];const auto &desc=page.nodes[node];
+    if(value.parent!=index) {
+      if(value.parent!=NoParent&&state[value.parent].parent==index)return false;
+      continue;
+    }
+    if(node<=index||++leaves>TranslationDamage::MaxLeaves||!ordinary(node)||value.dynamic||
+       (value.kind!=Kind::Icon&&value.kind!=Kind::Text&&value.kind!=Kind::Label))return false;
+    if(!s.visible(page,state,node))continue;
+    const Rect bounds=s.rect(node);
+    if(!sameDynamicRect(intersect(before,bounds),bounds))return false;
+    const Rect ink=value.kind==Kind::Icon?bounds:translationTextInk(s,desc,value,s.styleFor(page,state,node),bounds);
+    if(ink.width<=0||ink.height<=0)continue;
+    const Rect damage=intersect(horizontalDamageBounds(ink,dx),clip);
+    if(damage.width>0&&damage.height>0)appendTranslationInk(plan,firstInk,damage);
+  }
+  uint64_t pixels=0;
+  for(size_t i=0;i<plan.count;++i)pixels+=uint64_t(plan.areas[i].width)*plan.areas[i].height;
+  return pixels*3<=uint64_t(area.width)*area.height*2;
+}
+#endif
+
+template<class Runtime> void finishDynamicMutation(View &view,Runtime &s,int index,const TranslationDamage *translation=nullptr) {
   // Extent changes can clamp an ancestor scroll even when the edited child is
   // currently off screen. Unrelated gestures retain their current position.
   bool cancelPointer=s.backAnimation.active;
   for(int candidate:{s.target,s.activeControl,s.owner})if(candidate>=0&&dynamicDescendant(s,candidate,index))cancelPointer=true;
-  for(uint16_t i=0;i<s.page().count;++i) {
-    if(s.page().nodes[i].kind!=Kind::Scroll||(!dynamicDescendant(s,i,index)&&!dynamicDescendant(s,index,i)))continue;
+  s.ensureTickNodes();
+  for(uint16_t i:s.scrollNodes) {
+    if(!dynamicDescendant(s,i,index)&&!dynamicDescendant(s,index,i))continue;
     const int32_t oldX=s.state()[i].scrollX,oldY=s.state()[i].scrollY;
     s.scroll(i,s.state()[i].scrollX,s.state()[i].scrollY,false);
     if(oldX!=s.state()[i].scrollX||oldY!=s.state()[i].scrollY) {
@@ -64,17 +187,21 @@ template<class Runtime> void finishDynamicMutation(View &view,Runtime &s,int ind
       for(int candidate:{s.target,s.activeControl,s.owner})if(candidate>=0&&dynamicDescendant(s,candidate,i))cancelPointer=true;
     }
   }
-  s.invalidateSubtree(index);
+  if(translation){
+    s.surfaceWarmPending=!s.surfaces.empty();++s.surfaceMutationEpoch;
+    for(size_t i=0;i<translation->count;++i)s.invalidatePageRect(translation->areas[i]);
+  }else s.invalidateSubtree(index);
   // Geometry/style may invalidate grab offsets, drag ownership or input hits.
   // Cancel after committing so callbacks see the new state; processing defers
   // navigation until this whole mutation has completed.
   if(cancelPointer&&(s.down||s.backAnimation.active))view.pointerCancel();
 }
-template<class Runtime> void commitDynamicNode(View &view,Runtime &s,int index,const std::shared_ptr<DynamicNode> &next) {
+template<class Runtime> void commitDynamicNode(View &view,Runtime &s,int index,const std::shared_ptr<DynamicNode> &next,
+                                               const TranslationDamage *translation=nullptr) {
   const bool nested=s.processing;s.processing=true;
-  s.invalidateSubtree(index);
+  if(!translation)s.invalidateSubtree(index);
   s.state()[index].dynamic=next->boundsOverride||next->styleOverride?next:std::shared_ptr<const DynamicNode>();
-  s.dynamicChanged(index);finishDynamicMutation(view,s,index);
+  s.dynamicChanged(index);finishDynamicMutation(view,s,index,translation);
   if(!nested)s.endProcessing();
 }
 }
@@ -95,7 +222,56 @@ bool View::setBounds(Id id,Rect rect) {
   next->offsetX+=(rect.x-current.x);next->offsetY+=(rect.y-current.y);
   next->width=rect.width;next->height=rect.height;
   next->boundsOverride=next->offsetX||next->offsetY||rect.width!=node.rect.width||rect.height!=node.rect.height;
+#if NICE_GFX_UI_SOLID_TRANSLATION_DAMAGE
+  TranslationDamage translation;
+  if(planTranslationDamage(s,index,current,rect,translation)){
+    commitDynamicNode(*this,s,index,next,&translation);return true;
+  }
+#endif
   commitDynamicNode(*this,s,index,next);return true;
+}
+bool View::setBounds(Id id,Rect bounds,const BoundsUpdate *children,size_t count) {
+  if(!count)return setBounds(id,bounds);
+  if(!children||count>2)return false;
+  auto &s=*impl_;const int root=s.find(id);
+  if(root<0||s.page().nodes[root].kind!=Kind::Container||!validDynamicBounds(s,root,bounds))return false;
+  const auto &page=s.page();auto &values=s.state();
+  int nodes[3]={root,-1,-1};
+  for(size_t i=0;i<count;++i){
+    const int node=s.find(children[i].id);
+    if(node<0||node==nodes[1]||s.parent(node)!=root||s.viewportOverlayRoot(page,node)||
+       !validDynamicBounds(s,node,children[i].bounds))return false;
+    nodes[i+1]=node;
+  }
+  const Rect current=s.layoutRect(page,values,root);
+  const int32_t dx=bounds.x-current.x,dy=bounds.y-current.y;
+  std::shared_ptr<DynamicNode> changes[3];
+  bool changed=false;
+  for(size_t i=0;i<=count;++i){
+    const int node=nodes[i];
+    const Rect target=i?children[i-1].bounds:bounds;
+    Rect previous=i?s.layoutRect(page,values,node):current;
+    if(i){previous.x+=dx;previous.y+=dy;}
+    if(sameDynamicRect(previous,target))continue;
+    auto next=nextDynamicNode(s,node);
+    next->offsetX+=target.x-previous.x;next->offsetY+=target.y-previous.y;
+    next->width=target.width;next->height=target.height;
+    next->boundsOverride=next->offsetX||next->offsetY||target.width!=page.nodes[node].rect.width||target.height!=page.nodes[node].rect.height;
+    changes[i]=std::move(next);changed=true;
+  }
+  if(!changed)return true;
+  const bool nested=s.processing;s.processing=true;
+  if(changes[0])s.invalidateSubtree(root);
+  else for(size_t i=1;i<=count;++i)if(changes[i])s.invalidateSubtree(nodes[i]);
+  for(size_t i=0;i<=count;++i){
+    const auto &next=changes[i];if(!next)continue;
+    values[nodes[i]].dynamic=next->boundsOverride||next->styleOverride?next:std::shared_ptr<const DynamicNode>();
+    s.dynamicChanged(nodes[i]);
+  }
+  if(changes[0])finishDynamicMutation(*this,s,root);
+  else for(size_t i=1;i<=count;++i)if(changes[i])finishDynamicMutation(*this,s,nodes[i]);
+  if(!nested)s.endProcessing();
+  return true;
 }
 bool View::resetBounds(Id id) {
   auto &s=*impl_;const int index=s.find(id);if(index<0)return false;

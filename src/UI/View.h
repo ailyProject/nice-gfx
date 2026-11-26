@@ -33,6 +33,8 @@
 #define NICE_GFX_UI_ACTIONS_VERSION 1
 #define NICE_GFX_UI_FOCUS_STYLES_VERSION 1
 #define NICE_GFX_UI_NAVIGATION_VERSION 5
+#define NICE_GFX_UI_LOCAL_DAMAGE_VERSION 1
+#define NICE_GFX_UI_BRANCH_BOUNDS_VERSION 1
 #define NICE_GFX_UI_SHAPES_VERSION 1
 #define NICE_GFX_UI_TEXT_INPUT_VERSION 1
 #define NICE_GFX_UI_DYNAMIC_IMAGE_VERSION 1
@@ -669,6 +671,9 @@ class View {
   Rect layoutBounds(Id id) const;
   Style style(Id id) const;
   bool setBounds(Id id, Rect bounds);
+  // Move a container and up to two direct children in one damage update.
+  // Child bounds are in page coordinates after the parent's move.
+  bool setBounds(Id id, Rect bounds, const BoundsUpdate *children, size_t count);
   bool resetBounds(Id id);
   bool setStyle(Id id, const Style &style);
   bool resetStyle(Id id);
@@ -727,6 +732,8 @@ class View {
   bool busy() const;
   bool dirty() const;
   void invalidate();
+  // Redraw only the supplied logical viewport area on the next tick.
+  void invalidate(Rect area);
  private:
   void applyPendingProjectPalette();
   struct Impl;

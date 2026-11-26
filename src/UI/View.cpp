@@ -652,20 +652,22 @@ struct View::Impl {
   mutable detail::ComponentPaintIndex componentPaintIndices[2];
   mutable uint64_t componentPaintUsed[2]={0,0},componentPaintClock=0;
   mutable const PageDesc *tickPage=nullptr;
-  mutable std::vector<uint16_t> animationNodes,mediaNodes;
+  mutable std::vector<uint16_t> animationNodes,mediaNodes,scrollNodes;
 #ifndef NICE_GFX_UI_SUBTREE_DAMAGE_RANGES
 #define NICE_GFX_UI_SUBTREE_DAMAGE_RANGES 1
 #endif
   const PageDesc *subtreeRangePage=nullptr;const NodeDesc *subtreeRangeNodes=nullptr;
-  uint32_t subtreeRangeEpoch=0;uint16_t subtreeRangeCount=0;bool subtreeRangesValid=false;
+  uint16_t subtreeRangeCount=0;bool subtreeRangesValid=false;
   std::unique_ptr<uint16_t[]> subtreeEnds;size_t subtreeEndsCapacity=0;
   bool prepareSubtreeRanges(){
     const auto &p=page();
-    if(subtreeRangePage==&p&&subtreeRangeNodes==p.nodes&&subtreeRangeEpoch==inputLayoutEpoch&&subtreeRangeCount==p.count)return subtreeRangesValid;
-    subtreeRangePage=&p;subtreeRangeNodes=p.nodes;subtreeRangeEpoch=inputLayoutEpoch;subtreeRangeCount=p.count;subtreeRangesValid=false;
     if(!p.count||p.count>4096||state().size()!=p.count)return false;
+    // Bounds, keyboard order and focus change layout epochs without changing
+    // the parent links in the compiled page.
+    if(subtreeRangePage==&p&&subtreeRangeNodes==p.nodes&&subtreeRangeCount==p.count&&subtreeRangesValid)return true;
+    subtreeRangePage=&p;subtreeRangeNodes=p.nodes;subtreeRangeCount=p.count;subtreeRangesValid=false;
     for(uint16_t i=0;i<p.count;++i){const auto &value=state()[i];const uint16_t parent=p.nodes[i].parent;
-      if(value.dynamic||value.parent!=parent||(parent!=NoParent&&parent>=i))return false;
+      if(value.parent!=parent||(parent!=NoParent&&parent>=i))return false;
     }
     if(subtreeEndsCapacity<p.count){std::unique_ptr<uint16_t[]> next(new(std::nothrow) uint16_t[p.count]);if(!next)return false;subtreeEnds=std::move(next);subtreeEndsCapacity=p.count;}
     std::unique_ptr<uint16_t[]> counts(new(std::nothrow) uint16_t[p.count]);if(!counts)return false;
@@ -680,10 +682,11 @@ struct View::Impl {
   }
   void ensureTickNodes() const {
     if(!project||tickPage==&page())return;
-    tickPage=&page();animationNodes.clear();mediaNodes.clear();
+    tickPage=&page();animationNodes.clear();mediaNodes.clear();scrollNodes.clear();
     for(uint16_t i=0;i<page().count;++i){const auto &n=page().nodes[i];
       if(n.animation.effect!=AnimationEffect::None||n.motion||n.exitAnimation||n.kind==Kind::Switch||instrumentKind(n.kind))animationNodes.push_back(i);
       if(n.kind==Kind::Media||n.media)mediaNodes.push_back(i);
+      if(n.kind==Kind::Scroll)scrollNodes.push_back(i);
     }
   }
   uint32_t (*profilingClock)()=nullptr;
@@ -6087,7 +6090,7 @@ MemoryStats View::memoryStats()const{const auto &s=*impl_;MemoryStats m;
   m.stateBytes=s.resourceCacheBytes()+(s.compiledStyles?s.compiledStyleLimit*sizeof(Style):0)+sizeof(Impl)+sizeof(*s.refresh)+s.pages.capacity()*sizeof(RetainedVector<Impl::State>)+s.history.capacity()*sizeof(uint16_t)+sizeof(std::vector<Impl::Listener>)+s.listeners->capacity()*sizeof(Impl::Listener)+s.pageFocus.capacity()*sizeof(Id)+stringStorage(s.pendingPath)+s.lookup.capacity()*sizeof(uint16_t)+s.eventPaths.capacity()*sizeof(std::vector<int>);
   for(const auto &path:s.eventPaths)m.stateBytes+=path.capacity()*sizeof(int);
   m.stateBytes+=s.focusIndex.capacity()*sizeof(size_t)+s.focusItems.capacity()*sizeof(int)+s.menuScrollMotions.capacity()*sizeof(Impl::MenuScrollMotion);
-  m.stateBytes+=(s.animationNodes.capacity()+s.mediaNodes.capacity())*sizeof(uint16_t);
+  m.stateBytes+=(s.animationNodes.capacity()+s.mediaNodes.capacity()+s.scrollNodes.capacity())*sizeof(uint16_t);
   m.stateBytes+=s.pageMotions.capacity()*sizeof(std::vector<Impl::MotionRuntime>);
   for(const auto &poses:s.pageMotions)m.stateBytes+=poses.capacity()*sizeof(Impl::MotionRuntime);
   m.snapshotBytes+=(s.rasterFrame.current.motions.capacity()+s.rasterFrame.preview.motions.capacity()+s.transition.outgoingMotions.capacity()+s.groupMotion.outgoingMotions.capacity())*sizeof(Impl::MotionRuntime);
@@ -6380,6 +6383,7 @@ bool View::busy()const{return impl_->pendingPalette||impl_->refresh->busy()||imp
 bool View::refreshing()const{return impl_->display.displayRefreshing()||impl_->refresh->busy();}
 bool View::dirty()const{return impl_->refresh->dirty();}
 void View::invalidate(){impl_->refresh->invalidateAll();}
+void View::invalidate(Rect area){impl_->invalidateMotion(area);}
 
 } }
 #endif // Non-AVR compiled UI runtime

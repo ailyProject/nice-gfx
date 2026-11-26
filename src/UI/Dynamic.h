@@ -13,6 +13,8 @@ namespace nice_gfx { namespace htmlui {
 // not make every direct child disappear from the layout calculation.
 enum class LayoutAxis : uint8_t { Horizontal, Vertical };
 
+struct BoundsUpdate { Id id; Rect bounds; };
+
 // Allocated only for nodes that override compiled geometry or appearance.
 // State and in-flight frame snapshots share immutable instances; setters copy
 // this descriptor before a change. setBounds/layoutBounds use page coordinates
