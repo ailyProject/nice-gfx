@@ -518,6 +518,9 @@ class View {
   Status setImage(Id id, const ImageView &source);
   Status setImage(Id id, const Image &image);
   bool hasImage(Id id, const Image &image) const; // Same immutable source on the active Media node.
+  // Permit a board compositor to update an already-painted, opaque media box
+  // while the View is at rest. Keep a regular Image for later View repaints.
+  bool canPresentMediaPatch(Id id, const Rect &box) const;
   // Copy the descriptor, borrow immutable compiled/flash pixels until all
   // states, snapshots and cache keys release them. Never use mutable RAM here;
   // use setImage/copy/adopt for decoded or downloaded buffers instead.
@@ -565,6 +568,9 @@ class View {
   // and setMediaResource() sources stay intact. Null/unknown/current -> false;
   // an existing inactive page with nothing to clear succeeds without work.
   bool clearPageImages(const char *path);
+  // Release an inactive route's retained render keys and their image leases.
+  // Page values are preserved. Retry after any refresh or navigation settles.
+  bool evictInactivePageRenderCache(const char *path);
   // One shared editing session. Text/value always return committed content;
   // draft changes emit Input, confirmation emits Change (if changed) and Submit.
   bool beginTextInput(Id id);

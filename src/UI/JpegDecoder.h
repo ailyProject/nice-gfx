@@ -22,5 +22,6 @@ struct JpegMediaStats {
   uint64_t hardwareDecodeCalls=0,directFlashCalls=0,copiedInputCalls=0,copiedInputBytes=0;
   uint64_t directFlashFallbacks=0;
   uint64_t directFramebufferFrames=0;
+  uint64_t sharedStillHits=0,allocationPressureEvictions=0;
 };
 } }

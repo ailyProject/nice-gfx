@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+#include <algorithm>
 #include <memory>
 #include <vector>
 #include <new>
@@ -13,6 +14,7 @@
 #if defined(SOC_JPEG_DECODE_SUPPORTED) && SOC_JPEG_DECODE_SUPPORTED
 #include <driver/jpeg_decode.h>
 #include <esp_heap_caps.h>
+#include <esp_memory_utils.h>
 #include <esp_timer.h>
 #include <esp_idf_version.h>
 #define NICE_GFX_UI_HAS_HARDWARE_JPEG 1
@@ -127,6 +129,20 @@ inline bool jpegHeader(const uint8_t *bytes,size_t count,JpegHeader &header){
   return false;
 }
 inline const JpegMediaResource *jpegResource(const MediaDesc &m){return mediaJpeg(m)?reinterpret_cast<const JpegMediaResource *>(m.pixels):nullptr;}
+inline bool jpegCompiledStillResource(const JpegMediaResource *resource){
+#if NICE_GFX_UI_HAS_HARDWARE_JPEG
+  if(!resource||!esp_ptr_in_drom(resource)||esp_ptr_external_ram(resource)||
+     !resource->data||!resource->bytes||resource->bytes>12u*1024u*1024u)return false;
+  const uintptr_t first=reinterpret_cast<uintptr_t>(resource->data);
+  if(first>UINTPTR_MAX-(resource->bytes-1))return false;
+  const auto *last=reinterpret_cast<const void*>(first+resource->bytes-1);
+  return esp_ptr_in_drom(resource->data)&&esp_ptr_in_drom(last)&&
+         !esp_ptr_external_ram(resource->data)&&!esp_ptr_external_ram(last);
+#else
+  (void)resource;
+  return false;
+#endif
+}
 inline bool jpegFrame(const MediaDesc &m,uint16_t frame,const uint8_t *&bytes,size_t &count){
   const auto *resource=jpegResource(m);
   if(!resource||!resource->data||resource->bytes<12||resource->bytes>12u*1024u*1024u||reinterpret_cast<uintptr_t>(resource->data)>UINTPTR_MAX-resource->bytes||frame>=m.frames)return false;
@@ -177,6 +193,14 @@ class JpegMediaCache {
     if(overlap(input_,inputBytes_))return true;for(const auto &slot:slots_)if(overlap(slot->pixels,slot->capacity))return true;return false;
   }
   JpegMediaStats stats()const{auto result=stats_;result.outputBytes=outputBytes_;result.inputBytes=inputBytes_;result.cachedInstances=slots_.size();result.cacheBudgetBytes=budget_;return result;}
+  void releasePage(uint16_t page){
+    // View keys unshared instances by page and node, with the low bit
+    // reserved for shared playback groups. Immutable stills are global too.
+    slots_.erase(std::remove_if(slots_.begin(),slots_.end(),[&](const auto &slot){
+      if(slot->sharedStill||(slot->instance&1)||(slot->instance>>33)!=page)return false;
+      outputBytes_-=slot->capacity;freeMemory(slot->pixels);return true;
+    }),slots_.end());
+  }
   // Pure structural/input preflight. A plan never owns or retains an LCD
   // buffer, and external output never enters a decoded-image cache slot.
   bool planFramebuffer(const MediaDesc &m,uint16_t frame,FramebufferPlan &plan)const{
@@ -208,20 +232,35 @@ class JpegMediaCache {
 #endif
   }
   Status resolve(const MediaDesc &m,uint16_t frame,JpegDecodeTarget &out,uint64_t instance=0){
-    const auto *resource=jpegResource(m);Slot *slot=nullptr;for(auto &entry:slots_)if(entry->instance==instance){slot=entry.get();break;}
-    if(slot&&resource==slot->cached&&frame==slot->frame&&m.width==slot->width&&m.height==slot->height){++stats_.cacheHits;slot->used=++clock_;out={slot->pixels,slot->capacity,slot->stride,slot->width,slot->height};return Status::Ok;}
+    const auto *resource=jpegResource(m);
+    // Reuse an immutable, compiled still across routes and controls. Don't
+    // share playback slots, caller-owned RAM resources, or custom decoders.
+    const auto *sharedStill=!handler_&&m.frames==1&&jpegCompiledStillResource(resource)?resource:nullptr;
+    Slot *slot=nullptr;
+    for(auto &entry:slots_)if(sharedStill?entry->sharedStill==sharedStill:!entry->sharedStill&&entry->instance==instance){
+      slot=entry.get();break;
+    }
+    if(slot&&resource==slot->cached&&frame==slot->frame&&m.width==slot->width&&m.height==slot->height){
+      ++stats_.cacheHits;if(sharedStill&&slot->instance!=instance)++stats_.sharedStillHits;
+      slot->used=++clock_;out={slot->pixels,slot->capacity,slot->stride,slot->width,slot->height};return Status::Ok;
+    }
     const uint8_t *bytes=nullptr;size_t count=0;JpegHeader header;
     if(!jpegFrame(m,frame,bytes,count)||!jpegHeader(bytes,count,header)||header.width!=m.width||header.height!=m.height)return failed(Status::InvalidArgument);
     if(!available())return failed(Status::Unsupported);
     const size_t alignedWidth=(size_t(m.width)+15)&~size_t(15),alignedHeight=(size_t(m.height)+15)&~size_t(15);
     if(alignedWidth>8388608u/2/alignedHeight)return failed(Status::InvalidArgument);
     const size_t required=alignedWidth*alignedHeight*2;if(required>budget_)return failed(Status::NoMemory);
-    if(!slot){std::unique_ptr<Slot> fresh(new(std::nothrow) Slot);if(!fresh)return failed(Status::NoMemory);fresh->instance=instance;slot=fresh.get();slots_.push_back(std::move(fresh));}
+    if(!slot){std::unique_ptr<Slot> fresh(new(std::nothrow) Slot);if(!fresh)return failed(Status::NoMemory);fresh->instance=instance;fresh->sharedStill=sharedStill;slot=fresh.get();slots_.push_back(std::move(fresh));}
     if(required>slot->capacity||(required<=SIZE_MAX/2&&slot->capacity>required*2)){
       outputBytes_-=slot->capacity;freeMemory(slot->pixels);slot->pixels=nullptr;slot->capacity=0;slot->cached=nullptr;
       if(!makeRoom(required,slot))return failed(Status::NoMemory);
-      size_t allocated=0;void *memory=allocate(required,false,allocated);if(!memory)return failed(Status::NoMemory);
-      if(allocated>budget_||!makeRoom(allocated,slot)){freeMemory(memory);return failed(Status::NoMemory);}
+      size_t allocated=0;void *memory=allocate(required,false,allocated);
+      while(!memory&&evictOldest(slot)){
+        ++stats_.allocationPressureEvictions;
+        memory=allocate(required,false,allocated);
+      }
+      if(!memory)return discardEmptySlot(slot);
+      if(allocated>budget_||!makeRoom(allocated,slot)){freeMemory(memory);return discardEmptySlot(slot);}
       slot->pixels=static_cast<uint16_t *>(memory);slot->capacity=allocated;outputBytes_+=allocated;
     }
     slot->used=++clock_;JpegDecodeTarget target{slot->pixels,slot->capacity,size_t(m.width)*2,m.width,m.height};slot->cached=nullptr;
@@ -231,12 +270,27 @@ class JpegMediaCache {
     slot->cached=resource;slot->frame=frame;slot->width=m.width;slot->height=m.height;slot->stride=target.strideBytes;++stats_.decodedFrames;out=target;return Status::Ok;
   }
  private:
-  struct Slot {uint64_t instance=0,used=0;uint16_t *pixels=nullptr;size_t capacity=0,stride=0;const JpegMediaResource *cached=nullptr;uint16_t frame=0,width=0,height=0;};
+  struct Slot {uint64_t instance=0,used=0;uint16_t *pixels=nullptr;size_t capacity=0,stride=0;const JpegMediaResource *cached=nullptr,*sharedStill=nullptr;uint16_t frame=0,width=0,height=0;};
   Status failed(Status status){++stats_.decodeFailures;return status;}
+  Status discardEmptySlot(Slot *slot){
+    for(auto at=slots_.begin();at!=slots_.end();++at)if(at->get()==slot){slots_.erase(at);break;}
+    return failed(Status::NoMemory);
+  }
+  bool evictOldest(Slot *keep){
+    size_t oldest=slots_.size();
+    for(size_t i=0;i<slots_.size();++i){
+      const auto &slot=slots_[i];
+      if(slot.get()!=keep&&slot->capacity&&(oldest==slots_.size()||slot->used<slots_[oldest]->used))oldest=i;
+    }
+    if(oldest==slots_.size())return false;
+    auto &slot=*slots_[oldest];outputBytes_-=slot.capacity;freeMemory(slot.pixels);
+    slots_.erase(slots_.begin()+oldest);++stats_.evictedInstances;
+    return true;
+  }
   bool makeRoom(size_t bytes,Slot *keep){
-    while(outputBytes_>budget_-bytes){size_t oldest=slots_.size();for(size_t i=0;i<slots_.size();++i)if(slots_[i].get()!=keep&&(oldest==slots_.size()||slots_[i]->used<slots_[oldest]->used))oldest=i;
-      if(oldest==slots_.size())return false;auto &slot=*slots_[oldest];outputBytes_-=slot.capacity;freeMemory(slot.pixels);slots_.erase(slots_.begin()+oldest);++stats_.evictedInstances;
-    }return true;
+    if(bytes>budget_)return false;
+    while(outputBytes_>budget_-bytes)if(!evictOldest(keep))return false;
+    return true;
   }
   static void *allocate(size_t bytes,bool input,size_t &allocated){
 #if NICE_GFX_UI_HAS_HARDWARE_JPEG

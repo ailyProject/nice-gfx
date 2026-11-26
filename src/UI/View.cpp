@@ -640,7 +640,7 @@ struct View::Impl {
   detail::MotionShapeOutlinedMask motionOutlinedMask;
 #endif
   mutable Status mediaDecodeStatus=Status::Ok;
-  std::vector<uint16_t> mediaRow; // Reusable wire-order scanline, never a framebuffer.
+  RetainedVector<uint16_t> mediaRow; // Reusable wire-order scanline, never a framebuffer.
   detail::FrameContext<State,MotionRuntime> rasterFrame;
   using TextLine=detail::FrameTextLine;
   using Geometry=detail::FrameGeometry;
@@ -2992,34 +2992,13 @@ struct View::Impl {
   void paintRoundedMedia(const MediaDesc &m,const Image::Impl *image,const uint8_t *frame,size_t stride,
                          Rect r,Rect clipped,const MediaRoundClip &clip) {
     const Rect area=intersect(r,clipped);if(area.width<=0||area.height<=0)return;
-    mediaRow.resize(size_t(area.width));uint8_t *bytes=reinterpret_cast<uint8_t *>(mediaRow.data());
-    const int32_t xStep=m.width/r.width,xRemainder=m.width%r.width;
-    const int64_t yNumerator=int64_t(area.y-r.y)*m.height;
-    int32_t sourceY=int32_t(yNumerator/r.height),remainderY=int32_t(yNumerator%r.height);
-    const int32_t yStep=m.height/r.height,yRemainder=m.height%r.height;
-    for(int32_t y=area.y;y<area.y+area.height;++y) {
-      int32_t first=area.x,end=area.x+area.width;clip.span(y,first,end);
-      if(first<end) {
-        const uint8_t *row=frame+size_t(sourceY)*stride;
-        const int64_t xNumerator=int64_t(first-r.x)*m.width;
-        int32_t sourceX=int32_t(xNumerator/r.width),remainderX=int32_t(xNumerator%r.width);
-        for(int32_t col=0;col<end-first;++col) {
-          const uint8_t *p=row+size_t(sourceX)*m.bytesPerPixel;
-          if(m.bytesPerPixel==2) {
-            if(image&&!image->flash&&image->source.order==PixelOrder::Native){uint16_t color;memcpy(&color,p,2);bytes[2*col]=uint8_t(color>>8);bytes[2*col+1]=uint8_t(color);}
-            else if(image&&!image->flash){bytes[2*col]=p[0];bytes[2*col+1]=p[1];}
-            else {bytes[2*col]=pgm_read_byte(p);bytes[2*col+1]=pgm_read_byte(p+1);}
-          } else {
-            const uint8_t value=image&&!image->flash?*p:pgm_read_byte(p);
-            const uint16_t red=((value>>5)*31+3)/7,green=((value>>2)&7)*9,blue=((value&3)*31+1)/3,color=(red<<11)|(green<<5)|blue;
-            bytes[2*col]=uint8_t(color>>8);bytes[2*col+1]=uint8_t(color);
-          }
-          sourceX+=xStep;remainderX+=xRemainder;if(remainderX>=r.width){remainderX-=r.width;++sourceX;}
-        }
-        canvas.blit(first,y,PixelView(mediaRow.data(),size_t(end-first),1,0,PixelOrder::Wire));
-      }
-      sourceY+=yStep;remainderY+=yRemainder;if(remainderY>=r.height){remainderY-=r.height;++sourceY;}
-    }
+    const bool ram=image&&!image->flash;
+    if(m.bytesPerPixel==2){
+      if(!ram)paintRawRescaledMedia<0>(frame,stride,m.width,m.height,r,area,&clip);
+      else if(image->source.order==PixelOrder::Native)paintRawRescaledMedia<2>(frame,stride,m.width,m.height,r,area,&clip);
+      else paintRawRescaledMedia<1>(frame,stride,m.width,m.height,r,area,&clip);
+    }else if(!ram)paintRawRescaledMedia<3>(frame,stride,m.width,m.height,r,area,&clip);
+    else paintRawRescaledMedia<4>(frame,stride,m.width,m.height,r,area,&clip);
   }
   Status paintShapeWire(int index,Rect clipped,const DirtyRect &area,uint16_t *pixels,size_t stride,uint8_t alpha) {
 #if NICE_GFX_UI_SHAPE_WIRE_SPANS
@@ -3405,7 +3384,8 @@ struct View::Impl {
 #elif defined(__GNUC__)
   __attribute__((noinline))
 #endif
-  void paintRawRescaledMedia(const uint8_t *frame,size_t stride,uint16_t sourceWidth,uint16_t sourceHeight,Rect r,Rect area) {
+  void paintRawRescaledMedia(const uint8_t *frame,size_t stride,uint16_t sourceWidth,uint16_t sourceHeight,Rect r,Rect area,
+                            const MediaRoundClip *clip=nullptr) {
     mediaRow.resize(size_t(area.width));uint16_t *output=mediaRow.data();
     const int64_t xn=int64_t(area.x-r.x)*sourceWidth,yn=int64_t(area.y-r.y)*sourceHeight;
     const int32_t firstX=int32_t(xn/r.width),firstRemainder=int32_t(xn%r.width);
@@ -3413,16 +3393,21 @@ struct View::Impl {
     const int32_t yStep=sourceHeight/r.height,yRemainder=sourceHeight%r.height;
     int32_t sourceY=int32_t(yn/r.height),remainderY=int32_t(yn%r.height),previousY=-1;
     for(int32_t y=area.y;y<area.y+area.height;++y) {
-      if(sourceY!=previousY) {
+      int32_t first=area.x,end=area.x+area.width;
+      if(clip)clip->span(y,first,end);
+      if(first<end&&sourceY!=previousY) {
         const uint8_t *row=frame+size_t(sourceY)*stride;
         int32_t sourceX=firstX,remainderX=firstRemainder;
         for(int32_t col=0;col<area.width;++col) {
-          output[col]=rawMediaStored<Format>(row+size_t(sourceX)*(Format<3?2:1));
+          const auto *sample=row+size_t(sourceX)*(Format<3?2:1);
+          if constexpr(Format==2)memcpy(output+col,sample,2);
+          else output[col]=rawMediaStored<Format>(sample);
           sourceX+=xStep;remainderX+=xRemainder;if(remainderX>=r.width){remainderX-=r.width;++sourceX;}
         }
         previousY=sourceY;
       }
-      canvas.blit(area.x,y,PixelView(output,size_t(area.width),1,0,PixelOrder::Wire));
+      if(first<end)canvas.blit(first,y,PixelView(output+first-area.x,size_t(end-first),1,0,
+        Format==2?PixelOrder::Native:PixelOrder::Wire));
       sourceY+=yStep;remainderY+=yRemainder;if(remainderY>=r.height){remainderY-=r.height;++sourceY;}
     }
   }
@@ -5725,6 +5710,23 @@ bool View::hasImage(Id id,const Image &image) const {
   int index=-1;if(!image.impl_||impl_->imageTarget(id,index)!=Status::Ok)return false;
   const auto &value=impl_->state()[index];return value.imageOverride&&value.image.impl_==image.impl_;
 }
+bool View::canPresentMediaPatch(Id id,const Rect &box) const {
+  auto &s=*impl_;
+  int index=-1;
+  if(s.imageTarget(id,index)!=Status::Ok||s.processing||s.pendingNavigation||s.softInput.visible||
+     s.modalRoot()>=0||busy()||dirty()||refreshing()||!s.visible(s.page(),s.state(),index))return false;
+  const auto &p=s.page();const auto &values=s.state();
+  const auto &style=s.styleFor(p,values,index);
+  if(style.borderWidth||style.radius||style.paddingLeft||style.paddingRight||style.paddingTop||style.paddingBottom)return false;
+  for(int node=index;node>=0;node=s.parent(node))if(values[node].opacity!=255)return false;
+  const auto area=intersect(s.rect(index),s.clip(p,values,index));
+  if(area.x!=box.x||area.y!=box.y||area.width!=box.width||area.height!=box.height)return false;
+  for(int next=index+1;next<p.count;++next)if(s.visible(p,values,next)){
+    const auto cover=intersect(area,intersect(s.rect(next),s.clip(p,values,next)));
+    if(cover.width>0&&cover.height>0)return false;
+  }
+  return true;
+}
 Status View::setMediaResource(Id id,const MediaDesc &resource) {
   int index=-1;const Status target=impl_->imageTarget(id,index);if(target!=Status::Ok)return target;
   if(!validMedia(resource))return Status::InvalidArgument;
@@ -5855,6 +5857,19 @@ bool View::clearPageImages(const char *path) {
   // compares this cleared state and releases that old key before its first
   // replacement tile. LRU eviction also releases the lease normally.
   if(changed){s.surfaceWarmPending=!s.surfaces.empty();++s.surfaceMutationEpoch;}
+  return true;
+}
+bool View::evictInactivePageRenderCache(const char *path) {
+  auto &s=*impl_;
+  if(!s.project||!path||s.history.empty()||s.processing||s.updateDepth||s.refresh->busy()||s.refresh->dirty()||
+     s.display.displayRefreshing()||s.transition.active||s.groupMotion.active||s.backPrepared||s.backAnimation.active)return false;
+  const int index=s.routeIndex(path);
+  if(index<0||index==s.history.back())return false;
+  const auto *target=&s.project->pages[index];
+  s.clearSurfacePage(target);
+#if NICE_GFX_UI_NATIVE_CACHE_REPAIR && NICE_GFX_UI_NATIVE_PREFIX_CACHE && NICE_GFX_UI_ROI_PREFIX_BOOTSTRAP
+  s.clearNativeRoiPrefixes(target);
+#endif
   return true;
 }
 bool View::setVisible(Id id,bool visible){
