@@ -2,6 +2,7 @@
 * text=auto
 
 # Reproducible generated font arrays and byte-verified upstream licenses.
+/src/Fonts/Mono/UnifontCNPacked.inc text eol=lf
 /Fonts/Mono/*.inc text eol=lf
 /Fonts/licenses/* text eol=lf
 
