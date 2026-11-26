@@ -72,6 +72,11 @@ void View::applyPendingProjectPalette() {
   s.releaseSnapshot();
   s.releaseColdFadeSurface();
   for (uint16_t index = 0; index < s.project->count; ++index) s.clearSurfacePage(&s.project->pages[index]);
+#if NICE_GFX_UI_RETAINED_PAGER
+  s.pagerCache.page = nullptr;
+  s.pagerCache.ready = 0;
+  s.pagerCache.inspected = false;
+#endif
   ++s.surfaceMutationEpoch;
   s.clearFrameGeometryMemo();
   s.frameSourceOwner = nextFrameSourceOwner();

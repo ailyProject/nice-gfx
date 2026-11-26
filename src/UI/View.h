@@ -147,6 +147,7 @@ enum class RoiPrefixTimingPhase : uint8_t { Resolve, LegacyResolve, ContainerPla
 #define NICE_GFX_UI_OPAQUE_CONTAINER_BANDS_STATS_VERSION 1
 
 struct RuntimeStats {
+  uint64_t retainedPagerCaptures=0,retainedPagerCompositions=0,retainedPagerPixels=0;
   uint64_t verticalScrollReuseFrames=0,verticalScrollReusePixels=0;
   // Candidate enumeration only; no extra profiling clocks.
   uint64_t retainedChartHits=0,retainedChartCold=0,retainedChartRejectedWriters=0;
@@ -456,6 +457,11 @@ class View {
   // bounded RLE565 cold bank. At least two unpacked page slots must remain.
   // The default zero uses an uncompressed cache.
   bool configureRenderCache(uint16_t *storage, size_t pixels, size_t compressedPixels = 0);
+  // Borrow exclusive writable RGB565 storage for one compiled Pager. After
+  // supported opaque panes warm while idle, their ordinary pixel output is
+  // reused during horizontal motion. Keep the buffer alive until unbound
+  // with (0, nullptr, 0). Unsupported pane layouts render normally.
+  bool configurePagerRenderCache(Id pager,uint16_t *storage,size_t pixels);
   // Opt in to warming a route before its first visit; no navigation/events or
   // immediate raster work. One-shot requests have priority over automatic
   // fills after the current route, and retire when body pixels are ready.

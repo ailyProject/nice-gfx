@@ -42,6 +42,16 @@
 #include "detail/SystemModalRleSeek.h"
 #include "detail/SystemModalRleParallel.h"
 #include "detail/RetainedStorage.h"
+#ifndef NICE_GFX_UI_RETAINED_PAGER
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+#define NICE_GFX_UI_RETAINED_PAGER 1
+#else
+#define NICE_GFX_UI_RETAINED_PAGER 0
+#endif
+#endif
+#if NICE_GFX_UI_RETAINED_PAGER
+#include "detail/RetainedPager.h"
+#endif
 #include "detail/KeyboardIcons.h"
 #include <vector>
 #include <string>
@@ -1412,6 +1422,7 @@ struct View::Impl {
   }
   bool renderingFullFrameSurface=false;
 #include "detail/RenderCache.inc.h"
+#include "detail/RetainedPagerView.inc.h"
 #include "detail/AnimationLayers.inc.h"
 #include "detail/TextLayoutMemo.inc.h"
 #include "detail/FrameGeometryMemo.inc.h"
@@ -2267,17 +2278,78 @@ struct View::Impl {
     }
   }
   void extent(int i,int32_t &maxX,int32_t &maxY) const {extent(page(),state(),i,maxX,maxY);}
+
+#ifndef NICE_GFX_UI_PAGER_SCROLL_DAMAGE
+#define NICE_GFX_UI_PAGER_SCROLL_DAMAGE NICE_GFX_UI_SUBTREE_DAMAGE_RANGES
+#endif
+  bool invalidatePagerScroll(int i) {
+#if NICE_GFX_UI_PAGER_SCROLL_DAMAGE
+    const auto &p=page();const auto &values=state();
+    const auto &pager=values[i];
+    if(p.nodes[i].kind!=Kind::Pager||pager.kind!=Kind::Pager||displayPolicy.monochrome||
+       displayPolicy.slowRefresh||transition.active||groupMotion.active||backPrepared||backAnimation.active||
+       softInput.visible||keyInput||focusStyleCount||systemChromeDragging||!behaviorVisuals.empty()||
+       !prepareSubtreeRanges()||subtreeEnds[i]==NoParent||!visible(p,values,i))return false;
+    constexpr uint16_t transparent=Transparent|ActiveTransparent|DisabledTransparent;
+    const auto hasContainerPaint=[&](int node){
+      return (values[node].flags&transparent)!=transparent||styleFor(p,values,node).borderWidth;
+    };
+    if(hasContainerPaint(i))return false;
+    const auto ordinaryPose=[&](int node){
+      const auto &value=values[node];
+      if(value.animating||value.animationPending||viewportOverlayRoot(p,node))return false;
+      if(!p.nodes[node].motion)return true;
+      const auto &pose=motionPose(p,values,node);
+      return pose.scale==1024&&pose.rotation%360==0&&pose.reveal==1024;
+    };
+    for(int ancestor=i;ancestor>=0;ancestor=parent(ancestor))if(!ordinaryPose(ancestor))return false;
+    const Rect viewport=intersect(childBox(p,values,i,poseRect(p,values,i)),clip(p,values,i));
+    if(viewport.width<=0||viewport.height<=0)return false;
+    int32_t top=viewport.y+viewport.height,bottom=viewport.y;
+    // A horizontal scroll only translates the descendant painters in X. Draw
+    // the entire viewport width across their Y bounds, including pixels that
+    // either the outgoing or incoming panes expose against the fixed backdrop.
+    for(uint16_t node=uint16_t(i+1);node<subtreeEnds[i];++node){
+      if(viewportOverlayRoot(p,node))return false;
+      if(!visible(p,values,node))continue;
+      const auto &desc=p.nodes[node];const auto &value=values[node];
+      if(desc.kind!=value.kind||desc.instrument||value.instrument||!ordinaryPose(node))return false;
+      if(value.kind==Kind::Container&&!hasContainerPaint(node))continue;
+      if(value.parent==i)return false; // Every pane must be a transparent layout container.
+      if(value.kind!=Kind::Container&&value.kind!=Kind::Button&&value.kind!=Kind::Text&&
+         value.kind!=Kind::Label&&value.kind!=Kind::Icon)return false;
+      const Rect bounds=poseRect(p,values,node);
+      // Ignore X and nested clipping here. An offscreen child can become
+      // visible in either scroll position, but its clipped paint stays in Y.
+      if(bounds.width<=0||bounds.height<=0)continue;
+      top=std::min(top,std::max(viewport.y,bounds.y));
+      bottom=std::max(bottom,std::min(viewport.y+viewport.height,bounds.y+bounds.height));
+    }
+    if(bottom<=top||bottom-top>=viewport.height)return false;
+    surfaceWarmPending=!surfaces.empty();++surfaceMutationEpoch;
+    invalidatePageRect({viewport.x,top,viewport.width,bottom-top});
+    return true;
+#else
+    (void)i;return false;
+#endif
+  }
 #include "detail/ScrollRasterReuse.inc.h"
-  bool scroll(int i,int32_t sx,int32_t sy,bool emit=true) {
+  bool scroll(int i,int32_t sx,int32_t sy,bool emit=true,bool fullDamage=false) {
     if(i<0||!scrolling(page().nodes[i].kind)) return false;
     cancelMenuScroll(i);
     int32_t maxX,maxY;extent(i,maxX,maxY);
     const bool horizontal=page().nodes[i].kind==Kind::Pager||(state()[i].flags&Horizontal);
     sx=horizontal?clamp32(sx,0,maxX):0;sy=horizontal?0:clamp32(sy,0,maxY);
     if(state()[i].scrollX==sx&&state()[i].scrollY==sy) return true;
-    noteVerticalScroll(i,state()[i].scrollY,!horizontal);
+    noteVerticalScroll(i,state()[i].scrollY,!horizontal&&!fullDamage);
     state()[i].scrollX=sx;state()[i].scrollY=sy;
-    if(!invalidateVerticalScroll())invalidate(i);
+#if NICE_GFX_UI_RETAINED_PAGER
+    Rect cachedBody;
+    if(!fullDamage&&retainedPagerBodyDamage(i,cachedBody)){
+      surfaceWarmPending=!surfaces.empty();++surfaceMutationEpoch;invalidatePageRect(cachedBody);
+    }else
+#endif
+    if(fullDamage||(!invalidateVerticalScroll()&&!invalidatePagerScroll(i)))invalidate(i);
     if(emit) dispatch(i,EventType::Scroll);
     return true;
   }
@@ -2291,7 +2363,7 @@ struct View::Impl {
     // A drag/programmatic scroll can reach this offset before committing its
     // page index. The indicator still changes even when scroll() is a no-op.
     if(change&&state()[i].scrollX==index*width&&state()[i].scrollY==0)invalidate(i);
-    scroll(i,index*width,0,emit);
+    scroll(i,index*width,0,emit,change);
     if(change)if(const auto *link=componentFor(i))if(link->desc->kind==ComponentKind::Tabs&&link->pager==i){
       for(uint8_t option=0;option<link->desc->optionCount;++option)invalidate(find(link->desc->options[option].id));
       revealComponentSelection(page(),state(),*link->desc);}
@@ -4081,6 +4153,9 @@ struct View::Impl {
     }
     RenderTimer timer(self);
     ++self.stats.renderedTiles;self.stats.renderedPixels+=uint64_t(area.width)*area.height;
+#if NICE_GFX_UI_RETAINED_PAGER
+    if(self.paintRetainedPager(area,pixels,stride))return Status::Ok;
+#endif
     const size_t available=(self.buildingSurface||self.renderingFullFrameSurface)?size_t(area.height-1)*stride+size_t(area.width):self.capacity;
     Status result=self.canvas.attach(area,pixels,available,stride,self.buildingSurface?PixelOrder::Wire:self.renderOrder);if(result!=Status::Ok)return result;
     self.canvas.setNativeFillHandler(fillNativeCanvas,&self);
@@ -4775,6 +4850,23 @@ struct View::Impl {
         return started;
       }
     }
+#if NICE_GFX_UI_RETAINED_PAGER
+    if(!renderBudget.maxPixelsPerTick&&!stagePlanned&&!retainedActive&&!directJpegPlanned
+#if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
+       &&!pipeline
+#endif
+       ){
+      const Status composed=composeBackendRetainedPager(*framePanel);
+      if(composed!=Status::Unsupported){
+        if(composed!=Status::Ok)return composed;
+        ++stats.frames;framePrepareTimer.stop();
+        FrameSlice written;written.area={0,0,rasterFrame.current.page->width,rasterFrame.current.page->height};written.written=true;
+        const Status started=refresh->start(render,this,PixelOrder::Wire,nullptr,&written,1);
+        if(started==Status::Ok&&refresh->busy())frameGuard.panel=nullptr;
+        return started;
+      }
+    }
+#endif
 #if NICE_GFX_UI_SYSTEM_MODAL_SOURCE_COMPOSITION
     if(!stagePlanned&&!retainedActive&&!directJpegPlanned
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
@@ -5652,6 +5744,26 @@ Id View::systemPanelElement(Id source) const {
   return 0;
 }
 bool View::configureRenderCache(uint16_t *storage,size_t pixels,size_t compressedPixels){return impl_->configureSurfaces(storage,pixels,compressedPixels);}
+bool View::configurePagerRenderCache(Id pager,uint16_t *storage,size_t pixels){
+#if NICE_GFX_UI_RETAINED_PAGER
+  auto &s=*impl_;
+  if(s.processing||s.refresh->busy()||s.pagerCache.capturing||bool(storage)!=bool(pager)||bool(storage)!=bool(pixels)||
+     pixels>SIZE_MAX/2||reinterpret_cast<uintptr_t>(storage)>UINTPTR_MAX-pixels*sizeof(uint16_t))return false;
+  if(pager){
+    if(!s.project)return false;
+    bool valid=false;for(uint16_t page=0;page<s.project->count&&!valid;++page){
+      const auto &p=s.project->pages[page];
+      for(uint16_t node=0;node<p.count&&!valid;++node)valid=p.nodes[node].id==pager&&p.nodes[node].kind==Kind::Pager;
+    }
+    if(!valid)return false;
+  }
+  s.pagerCache=Impl::PagerCache{};s.pagerCache.id=pager;s.pagerCache.storage=storage;s.pagerCache.capacity=pixels;
+  if(pager)s.pagerCache.owner=nextFrameSourceOwner();
+  return true;
+#else
+  return !pager&&!storage&&!pixels;
+#endif
+}
 bool View::prewarmRenderCache(const char *path){return impl_->prewarmSurface(path);}
 bool View::prewarmNativeResources(){return impl_->warmNativeResources();}
 bool View::stepRenderCache(uint32_t now,size_t maxPixels){
@@ -6490,7 +6602,12 @@ Status View::tick(uint32_t now){
   if(s.pendingPalette)applyPendingProjectPalette();
   if(status==Status::Ok&&mayStart&&!s.softInput.visible){
     if(timer.expired()||(s.renderBudget.maxPixelsPerTick&&s.stats.renderedTiles!=rasterBefore))++s.stats.budgetDeferrals;
-    else s.warmSurfaceTile(now);
+    else {
+#if NICE_GFX_UI_RETAINED_PAGER
+      if(!s.warmRetainedPager())
+#endif
+      s.warmSurfaceTile(now);
+    }
   }
   const Status result=s.mediaDecodeStatus!=Status::Ok?s.mediaDecodeStatus:status;s.mediaDecodeStatus=Status::Ok;return result;
 }
