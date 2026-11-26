@@ -559,6 +559,8 @@ struct View::Impl {
   size_t capacity;
   size_t tileCount=2;
   const ProjectDesc *project=nullptr;
+  const ProjectDesc *pendingPalette=nullptr;
+  View::PaletteSetup pendingPaletteSetup=nullptr;
   std::vector<RetainedVector<State>> pages;
   std::vector<uint16_t> history;
   std::shared_ptr<std::vector<Listener>> listeners=std::make_shared<std::vector<Listener>>();
@@ -5112,6 +5114,7 @@ struct View::Impl {
 };
 
 #include "detail/Dynamic.inc.h"
+#include "detail/ProjectPalette.inc.h"
 #include "detail/BehaviorApi.inc.h"
 
 View::View(NICE_GFX &d,size_t n):impl_(new Impl(d,n)) {}
@@ -6242,6 +6245,7 @@ Status View::tick(uint32_t now){
     ~NativePollGuard()noexcept{self.nativePipelineInPoll=false;}
   } nativePollGuard{s};
 #endif
+  if(s.pendingPalette)applyPendingProjectPalette();
   s.processing=true;s.advanceBehaviors(now);s.endProcessing();
   // Slow-refresh policy can change at runtime (for example, partial updates
   // disabled for cleanup). Keep its cadence current without adding capability
@@ -6350,6 +6354,7 @@ Status View::tick(uint32_t now){
   s.stats.directPixels+=s.refresh->stats().directPixels-beforeDirect.directPixels;
   if(frameActive&&!s.refresh->busy()&&status==Status::Ok)s.completedFrame();
   if(status==Status::Ok){s.settleMotions();s.settleTransition();}s.releaseSnapshot();
+  if(s.pendingPalette)applyPendingProjectPalette();
   if(status==Status::Ok&&mayStart&&!s.softInput.visible){
     if(timer.expired()||(s.renderBudget.maxPixelsPerTick&&s.stats.renderedTiles!=rasterBefore))++s.stats.budgetDeferrals;
     else s.warmSurfaceTile(now);
@@ -6371,7 +6376,7 @@ Status View::finish(){
   if(frameActive&&!s.refresh->busy()&&status==Status::Ok)s.completedFrame();
   if(status==Status::Ok){s.settleMotions();s.settleTransition();}s.releaseSnapshot();const Status result=s.mediaDecodeStatus!=Status::Ok?s.mediaDecodeStatus:status;s.mediaDecodeStatus=Status::Ok;return result;
 }
-bool View::busy()const{return impl_->refresh->busy()||impl_->animationsRunning()||impl_->motionsPending()||!impl_->mediaTweens.empty()||impl_->animation.active||impl_->inertia.active||impl_->backAnimation.active||impl_->transition.active||impl_->groupMotion.active||impl_->menuMoving()||impl_->behaviorMoving();}
+bool View::busy()const{return impl_->pendingPalette||impl_->refresh->busy()||impl_->animationsRunning()||impl_->motionsPending()||!impl_->mediaTweens.empty()||impl_->animation.active||impl_->inertia.active||impl_->backAnimation.active||impl_->transition.active||impl_->groupMotion.active||impl_->menuMoving()||impl_->behaviorMoving();}
 bool View::refreshing()const{return impl_->display.displayRefreshing()||impl_->refresh->busy();}
 bool View::dirty()const{return impl_->refresh->dirty();}
 void View::invalidate(){impl_->refresh->invalidateAll();}

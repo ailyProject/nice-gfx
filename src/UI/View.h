@@ -395,6 +395,15 @@ class View {
   // A successful replacement cancels pointer/navigation notifications; user
   // callback exceptions propagate. Other mutators are not checked OOM APIs.
   Status mount(const ProjectDesc &project);
+  // A palette borrows an immutable resource with the same routes and node
+  // layout as the mounted project. Apply at a safe frame boundary and retain
+  // navigation history, runtime values, listeners, animation and timer state.
+  using PaletteSetup = void (*)(View &);
+  bool applyProjectPalette(const ProjectDesc &variant, PaletteSetup setup = nullptr);
+  const ProjectDesc *selectedProjectPalette() const;
+  // Rebind the equivalent compiled input settings for a palette switch. Only
+  // its paint data should differ; current focus/index bindings stay in place.
+  void applyPaletteInput(const InputConfig &config);
   // Optional two-page immutable metadata cache. Configure before mount; zero
   // disables it. Budget includes page descriptors; ESP32 preserves the stated
   // free internal RAM floor and falls back to borrowed Flash resources on OOM.
@@ -719,6 +728,7 @@ class View {
   bool dirty() const;
   void invalidate();
  private:
+  void applyPendingProjectPalette();
   struct Impl;
   explicit View(Impl *impl) : impl_(impl) {}
   Impl *impl_;
