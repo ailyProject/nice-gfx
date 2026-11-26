@@ -276,6 +276,13 @@ class VideoTransport : public FramebufferTransport {
   Status commitFrame() override;
   Status abortFrame() override;
   Status mapNativeFramebuffer(NativeFramebuffer &frame) override;
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+  PixelView presentedPixels() const override;
+  // The owner may borrow the complete preceding RGB frame while drawing a
+  // different atomic target. The last accepted frame may still await scanout.
+  PixelView previousAtomicRgbPixels() const override;
+  bool copyPreviousAtomicRgb(const DirtyRect &,int32_t,int32_t) override;
+#endif
   bool supportsNativeStage()const override;
   NativeStageTransfer copyNativeStage(const NativeFramebuffer &,const DirtyRect &,const NativeStageSource &)noexcept override;
   NativeStageProviderStats nativeStageProviderStats()const override;

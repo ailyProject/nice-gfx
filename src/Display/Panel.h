@@ -136,6 +136,18 @@ class Panel : public Backend {
     return bus_.blendFrame(r,front,back,alpha,solid);
   }
   bool canFrameBlit(PixelView view) const { return bus_.canFrameBlit(view); }
+  PixelView presentedPixels() const override {
+    return ready_ && !frameOpen_ && !rotation_ && !xOffset_ && !yOffset_
+      ? bus_.presentedPixels() : PixelView(nullptr, 0);
+  }
+  PixelView previousAtomicRgbPixels() const override {
+    return ready_ && frameOpen_ && !rotation_ && !xOffset_ && !yOffset_
+      ? bus_.previousAtomicRgbPixels() : PixelView(nullptr, 0);
+  }
+  bool copyPreviousAtomicRgb(const DirtyRect &target,int32_t sourceX,int32_t sourceY) override {
+    return ready_ && frameOpen_ && !rotation_ && !xOffset_ && !yOffset_ &&
+      bus_.copyPreviousAtomicRgb(target,sourceX,sourceY);
+  }
   Status mapNativeFramebuffer(NativeFramebuffer &frame) {
     frame = NativeFramebuffer();
     if (!ready_) return Status::NotInitialized;

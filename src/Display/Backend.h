@@ -31,6 +31,9 @@ class Backend {
   virtual Status mapNativeFramebuffer(NativeFramebuffer &frame) {
     frame = NativeFramebuffer(); return Status::Unsupported;
   }
+  // Optional read-only borrow of the last published frame in scan orientation.
+  // Valid on the display owner task until its next frame operation.
+  virtual PixelView presentedPixels() const { return {nullptr, 0}; }
   virtual bool supportsNativeStage()const{return false;}
   virtual NativeStageTransfer copyNativeStage(const NativeFramebuffer &,const DirtyRect &,const NativeStageSource &)noexcept{return {};}
   virtual NativeStageTransfer drainNativeStage()noexcept{return {};}
@@ -111,6 +114,12 @@ class Backend {
   virtual NativeStageTransfer fillNativeDrawing(const NativeDrawingLease &,const NativeFramebuffer &,const DirtyRect &,uint16_t)noexcept{return {};}
 #endif
   virtual Status composeOpaqueFrame(const OpaqueFrameComposition &) { return Status::Unsupported; }
+  // The preceding accepted image is immutable while another atomic frame
+  // is open, even when the physical scanout has not yet selected it.
+  virtual PixelView previousAtomicRgbPixels() const { return {nullptr, 0}; }
+  // Optionally accelerate the native rectangle copy. A false result allows
+  // the caller to replace the complete destination in the same transaction.
+  virtual bool copyPreviousAtomicRgb(const DirtyRect &, int32_t, int32_t) { return false; }
  protected:
   Backend() {}
  private:

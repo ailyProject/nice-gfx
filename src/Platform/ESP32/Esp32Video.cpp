@@ -448,6 +448,61 @@ Status VideoTransport::beginAtomicFrame(const DirtyRect *regions,size_t count,bo
 Status VideoTransport::ensureAtomicFrame(){return !frameAtomic_||frameOpen_?Status::Ok:beginAtomicFrame(nullptr,0,false);}
 #endif
 
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+PixelView VideoTransport::previousAtomicRgbPixels() const {
+  if (interface_ != VideoInterface::RGB || !frameAtomic_ || !frameOpen_ ||
+      swapRedBlue_ || result_ != Status::Ok) return {nullptr, 0};
+  const uint16_t *pixels = rgbFrames_[frontIndex_];
+#if NICE_GFX_S31_PIPELINED_FRAMEBUFFERS_AVAILABLE
+  if (framePipelined_) {
+    if (pipeline_.faulted()) return {nullptr, 0};
+    pixels = pipelineBuffer(pipeline_.latest());
+  }
+#endif
+  if (pixels && pixels != rgbFramebuffer_) return {pixels, rasterWidth(), rasterHeight()};
+  return {nullptr, 0};
+}
+
+bool VideoTransport::copyPreviousAtomicRgb(const DirtyRect &target,int32_t sourceX,int32_t sourceY) {
+#if SOC_PPA_SUPPORTED
+  const PixelView source=previousAtomicRgbPixels();
+  if(!source.valid()||target.x<0||target.y<0||sourceX<0||sourceY<0||
+     target.width<=0||target.height<=0||
+     size_t(std::max(target.x,sourceX))+size_t(target.width)>source.width||
+     size_t(std::max(target.y,sourceY))+size_t(target.height)>source.height)return false;
+  const auto *origin=source.data+(size_t(sourceY)*source.stride+size_t(sourceX))*2;
+  const PixelView crop(origin,size_t(target.width),size_t(target.height),source.stride,PixelOrder::Native);
+  return copyWithPpa(target.x,target.y,crop);
+#else
+  (void)target;(void)sourceX;(void)sourceY;
+  return false;
+#endif
+}
+
+PixelView VideoTransport::presentedPixels() const {
+  if (interface_ != VideoInterface::RGB || swapRedBlue_ || result_ != Status::Ok)
+    return {nullptr, 0};
+  const bool awaitingFlip = flipPending_.load(std::memory_order_acquire);
+  const uint16_t *pixels = rgbFramebuffer_;
+#if NICE_GFX_S31_PIPELINED_FRAMEBUFFERS_AVAILABLE
+  if (framePipelined_) {
+    // Both the acknowledged front and the pending buffer are protected from
+    // writes until the owner consumes the flip. Reading either remains safe
+    // while another buffer is under construction on the same owner task.
+    if (pipeline_.faulted()) return {nullptr, 0};
+    const bool published = awaitingFlip &&
+      pipelinePublished_.load(std::memory_order_acquire) == pipeline_.generation();
+    pixels = pipelineBuffer(published ? pipeline_.pending() : pipeline_.front());
+    return {pixels, rasterWidth(), rasterHeight()};
+  }
+#endif
+  if (frameOpen_ || pending_) return {nullptr, 0};
+  if (awaitingFlip && (!frameCompleted_ || uxSemaphoreGetCount(frameCompleted_) == 0)) return {nullptr, 0};
+  if (frameAtomic_) pixels = rgbFrames_[frontIndex_ ^ (awaitingFlip ? 1 : 0)];
+  return {pixels, rasterWidth(), rasterHeight()};
+}
+#endif
+
 uint32_t VideoTransport::presentationSequence()const{
 #if NICE_GFX_S31_PIPELINED_FRAMEBUFFERS_AVAILABLE
   return framePipelined_?pipelinePublished_.load(std::memory_order_acquire):0;
@@ -492,7 +547,7 @@ Status VideoTransport::beginPipelineFrame(const DirtyRect *regions,size_t count,
   frameDamageFull_=!count;frameDamageCount_=count;
   for(size_t i=0;i<count;++i)frameDamage_[i]=regions[i];
   const DirtyRect full(0,0,int32_t(rasterWidth()),int32_t(rasterHeight()));
-  const size_t inherit=detail::RgbAtomicPipeline::inheritance(full,regions,count,needed,next);
+  const size_t inherit=pipeline_.inheritanceForDrawing(full,regions,count,needed,next);
   for(size_t i=0;i<inherit;++i)if((status=inheritAtomicRect(needed[i]))!=Status::Ok){pipeline_.abort();return status;}
   frameOpen_=true;frameExplicit_=explicitFrame;return result_=Status::Ok;
 }
@@ -503,7 +558,8 @@ Status VideoTransport::commitPipelineFrame(){
   status=waitPipelineFlip(true);if(status!=Status::Ok)return status;
   if(!panel_||!frameCompleted_||!pipeline_.canSubmit())return result_=Status::Busy;
   while(xSemaphoreTake(frameCompleted_,0)==pdTRUE){}
-  if(!pipeline_.submit())return result_=Status::Busy;
+  const DirtyRect full(0,0,int32_t(rasterWidth()),int32_t(rasterHeight()));
+  if(!pipeline_.submit(full,frameDamage_,frameDamageCount_))return result_=Status::Busy;
   pipelineArmed_.store(pipeline_.generation(),std::memory_order_release);
   flipPending_.store(true,std::memory_order_release);
   const esp_err_t error=esp_lcd_panel_draw_bitmap(panel_,0,0,int(rasterWidth()),int(rasterHeight()),rgbFramebuffer_);

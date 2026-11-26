@@ -170,6 +170,7 @@ class Transport {
   virtual Status mapNativeFramebuffer(NativeFramebuffer &frame) {
     frame = NativeFramebuffer(); return Status::Unsupported;
   }
+  virtual PixelView presentedPixels() const { return {nullptr, 0}; }
   virtual Status setPixelClockHz(uint32_t) { return Status::Unsupported; }
   virtual bool supportsNativeStage()const{return false;}
   virtual NativeStageTransfer copyNativeStage(const NativeFramebuffer &,const DirtyRect &,const NativeStageSource &)noexcept{return {};}
@@ -195,6 +196,8 @@ class Transport {
   virtual NativeStageTransfer fillNativeDrawing(const NativeDrawingLease &,const NativeFramebuffer &,const DirtyRect &,uint16_t)noexcept{return {};}
 #endif
   virtual Status composeOpaqueFrame(const OpaqueFrameComposition &) { return Status::Unsupported; }
+  virtual PixelView previousAtomicRgbPixels() const { return {nullptr, 0}; }
+  virtual bool copyPreviousAtomicRgb(const DirtyRect &,int32_t,int32_t) { return false; }
  protected:
   Transport() {}
  private:
