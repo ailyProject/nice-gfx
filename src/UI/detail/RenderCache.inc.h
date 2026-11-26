@@ -126,7 +126,8 @@ Surface *patchSurface(bool &geometryPrepared,uint64_t repairBudget=0,Surface *pr
   // A claimed follow gesture owns immutable incoming/outgoing snapshots and
   // cancels pressed-control feedback. Repair those keys once even while the
   // physical pointer remains down; ordinary pressed/input frames stay excluded.
-  const bool pairedGesture=groupMotion.active&&groupMotion.prepared&&snapshotTransition&&snapshotPhase==TransitionPhase::Paired;
+  const bool pairedGesture=((groupMotion.active&&groupMotion.prepared)||transition.homeSwipe)&&
+    snapshotTransition&&snapshotPhase==TransitionPhase::Paired;
   if((down&&!pairedGesture&&!systemModalBaseRepairing&&!systemModalPanelBuilding)||snapshotInput||snapshotKeyboard.visible||styledFocus()||(behaviorVisualMoving()&&!systemModalBaseRepairing&&!systemModalPanelBuilding))return nullptr;
   Surface *slot=nullptr;
   // A terminal repair must validate and rewrite the exact source it inspected.
@@ -334,7 +335,7 @@ bool surfaceReady(int index,bool bodyOnly=false) const {
   for(const auto &entry:surfaces)if(entry.page==&p&&entry.ready&&(bodyOnly?sameSurfaceBodyState(p,entry.key,pages[index]):sameSurfaceState(entry.key,pages[index])))return true;
   return compressedSurfaceReady(index,bodyOnly);
 }
-void clearSurfacePage(const PageDesc *p) {
+void clearSurfacePage(const PageDesc *p,bool releaseKeyStorage=false) {
   if(project&&systemModalPanelLive.page<project->count&&&project->pages[systemModalPanelLive.page]==p)invalidateSystemModalPanelLive();
   if(project&&systemModalBaseLive.page<project->count&&&project->pages[systemModalBaseLive.page]==p)invalidateSystemModalBaseLive();
   surfaceWarmPending=!surfaces.empty();
@@ -345,7 +346,9 @@ void clearSurfacePage(const PageDesc *p) {
       if(systemModalPanelPin(systemModalPanelFrame,entry))systemModalPanelFrame.clearAfterFrame=true;
       ++stats.systemModalBaseWriterPinSkips;continue;
     }
-    ++entry.pixelsRevision;entry.page=nullptr;entry.key.clear();entry.geometry=FrameCache{};entry.ready=entry.compressionAttempted=false;entry.row=entry.column=0;}
+    ++entry.pixelsRevision;entry.page=nullptr;
+    if(releaseKeyStorage)RetainedVector<State>().swap(entry.key);else entry.key.clear();
+    entry.geometry=FrameCache{};entry.ready=entry.compressionAttempted=false;entry.row=entry.column=0;}
 }
 void clearSurfaces() {
   clearSystemModalBases();
@@ -454,6 +457,9 @@ void discardWarmSurface(Surface &surface) {
 void warmSurfaceTile(uint32_t now,bool allowDirty=false) {
   if(!surfaceWarmPending||surfaces.empty()||!project||refresh->busy()||(refresh->dirty()&&!allowDirty)||processing||updateDepth||
      down||groupMotion.active||transition.active||backAnimation.active||animation.active||inertia.active)return;
+  // Overview geometry is updated by the task controller after pointer-up.
+  // Its retained deck should own the frame budget until Home is visible again.
+  if(shownHomeOverlay())return;
   // Entry controls, menus, modal springs and shared media can keep producing
   // frames after the route transition ends. Reserve their frame budget and
   // shared JPEG output for live rendering; queued cache work resumes when

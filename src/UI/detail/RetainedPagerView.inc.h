@@ -251,8 +251,7 @@ Status captureTransparentPagerPane(int first,int end,const DirtyRect &body,uint1
     nativePrefixLimit=first;
     const auto base=render(this,body,black.get(),body.width);
     if(base!=Status::Ok)return base;
-    for(int32_t x=0;x<body.width;++x)for(int32_t y=0;y<body.height;++y)
-      pagerCache.underlay.get()[size_t(x)*body.height+body.height-1-y]=black.get()[size_t(y)*body.width+x];
+    rotateHomeDeckPixels(pagerCache.underlay.get(),black.get(),body.width,body.height);
   }
 
   // Capture just the moving descendants against two distinct mattes. The

@@ -35,6 +35,7 @@
 #define NICE_GFX_UI_NAVIGATION_VERSION 5
 #define NICE_GFX_UI_ZOOM_TRANSITION_VERSION 1
 #define NICE_GFX_UI_ROUTE_ANCHOR_VERSION 1
+#define NICE_GFX_UI_HOME_OVERLAY_VERSION 4
 #define NICE_GFX_UI_LOCAL_DAMAGE_VERSION 1
 #define NICE_GFX_UI_BRANCH_BOUNDS_VERSION 1
 #define NICE_GFX_UI_SHAPES_VERSION 1
@@ -237,6 +238,8 @@ struct RuntimeStats {
   uint64_t mediaOcclusionRequests=0,mediaOcclusionSkippedPixels=0;
   uint64_t keyedGpuBlits=0,shapeGpuBlits=0,textGpuBlits=0;
   uint64_t rgb565NativeCopies=0;
+  uint64_t homeDeckSpriteBuilds=0,homeDeckAttempts=0,homeDeckComposed=0,homeDeckAllocationFailures=0;
+  uint64_t homeDeckRotateMicros=0,homeDeckSpriteMicros=0,homeDeckComposeMicros=0;
   uint64_t containerAlphaGpuBlits=0,containerAlphaGpuPixels=0;
   uint64_t shapeDamageClips=0,shapeDamageSavedPixels=0;
   uint64_t nativeAffineMediaBlits=0;
@@ -445,6 +448,23 @@ class View {
   // A forward route may use a visible same-page element as its ZoomIn
   // starting rectangle. The binding table is copied. Null/zero clears it.
   bool configureRouteAnchors(const RouteAnchor *anchors, size_t count);
+  // Show the given hidden Modal from the initial page when the authored
+  // forward route or bottom-up binding is invoked. Null/zero clears it.
+  // Android swipe mode follows the contact, goes Home on release, and enters
+  // the overlay when the contact pauses above the gesture threshold.
+  bool configureHomeOverlay(const char *route, Id root, bool androidSwipe = false);
+  // Optional desktop content group to lift during the Android gesture.
+  bool configureHomeOverlayDesktop(Id content);
+  // Retain the stationary pixels beneath moving sibling groups in the Home
+  // overlay. The siblings must share a clipped container. A direct footer
+  // child enables the same retained base for the overlay's spring entrance.
+  bool configureHomeOverlayUnderlay(const Id *moving, size_t count, Id footer = 0);
+  bool homeOverlayOpen() const;
+  const char *homeOverlaySource() const;
+  bool closeHomeOverlay(bool returnToSource = false);
+  // Release an inactive task while overview is open. A task in the borrowed
+  // return stack is removed from that stack without closing the overlay.
+  bool releaseHomeOverlayTask(const char *path);
   // Optional project chrome, painted above authored viewport popups. Arrays are
   // copied; every root must be an ordinary container in the mounted project.
   bool configureSystemChrome(const Id *bars, size_t barCount, const Id *panels, size_t panelCount);
@@ -491,6 +511,13 @@ class View {
   // on the View's UI thread, when the application has spare frame time.
   bool stepRenderCache(uint32_t now, size_t maxPixels = 8192);
   bool renderCacheReady(const char *path) const;
+  // Copy the requested page into independently owned, tightly packed native
+  // RGB565 using nearest sampling. Prefer an idle published frame of the
+  // foreground page when supported and otherwise use a ready route surface.
+  // No raster or allocation. Call on the View task, including from its
+  // synchronous BeforeNavigate listener when a page is about to leave.
+  bool copyRetainedPageImage(const char *path, uint16_t *rgb565,
+                             size_t width, size_t height, size_t capacityPixels) const;
   RenderCacheStats renderCacheStats() const;
   // Opt-in physical round-panel transfer clipping, with a two-pixel margin.
   // Logical layout/cache/input stay square. Changes require an idle view and

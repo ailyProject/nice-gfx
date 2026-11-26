@@ -60,6 +60,7 @@
 #include <new>
 #include <exception>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <limits.h>
 #include <cstring>
@@ -800,6 +801,8 @@ struct View::Impl {
 #endif
   uint16_t updateDepth=0;
   int32_t snapshotBackOffset=0, paintOffsetX=0, paintOffsetY=0, backOffset=0;
+  enum class AppZoomContact : uint8_t { None, SystemEdge, Relaunch };
+  AppZoomContact appZoomContact=AppZoomContact::None;
   enum class TransitionPhase : uint8_t { Paired, Components, Exit, Enter };
   struct Transition {
     Rect viewport{};
@@ -809,7 +812,7 @@ struct View::Impl {
     RetainedVector<State> outgoing;
     std::vector<MotionRuntime> outgoingMotions;
     uint32_t started=0;
-    bool active=false,pending=false,reverse=false,zoomClosing=false;
+    bool active=false,pending=false,reverse=false,zoomClosing=false,homeSwipe=false;
     TransitionPhase phase=TransitionPhase::Paired;
     TransitionDesc config{},paired{};
     const TransitionDesc *incoming=nullptr;
@@ -1118,7 +1121,7 @@ struct View::Impl {
     return {viewport.x+(viewport.width-width)/2,viewport.y+(viewport.height-height)/2,width,height};
   }
   bool pairedAppZoom() const {
-    return transition.active&&transition.from&&
+    return transition.active&&!transition.homeSwipe&&transition.from&&
       transition.phase==TransitionPhase::Paired&&transition.config.effect==TransitionEffect::ZoomIn;
   }
   Rect displayedZoomWindow() const {
@@ -1148,6 +1151,25 @@ struct View::Impl {
     transition.config.duration=maxRemainingMs;
     nextTransitionEpoch();transition.pending=true;transition.sample=pageSample(0);
     invalidateMotion(transitionViewport());
+  }
+  AppZoomContact appZoomContactAt(int32_t px,int32_t py) const {
+    if(transition.homeSwipe&&homeSwipeWorkspaceZoom&&homeSwipeRestoring){
+      const auto *bottom=swipeBindingAt(SwipeDirection::Up,true,px,py);
+      return bottom&&isHomeOverlaySwipe(*bottom)?AppZoomContact::SystemEdge:AppZoomContact::None;
+    }
+    if(!pairedAppZoom())return AppZoomContact::None;
+    if(transition.zoomClosing){
+      const int node=nearestNavigation(hit(px,py));
+      if(node>=0){const auto &n=page().nodes[node];if(canRetargetAppZoom(n.route,n.routeAction)||canQueueAppZoom(n.route,n.routeAction))return AppZoomContact::Relaunch;}
+    }else if(modalRoot()<0){
+      const auto *bottom=swipeBindingAt(SwipeDirection::Up,true,px,py);
+      if(homeOverlayAndroid&&bottom&&isHomeOverlaySwipe(*bottom)&&canRetargetAppZoom(nullptr,RouteAction::Home))
+        return AppZoomContact::SystemEdge;
+      const auto *left=swipeBindingAt(SwipeDirection::Right,true,px,py);
+      if(left&&left->edge==SwipeEdge::Left&&left->action==RouteAction::Back&&canRetargetAppZoom(nullptr,RouteAction::Back))
+        return AppZoomContact::SystemEdge;
+    }
+    return AppZoomContact::None;
   }
   Rect navigationFooter(const NavigationGroupDesc &g) const {
     return {int32_t(g.insetLeft)+g.indicatorInset,int32_t(page().height)-g.insetBottom-g.bottom-g.indicatorHeight,int32_t(page().width)-g.insetLeft-g.insetRight-2*g.indicatorInset,g.indicatorHeight};
@@ -1181,15 +1203,18 @@ struct View::Impl {
     }
     return true;
   }
-  const GestureBindingDesc *swipeBinding(SwipeDirection direction,bool explicitEdge) const {
+  const GestureBindingDesc *swipeBindingAt(SwipeDirection direction,bool explicitEdge,int32_t px,int32_t py) const {
     if(!navigation)return nullptr;const GestureBindingDesc *fallback=nullptr;
     for(uint16_t i=0;i<navigation->gestureCount;++i){const auto &g=navigation->gestures[i];
       if(g.direction!=direction||(g.edge!=SwipeEdge::Any)!=explicitEdge||(g.source&&strcmp(g.source,page().path)))continue;
-      bool match=g.edge==SwipeEdge::Any||(g.edge==SwipeEdge::Left&&startX<g.edgeSize)||(g.edge==SwipeEdge::Right&&startX>=int32_t(page().width)-g.edgeSize)||(g.edge==SwipeEdge::Top&&startY<g.edgeSize)||(g.edge==SwipeEdge::Bottom&&startY>=int32_t(page().height)-g.edgeSize);
-      if(!match||startX<0||startY<0||startX>=page().width||startY>=page().height)continue;
+      bool match=g.edge==SwipeEdge::Any||(g.edge==SwipeEdge::Left&&px<g.edgeSize)||(g.edge==SwipeEdge::Right&&px>=int32_t(page().width)-g.edgeSize)||(g.edge==SwipeEdge::Top&&py<g.edgeSize)||(g.edge==SwipeEdge::Bottom&&py>=int32_t(page().height)-g.edgeSize);
+      if(!match||px<0||py<0||px>=page().width||py>=page().height)continue;
       if(g.source)return &g;if(!fallback)fallback=&g;
     }
     return fallback;
+  }
+  const GestureBindingDesc *swipeBinding(SwipeDirection direction,bool explicitEdge) const {
+    return swipeBindingAt(direction,explicitEdge,startX,startY);
   }
   void initializePage(uint16_t index) {
     if(!pages[index].empty())return;const uint16_t previous=history.back();history.back()=index;initializeActive();restoreSystemPanelState(index);history.back()=previous;
@@ -1240,6 +1265,8 @@ struct View::Impl {
   }
   void claimGesture(const GestureBindingDesc *binding,uint32_t now) {
     gesture=binding;drag=Drag::Gesture;cancelTarget();
+    if(down&&beginOpeningBackSwipe(*binding))return;
+    if(down&&beginHomeOverlayGesture(*binding))return;
     if(!down||binding->interaction!=GestureInteraction::Follow)return;
     const TransitionDesc config=binding->transition?*binding->transition:TransitionDesc{swipeEffect(binding->direction),AnimationEasing::EaseOut,180};
     prepareMotion(gestureDestination(*binding),now,binding->action,verticalSwipe(binding->direction),swipeSign(binding->direction),config,true);
@@ -1425,6 +1452,10 @@ struct View::Impl {
     return (componentCount&&!viewportOverlayIds.empty()&&std::binary_search(viewportOverlayIds.begin(),viewportOverlayIds.end(),id))||
       std::binary_search(systemBarRoots.begin(),systemBarRoots.end(),id)||std::binary_search(systemPanelRoots.begin(),systemPanelRoots.end(),id);
   }
+  bool pageHasViewportOverlay(const PageDesc &p) const {
+    for(uint16_t i=0;i<p.count;++i)if(viewportOverlayRoot(p,i))return true;
+    return false;
+  }
   int gestureParent(int i) const {return viewportOverlayRoot(page(),i)?-1:parent(i);}
   uint16_t viewportOverlayDepth(const PageDesc &p,const RetainedVector<State> &values,int i) const {
     uint16_t depth=0,base=0;if(viewportOverlayIds.empty()&&systemBarRoots.empty()&&systemPanelRoots.empty())return depth;
@@ -1436,6 +1467,7 @@ struct View::Impl {
     return base+depth;
   }
   void updateOverlayLevels() {
+    homeUnderlay.prefixNodes.clear();homeUnderlay.key.clear();
     componentOverlayLevels=0;
     if(project&&componentCount)for(uint16_t p=0;p<project->count;++p){const auto &page=project->pages[p];for(uint16_t i=0;i<page.count;++i){uint16_t depth=0;for(uint16_t a=i;a!=NoParent;a=page.nodes[a].parent)if(std::binary_search(viewportOverlayIds.begin(),viewportOverlayIds.end(),page.nodes[a].id))++depth;componentOverlayLevels=std::max(componentOverlayLevels,depth);}}
     viewportOverlayLevels=componentOverlayLevels;
@@ -1666,6 +1698,7 @@ struct View::Impl {
     // Labels may activate a control in a different subtree. Both ends, and
     // the drag owner, must remain enabled and visible for the whole sequence.
     const int modal=modalRoot();bool layer=!coordinated()||contactModal==modal;
+    if(homeOverlayGesture==HomeOverlayGesture::Open&&modal>=0&&page().nodes[modal].id==homeOverlayRoot)layer=true;
     if(systemChromePanel>=0&&systemChromePage==history.back()){
       if(modal==systemChromePanel&&(contactModal<0||contactModal==systemChromePanel))layer=true;
       else if(systemChromeDragging)layer=false;
@@ -1733,7 +1766,7 @@ struct View::Impl {
     if(systemBarDamageOccluded(i,r))return;
     if(!invalidateVisibleMedia(i,r))invalidatePageRect(r);
   }
-  void invalidateSubtree(int i) {
+  void invalidateSubtree(int i,bool paintedOnly=false) {
     if(i<0)return;
     surfaceWarmPending=!surfaces.empty();++surfaceMutationEpoch;
     size_t end=page().count;bool ranged=false;
@@ -1743,12 +1776,23 @@ struct View::Impl {
     if(size_t(i)<end&&prepareSubtreeRanges()&&subtreeEnds[i]!=NoParent){ranged=true;end=subtreeEnds[i];++stats.subtreeRangeHits;}
 #endif
     if(!ranged)++stats.subtreeRangeFallbacks;
-    // One bounding region also covers children extending beyond the parent.
+    // Ordinary subtrees use one bounding region. During movement a retained
+    // overlay can submit its painted rects separately and leave the gaps
+    // between disjoint cards and controls in the cached underlay.
     Rect bounds{0,0,0,0};bool any=false;
     for(uint16_t j=uint16_t(i);j<end;++j){++stats.subtreeVisitedNodes;
       if(!ranged){int a=j;while(a>=0&&a!=i)a=parent(a);if(a!=i)continue;}
       if(!visible(page(),state(),j))continue;
+      if(paintedOnly){
+        const auto &value=state()[j];
+        const auto &node=page().nodes[j];
+        constexpr uint16_t transparent=Transparent|ActiveTransparent|DisabledTransparent;
+        if((value.flags&transparent)==transparent&&!styleFor(page(),state(),j).borderWidth&&
+           !node.instrument&&!value.instrument&&!componentFor(j)&&
+           (value.kind==Kind::Container||(value.kind==Kind::Button&&!*value.text.c_str())))continue;
+      }
       Rect r=intersect(rect(j),clip(page(),state(),j));if(r.width<=0||r.height<=0)continue;
+      if(paintedOnly){invalidatePageRect(r);continue;}
       if(!any){bounds=r;any=true;}else{const int32_t right=std::max(bounds.x+bounds.width,r.x+r.width),bottom=std::max(bounds.y+bounds.height,r.y+r.height);bounds.x=std::min(bounds.x,r.x);bounds.y=std::min(bounds.y,r.y);bounds.width=right-bounds.x;bounds.height=bottom-bounds.y;}
     }
     if(any)invalidatePageRect(bounds);
@@ -1912,6 +1956,8 @@ struct View::Impl {
     if(softInput.visible)return softKeyAction(action);
     const int modal=modalRoot();
     if(modal>=0){
+      if(page().nodes[modal].id==homeOverlayRoot&&(action==InputAction::Back||action==InputAction::Home))
+        return dismissHomeOverlay(action==InputAction::Back);
       if(action==InputAction::Back){requestHide(modal);return true;}
       if(action==InputAction::Home||action==InputAction::Push||action==InputAction::Replace||action==InputAction::Callback)return false;
     }
@@ -2026,11 +2072,13 @@ struct View::Impl {
     invoke(e,0,false,EventPhase::Target,*copy);
     return !e.defaultPrevented;
   }
-  void cancelTarget() {
-    if(target>=0&&!canceled) { canceled=true; invalidate(activeControl); dispatch(target,EventType::PointerCancel); }
+  void cancelTarget(bool repaintPress=true) {
+    if(target>=0&&!canceled) { canceled=true; if(repaintPress)invalidate(activeControl); dispatch(target,EventType::PointerCancel); }
   }
   void cancel(bool rebound=false) {
     cancelSystemChromeContact();
+    if(homeOverlayGesture!=HomeOverlayGesture::None)releaseHomeOverlayGesture(false);
+    appZoomContact=AppZoomContact::None;
     const bool restore=rebound&&groupMotion.active&&groupMotion.follow&&groupMotion.prepared&&groupMotion.offset;
     if(!down) {if(restore)settleMotion(false,groupMotion.updated);else abortGroup();return;}
     const int canceledOwner=owner;const bool notifyOwner=coordinated()&&canceledOwner>=0&&!customCompatibility&&ownerStarted&&!ownerFinished;
@@ -2096,7 +2144,10 @@ struct View::Impl {
   void commitRoute(int destination,RouteAction action,const char *from,bool playEnter=true,bool resumeLoops=false) {
     invalidateSystemModalBaseLive();
     const char *to=project->pages[destination].path;
-    if(destination!=history.back())prepareBehaviorDeparture();
+    if(destination!=history.back()){
+      setHomeSwipeDesktop(0);homeSwipeDesktopRestore=0;
+      prepareBehaviorDeparture();
+    }
     captureSharedMedia(uint16_t(destination));
     saveSystemPanelState(history.back());
     if(action==RouteAction::Home) history.assign(1,uint16_t(destination));
@@ -2115,7 +2166,14 @@ struct View::Impl {
     const Rect v=transitionViewport();
     if(transition.phase==TransitionPhase::Paired){
       auto sample=sampleTransition(transition.config,elapsed,v.width,v.height,transition.reverse);
-      if(transition.zoomClosing&&sample.active)sample.opacity=uint8_t(255-sample.opacity);
+      if(transition.zoomClosing&&sample.active){
+        if(homeOverlayAndroid&&transition.config.easing==AnimationEasing::EaseOut){
+          // Quantize the remaining quadratic once. The authored cubic
+          // leaves the icon-sized pose almost stationary for several scans.
+          const uint32_t remaining=1024-(elapsed<<10)/transition.config.duration;
+          sample.opacity=uint8_t((remaining*remaining*255+1048575)>>20);
+        }else sample.opacity=uint8_t(255-sample.opacity);
+      }
       return sample;
     }
     const TransitionPhaseSample s=sampleTransitionPhase(transition.config,elapsed,v.width,v.height,transition.phase==TransitionPhase::Enter,transition.reverse);
@@ -2268,7 +2326,11 @@ struct View::Impl {
     }
     const bool reverseClose=retarget&&transition.zoomClosing;
     const Rect previousWindow=retarget?displayedZoomWindow():Rect{};
-    const Rect swipeCloseFrom=retarget&&!reverseClose?previousWindow:Rect{};
+    const Rect swipeCloseFrom=retarget&&!reverseClose?previousWindow:
+      (action==RouteAction::Home||action==RouteAction::Back)?homeSwipeCloseFrom:Rect{};
+    homeSwipeCloseFrom={};
+    if(isHomeOverlayRoute(path,action))return openHomeOverlay(action);
+    if((action==RouteAction::Home||action==RouteAction::Back)&&shownHomeOverlay())return dismissHomeOverlay(action==RouteAction::Back);
     if(action==RouteAction::Home&&history.size()==1&&history.back()==project->initial) { processing=true;cancel();softCancel();if(instant){enterAnimations(false);refresh->invalidateAll();}endProcessing();return true; }
     if(action==RouteAction::Back&&history.size()<2) {
       // A declared route is an opt-in fallback for direct/Replace entry. Physical
@@ -2520,14 +2582,17 @@ struct View::Impl {
     if(next!=state()[i].value) { state()[i].value=next;changed=true;invalidate(i);dispatch(i,EventType::Input); }
   }
   #include "detail/InteractionRuntime.inc.h"
-  void pointerDown(int32_t px,int32_t py,uint32_t now) {
+  void pointerDown(int32_t px,int32_t py,uint32_t now,AppZoomContact zoomContact=AppZoomContact::None) {
     if(!project) return;processing=true;cancel();systemChromeSavedFocus=focusNode>=0?page().nodes[focusNode].id:0;if(editNode>=0){int i=editNode;editNode=-1;if(!behaviorKeepDraft(i)){setValue(i,editValue);dispatch(i,EventType::Input);}}++inputEpoch;px=clamp32(px,-32768,32767);py=clamp32(py,-32768,32767);x=startX=px;y=startY=py;downAt=now;spinRepeatAt=now+500;down=true;
+    appZoomContact=zoomContact;
     const bool interruptedInertia=inertia.active&&contains(rect(inertia.node),px,py)&&contains(clip(page(),state(),inertia.node),px,py);inertia.active=false;
     interruptedPager=animation.active?animation.node:-1;animation.active=false;
     lastX=px;lastY=py;lastAt=now;velocityX=velocityY=0;
     canceled=changed=longPressed=false;moved=interruptedPager>=0||interruptedInertia;allowX=allowY=true;drag=Drag::None;owner=-1;mediaDragTarget=-1;
     pointerClaim=-1;pointerClaimAxis=GestureAxis::None;defaultsBlocked=customCompatibility=ownerStarted=ownerFinished=false;contactModal=modalRoot();
-    target=hit(x,y);const int bar=systemChromeBarTarget(x,y);if(bar>=0)target=bar;activeControl=nearestControl(target);
+    target=zoomContact==AppZoomContact::SystemEdge?-1:hit(x,y);
+    const int bar=zoomContact==AppZoomContact::None?systemChromeBarTarget(x,y):-1;
+    if(bar>=0)target=bar;activeControl=nearestControl(target);
     gesture=nullptr;navigationDot=-1;navigationFooterContact=false;
     if(contactModal<0)if(const auto *g=navigationGroup(page().path))if(g->indicatorHeight&&contains(navigationFooter(*g),x,y)){
       navigationFooterContact=true;navigationDot=navigationDotAt(*g,x,y);target=activeControl=-1;
@@ -2547,6 +2612,7 @@ struct View::Impl {
       if(f&TouchPanX)allowY=false;if(f&TouchPanY)allowX=false;
       if(scrolling(page().nodes[a].kind))break;
     }
+    if(zoomContact==AppZoomContact::Relaunch)allowX=allowY=false;
     invalidate(activeControl);
     const bool accepted=dispatch(target,EventType::PointerDown);
     if(coordinated())defaultsBlocked=!accepted;
@@ -2602,7 +2668,8 @@ struct View::Impl {
       // samples cannot accidentally turn this sequence into page navigation.
       drag=Drag::Custom;owner=target;customCompatibility=true;
     }
-    if(coordinated()&&defaultMove&&!defaultsBlocked&&drag==Drag::None)recognizeCoordinated(dx,dy,now);
+    if(defaultMove&&!defaultsBlocked)captureHomeOverlayClose(dx,dy);
+    if(coordinated()&&defaultMove&&!defaultsBlocked&&drag==Drag::None)recognizeCoordinated(dx,dy,now,wasPressed);
     if(!down){endProcessing();return;}
     if(!coordinated()&&defaultMove&&drag==Drag::None&&(abs(dx)>6||abs(dy)>6)) {
       const bool horizontal=abs(dx)>=abs(dy);
@@ -2633,7 +2700,10 @@ struct View::Impl {
           const int32_t pos=axis?state()[a].scrollX:state()[a].scrollY,maxPos=axis?mx:my,delta=axis?dx:dy;
           if(axis==horizontal&&maxPos>0&&((delta<0&&pos<maxPos)||(delta>0&&pos>0)||(state()[a].flags&OverscrollContain))) {
             owner=a;drag=page().nodes[a].kind==Kind::Pager?Drag::Pager:Drag::Scroll;
-            startScrollX=state()[a].scrollX;startScrollY=state()[a].scrollY;cancelTarget();break;
+            // A label can activate a control outside the pointer. It never
+            // painted a press there, so its cancellation needs no repaint.
+            startScrollX=state()[a].scrollX;startScrollY=state()[a].scrollY;
+            cancelTarget(drag!=Drag::Scroll||wasPressed);break;
           }
           if(axis==horizontal&&(state()[a].flags&OverscrollContain))contained=true;
           if(state()[a].flags&OverscrollContain) break;
@@ -2666,7 +2736,8 @@ struct View::Impl {
     if(coordinated()&&owner>=0&&!customCompatibility&&defaultMove&&!defaultsBlocked)dispatch(owner,EventType::GestureUpdate);
     if(!down){endProcessing();return;}
     if(coordinated()&&(!defaultMove||defaultsBlocked)){endProcessing();return;}
-    if(drag==Drag::Media)updateMediaScrub(dx);
+    if(homeOverlayGesture!=HomeOverlayGesture::None)updateHomeOverlayGesture(dx,dy,now);
+    else if(drag==Drag::Media)updateMediaScrub(dx);
     else if(drag==Drag::Range) range(owner);
     else if(drag==Drag::Scroll||drag==Drag::Pager) scroll(owner,startScrollX-dx,startScrollY-dy);
     else if(drag==Drag::Back) { backOffset=clamp32(dx,0,page().width);refresh->invalidateAll(); }
@@ -2687,6 +2758,8 @@ struct View::Impl {
     // Arbitrate that sample before dispatching up or deciding to activate.
     if(project&&down&&(px!=x||py!=y)) pointerMove(px,py,now);
     if(!project||!down) return;processing=true;x=clamp32(px,-32768,32767);y=clamp32(py,-32768,32767);
+    advanceHomeOverlayPause(now);
+    if(!down){endProcessing();return;}
     const int oldControl=activeControl;
     if(systemChromePanel>=0&&systemChromeDragging){
       const bool samePage=systemChromePage==history.back();
@@ -2719,7 +2792,8 @@ struct View::Impl {
       const int32_t distance=gesture->direction==SwipeDirection::Left?startX-x:gesture->direction==SwipeDirection::Right?x-startX:gesture->direction==SwipeDirection::Up?startY-y:y-startY;
       const int32_t cross=horizontal?abs(y-startY):abs(x-startX);
       const bool commit=distance>=gesture->threshold&&distance>cross;
-      if(gesture->interaction==GestureInteraction::Follow){
+      if(homeOverlayGesture!=HomeOverlayGesture::None)releaseHomeOverlayGesture(commit);
+      else if(gesture->interaction==GestureInteraction::Follow){
         if(groupMotion.active)settleMotion(commit,now);
         else if(commit&&gestureDestination(*gesture)==history.back())queueNavigation(gesture->route,gesture->action,nullptr,true);
       }else if(commit)queueNavigation(gesture->route,gesture->action,gesture->interaction==GestureInteraction::Instant?nullptr:gesture->transition,gesture->interaction==GestureInteraction::Instant);
@@ -2751,13 +2825,21 @@ struct View::Impl {
     } else if(drag==Drag::Scroll) {
       int32_t speed=(state()[owner].flags&Horizontal)?velocityX:velocityY;
       if(!displayPolicy.slowRefresh&&uint32_t(now-lastAt)<=150&&abs(speed)>80)inertia={owner,-speed,0,now,true};
+    } else if(perform&&drag==Drag::None&&!moved&&!longPressed&&(target<0||page().nodes[target].id==homeOverlayRoot)&&
+              shownHomeOverlay()&&homeOverlayBottomBinding()) {
+      dismissHomeOverlay(false);
     } else if(perform&&activeControl>=0&&page().nodes[activeControl].kind==Kind::Range&&(drag==Drag::Range||!moved)) {
       const int rangeControl=activeControl;if(!coordinated()||drag!=Drag::Range)range(rangeControl);
       if(down&&state()[rangeControl].value!=startValue) dispatch(rangeControl,EventType::Change);
     } else if(perform&&drag==Drag::None&&!moved&&!longPressed&&target>=0&&nodeContains(target,x,y)) {
       activateNode(target,now,true);
     }
-    systemChromePanel=-1;down=false;target=activeControl=owner=interruptedPager=-1;drag=Drag::None;mediaDragTarget=-1;gesture=nullptr;navigationDot=-1;navigationFooterContact=false;invalidate(oldControl);endProcessing();
+    // A native drag canceled its original press on claim. Do not add that
+    // unchanged control to the final scroll damage just before inertia.
+    const bool repaintPress=drag!=Drag::Scroll||!canceled;
+    systemChromePanel=-1;down=false;appZoomContact=AppZoomContact::None;target=activeControl=owner=interruptedPager=-1;drag=Drag::None;mediaDragTarget=-1;gesture=nullptr;navigationDot=-1;navigationFooterContact=false;
+    if(repaintPress)invalidate(oldControl);
+    endProcessing();
   }
   void spinbox(int i,int32_t px,bool pointer) {
     const auto &n=page().nodes[i];const Rect r=contentBox(rect(i),styleFor(page(),state(),i));const auto g=spinboxGeometry(r,*n.instrument);
@@ -3943,7 +4025,10 @@ struct View::Impl {
         const MediaRoundClip clip(borderBox,s);paintKeyedMedia(m,frame,stride,r,clipped,s.radius&&clip.rounded()?&clip:nullptr);return;
       }
       if(s.radius){const MediaRoundClip clip(borderBox,s);
-        if(clip.rounded()){paintRoundedMedia(m,image,frame,stride,r,clipped,clip);return;}}
+        if(clip.rounded()){
+          if(v.imageOverride&&paintHomeThumbnailRows(v.image,r,clipped,clip))return;
+          paintRoundedMedia(m,image,frame,stride,r,clipped,clip);return;
+        }}
       // Native-size RGB565 needs no nearest-neighbor sampling. RAM sources
       // can be cropped and copied directly, including padded even-byte rows
       // and either byte order. Keep flash accesses explicit on ESP8266.
@@ -4334,7 +4419,8 @@ struct View::Impl {
     self.canvas.setNativeFillHandler(fillNativeCanvas,&self);
     self.canvas.setChartPhaseClock(self.profilingClock);
     self.retainedCanvasExclusions();
-    const bool discardClear=self.repaintDiscardFrame&&!self.buildingSurface&&!self.foregroundCapture;
+    const bool discardClear=self.repaintDiscardFrame&&!self.buildingSurface&&!self.foregroundCapture&&
+      !self.homeUnderlayContains(area);
     // Ordinary write-discard replaces every supplied pixel. The separate
     // retained contract excludes only this exact allocation's certified chart
     // centers; their background is restored from the old-ink mask below.
@@ -4432,8 +4518,21 @@ struct View::Impl {
       } else {
       if(!self.buildingSurface&&!self.surfaces.empty())++self.surfaceStats.misses;
       const Rect source=self.renderingViewport?v:Rect{0,0,self.rasterFrame.current.page->width,self.rasterFrame.current.page->height};
-      const int opaqueCover=modalBaseApplied||self.nativePrefixLimit>=0||self.foregroundCapture||self.behaviorVisualMoving()||self.viewportOverlayLevels?-1:self.opaqueCover(area);
-      const int containerCover=modalBaseApplied||self.nativePrefixLimit>=0?-1:self.opaqueContainerCover(area);
+      const bool homeBackdrop=self.homeUnderlayContains(area);
+      if(homeBackdrop){
+        const auto &base=self.homeUnderlay;
+        const size_t offset=size_t(area.y-base.area.y)*base.area.width+size_t(area.x-base.area.x);
+        result=self.canvas.blit(area.x,area.y,PixelView(base.pixels.get()+offset,
+          area.width,area.height,base.area.width,PixelOrder::Native));
+        if(result!=Status::Ok){self.canvas.detach();return result;}
+        ++self.surfaceStats.hits;
+      }
+      const bool retainedBackdrop=modalBaseApplied||homeBackdrop||self.homeUnderlay.building;
+      int opaqueCover=retainedBackdrop||self.nativePrefixLimit>=0||self.foregroundCapture||self.behaviorVisualMoving()?-1:self.opaqueCover(area);
+      // Overlay ordering only prevents this shortcut on a page that has an
+      // overlay root. Chrome registered for other routes cannot cover it.
+      if(opaqueCover>=0&&self.viewportOverlayLevels&&self.pageHasViewportOverlay(*self.rasterFrame.current.page))opaqueCover=-1;
+      const int containerCover=retainedBackdrop||self.nativePrefixLimit>=0?-1:self.opaqueContainerCover(area);
       int firstPaint=self.foregroundCapture?self.foregroundPrefix+1:std::max(opaqueCover,containerCover);
 #if NICE_GFX_UI_NATIVE_CACHE_REPAIR && NICE_GFX_UI_NATIVE_PREFIX_CACHE
       if(self.nativePrefixSource&&self.nativePrefixLimit<0&&self.renderOrder==PixelOrder::Native&&int(self.nativePrefixSource->limit)>firstPaint){
@@ -4530,7 +4629,7 @@ struct View::Impl {
       const FrameCache &cache=*self.paintCache;
       const SystemModalCover modalCover=self.systemModalCover();
       const bool topModalCover=self.systemModalTopCover(modalCover);
-      if(firstPaint<0&&!self.foregroundCapture&&!modalBaseApplied&&!discardClear){
+      if(firstPaint<0&&!self.foregroundCapture&&!modalBaseApplied&&!homeBackdrop&&!discardClear){
         // The unchanged opaque root paints every exposed host pixel; the
         // later opaque panel paints the omitted top. Their union covers area.
         if(topModalCover)self.stats.rootClearSkippedPixels+=area.pixels();
@@ -4564,6 +4663,8 @@ struct View::Impl {
 #endif
       candidates&=candidates-1;const int i=int(word*32)+bit;++self.stats.candidateNodes;
       if(self.nativePrefixLimit>=0&&i>=self.nativePrefixLimit)continue;
+      if((homeBackdrop||self.homeUnderlay.building)&&
+         self.homeUnderlay.prefix(uint16_t(i),overlayLevel)==homeBackdrop)continue;
       if(self.viewportOverlayDepth(*self.rasterFrame.current.page,self.rasterFrame.current.values,i)!=overlayLevel)continue;
       const Geometry &g=cache.nodes[i];Rect clipped=self.behaviorClip(i,intersect(g.clip,g.rect));
       if(self.renderingViewport)clipped=intersect(clipped,v);
@@ -4836,6 +4937,18 @@ struct View::Impl {
     if(!snapshotTransition&&coldFadeSurface&&(coldFadePage!=rasterFrame.current.page||coldFadeEpoch!=transitionEpoch))releaseColdFadeSurface();
     if(transition.active) {
       if(transition.phase==TransitionPhase::Paired){rasterFrame.preview.page=transition.from;rasterFrame.preview.values=transition.outgoing;rasterFrame.preview.motions=transition.outgoingMotions;}
+      if(transition.homeSwipe){
+        const auto backdrop=homeSwipeBackdrop;
+        rasterFrame.current.page=&project->pages[backdrop];rasterFrame.current.values=pages[backdrop];rasterFrame.current.motions=pageMotions[backdrop];
+        if(homeSwipeWorkspaceZoom){
+          // The independently retained host keeps the wallpaper and chrome at
+          // their original scale and position outside the lifted workspace.
+          const int content=find(homeOverlayDesktop);
+          rasterFrame.current.values=transition.outgoing;
+          if(content>=0)rasterFrame.current.values[content].flags|=Hidden;
+        }
+        snapshotGroupIndex=-1;
+      }
       snapshotPressed=-1;
     }
     if(backPrepared&&backOffset>0&&history.size()>1) { const uint16_t previous=history[history.size()-2];rasterFrame.preview.page=&project->pages[previous];rasterFrame.preview.values=pages[previous];rasterFrame.preview.motions=pageMotions[previous];
@@ -4910,6 +5023,7 @@ struct View::Impl {
         if(!snapshotSurface)snapshotSurface=captureGestureSurface(geometryPrepared);
       }
     }
+    prepareHomeOverlayUnderlay(geometryPrepared);
     // Native/PPA composition can write before Refresh::start. Keep those
     // writes in the same whole-frame transaction as the eventual refresh;
     // only the scheduler may publish after every region has completed.
@@ -5019,6 +5133,21 @@ struct View::Impl {
       ~SnapshotFrameGuard(){if(panel){owner.nativeStageAbortedFrame();panel->abortFrame();discard=false;}}
     } frameGuard{framePanel,repaintDiscardFrame,*this};
 #endif
+    if(!stagePlanned&&!retainedActive&&!directJpegPlanned
+#if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
+       &&!pipeline
+#endif
+       ){
+      const Status composed=composeHomeDeck(*framePanel,geometryPrepared);
+      if(composed!=Status::Unsupported){
+        if(composed!=Status::Ok)return composed;
+        ++stats.frames;framePrepareTimer.stop();
+        FrameSlice written;written.area={0,0,rasterFrame.current.page->width,rasterFrame.current.page->height};written.written=true;
+        const Status started=refresh->start(render,this,PixelOrder::Wire,nullptr,&written,1);
+        if(started==Status::Ok&&refresh->busy())frameGuard.panel=nullptr;
+        return started;
+      }
+    }
     if(!renderBudget.maxPixelsPerTick&&!stagePlanned&&!retainedActive&&!directJpegPlanned
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
        &&!pipeline
@@ -5444,6 +5573,7 @@ struct View::Impl {
   }
   #include "detail/MenuMotionRuntime.inc.h"
   #include "detail/BehaviorRuntime.inc.h"
+  #include "detail/HomeOverlayRuntime.inc.h"
   #include "detail/MenuAdvancedRuntime.inc.h"
 };
 
@@ -5857,6 +5987,101 @@ bool View::configureRouteAnchors(const RouteAnchor *anchors,size_t count){
   s.routeLaunchTriggers.assign(s.project->count,0);
   s.routeAnchors.swap(prepared);return true;
 }
+bool View::configureHomeOverlay(const char *route,Id root,bool androidSwipe){
+  auto &s=*impl_;
+  if(!s.project||s.processing||s.down||s.shownHomeOverlay()||bool(route)!=bool(root))return false;
+  if(!root){s.homeOverlayRoot=s.homeOverlayDesktop=0;s.homeOverlayRoute=nullptr;s.homeOverlayAndroid=false;s.homeUnderlay=Impl::HomeOverlayUnderlay{};return true;}
+  const int destination=s.routeIndex(route);
+  const auto *behavior=s.behavior(root);
+  if(destination<0||destination==s.project->initial||!behavior||behavior->page!=s.project->initial||
+     behavior->desc.kind!=BehaviorKind::Modal||behavior->desc.dim||behavior->desc.flags||
+     behavior->desc.motion!=DialogMotion::Spring)return false;
+  const auto &home=s.project->pages[s.project->initial];
+  const auto node=std::find_if(home.nodes,home.nodes+home.count,[root](const NodeDesc &entry){return entry.id==root;});
+  constexpr uint16_t flags=Clip|Transparent|Hidden;
+  if(node==home.nodes+home.count||node->parent!=0||node->kind!=Kind::Container||
+     (node->flags&flags)!=flags||(node->flags&Disabled)||node->motion||node->exitAnimation||
+     (node->animation.effect!=AnimationEffect::None&&node->animation.trigger!=AnimationTrigger::Manual)||
+     node->rect.width<=0||node->rect.height<=0)return false;
+  s.homeOverlayRoot=root;s.homeOverlayRoute=s.project->pages[destination].path;s.homeOverlayAndroid=androidSwipe;return true;
+}
+bool View::configureHomeOverlayDesktop(Id content){
+  auto &s=*impl_;
+  if(!s.project||!s.homeOverlayRoot||s.processing||s.down||s.shownHomeOverlay())return false;
+  if(content){
+    const auto &home=s.project->pages[s.project->initial];
+    const auto node=std::find_if(home.nodes,home.nodes+home.count,[content](const NodeDesc &entry){return entry.id==content;});
+    if(node==home.nodes+home.count||content==s.homeOverlayRoot||node->parent!=0||node->kind!=Kind::Container||
+       node->motion||node->exitAnimation||node->animation.effect!=AnimationEffect::None)return false;
+  }
+  s.homeOverlayDesktop=content;
+  return true;
+}
+bool View::configureHomeOverlayUnderlay(const Id *moving,size_t count,Id footer){
+  auto &s=*impl_;
+  if(!s.project||!s.homeOverlayRoot||s.processing||s.refresh->busy()||count>16||(count&&!moving)||(footer&&count!=3))return false;
+  Impl::HomeOverlayUnderlay next;
+  if(count){
+    const auto &home=s.project->pages[s.project->initial];
+    for(size_t n=0;n<count;++n){
+      uint16_t index=0;
+      while(index<home.count&&home.nodes[index].id!=moving[n])++index;
+      if(index==home.count||(n&&home.nodes[index].parent!=next.parent))return false;
+      next.parent=home.nodes[index].parent;
+      next.first=std::min(next.first,index);
+      if(count==3)next.roots[n]=index;
+    }
+    if(next.parent==NoParent||!(home.nodes[next.parent].flags&Clip))return false;
+    uint16_t index=next.parent;
+    while(index!=NoParent&&home.nodes[index].id!=s.homeOverlayRoot)index=home.nodes[index].parent;
+    if(index==NoParent)return false;
+    next.cutoff=next.first;
+    if(footer){
+      uint16_t child=0;
+      while(child<home.count&&home.nodes[child].id!=footer)++child;
+      if(child==home.count||home.nodes[child].parent!=index||home.nodes[child].kind!=Kind::Container)return false;
+      next.footer=child;next.cutoff=index;
+      next.statusNodes.resize(home.count);
+      for(uint16_t i=0;i<home.count;++i){
+        const auto &node=home.nodes[i];
+        const bool bar=std::binary_search(s.systemBarRoots.begin(),s.systemBarRoots.end(),node.id);
+        if(bar)next.statusRoots.push_back(i);
+        next.statusNodes[i]=bar||(node.parent!=NoParent&&next.statusNodes[node.parent]);
+      }
+    }
+  }
+  std::sort(next.roots,next.roots+3);
+  if(count==3){
+    const auto &home=s.project->pages[s.project->initial];
+    const uint16_t roots[]={next.roots[0],next.roots[1],next.roots[2],next.footer};
+    const int rootCount=next.footer==NoParent?3:4;
+    for(int slot=0;slot<rootCount;++slot){
+      bool valid=true;
+      for(uint16_t i=roots[slot]+1;i<home.count;++i){
+        const auto &child=home.nodes[i];
+        if(child.parent!=NoParent&&home.nodes[child.parent].parent==roots[slot]){valid=false;break;}
+        if(child.parent!=roots[slot])continue;
+        if(child.motion){valid=false;break;}
+        if(slot<3&&child.kind==Kind::Media&&next.images[slot]==NoParent)next.images[slot]=i;
+        else if((slot==3?child.kind==Kind::Icon:(child.kind==Kind::Text||child.kind==Kind::Label))&&next.titles[slot]==NoParent)next.titles[slot]=i;
+        else {valid=false;break;}
+      }
+      if(!valid)next.titles[slot]=NoParent;
+    }
+  }
+  s.homeDeckBackdropRevision=UINT64_MAX;
+  s.clearHomeDeckOwners();
+  s.homeUnderlay=std::move(next);
+  return true;
+}
+bool View::homeOverlayOpen() const{return impl_->shownHomeOverlay()!=nullptr;}
+const char *View::homeOverlaySource() const{return impl_->homeOverlaySourcePath;}
+bool View::closeHomeOverlay(bool returnToSource){return impl_->dismissHomeOverlay(returnToSource);}
+bool View::releaseHomeOverlayTask(const char *path){
+  auto &s=*impl_;if(s.processing||!path||!s.shownHomeOverlay())return false;
+  const int index=s.routeIndex(path);
+  return index>=0&&s.releaseInactivePage(uint16_t(index),true);
+}
 bool View::configureSystemChrome(const Id *bars,size_t barCount,const Id *panels,size_t panelCount){
   auto &s=*impl_;if(!s.project||s.processing||s.refresh->busy()||barCount>128||panelCount>128||(barCount&&!bars)||(panelCount&&!panels)||(panelCount&&panelCount!=barCount))return false;
   struct RootLocation {Id id;bool isBar;uint16_t page=NoParent,node=NoParent;};
@@ -6021,6 +6246,64 @@ bool View::configureCircularClip(bool enabled){
   const bool result=s.refresh->configureCircularClip(enabled);if(result){s.releaseKeyboardPointer();s.circularKeyboard=enabled;s.refresh->invalidateAll();}return result;
 }
 bool View::renderCacheReady(const char *path)const{return impl_->project&&impl_->surfaceReady(impl_->routeIndex(path));}
+bool View::copyRetainedPageImage(const char *path,uint16_t *rgb565,size_t width,size_t height,size_t capacityPixels)const{
+  auto &s=*impl_;
+  if(!s.project||!path||!rgb565||!width||!height||width>capacityPixels/height||s.refresh->busy())return false;
+  const int index=s.routeIndex(path);
+  if(index<0||s.pages[index].empty())return false;
+  const auto &source=s.project->pages[index];
+  if(width>source.width||height>source.height)return false;
+  const size_t pixels=width*height;
+  const auto address=reinterpret_cast<uintptr_t>(rgb565);
+  if(address%alignof(uint16_t)||pixels>SIZE_MAX/sizeof(uint16_t)||address>UINTPTR_MAX-pixels*sizeof(uint16_t))return false;
+  const bool haveSurfaces=!s.surfaces.empty();
+  if(haveSurfaces&&s.nativeMemoryOverlap(address,pixels*sizeof(uint16_t),s.surfaces.front().pixels,s.surfacePixels*sizeof(uint16_t)))return false;
+  if(&s.page()==&source&&!s.transition.active&&!s.down&&!s.refresh->dirty()&&
+     !s.softInput.visible&&s.modalRoot()<0&&!s.behaviorVisualMoving()){
+    const auto *panel=nice_gfx::detail::DisplayAccess::panel(s.display);
+    if(panel){
+      const auto frame=panel->presentedPixels();
+      const bool clockwise=panel->rotation()==1;
+      const bool aligned=panel->rotation()==0;
+      if(frame.valid()&&frame.order==PixelOrder::Native&&
+         ((aligned&&frame.width==source.width&&frame.height==source.height)||
+          (clockwise&&frame.width==source.height&&frame.height==source.width))){
+        const auto *input=reinterpret_cast<const uint16_t*>(frame.data);
+        if(s.nativeMemoryOverlap(address,pixels*sizeof(uint16_t),input,
+            ((frame.height-1)*frame.stride+frame.width)*sizeof(uint16_t)))return false;
+        if(clockwise){
+          for(size_t x=0;x<width;++x){
+            const auto *row=input+(x*source.width/width)*frame.stride;
+            for(size_t y=0;y<height;++y)rgb565[y*width+x]=row[frame.width-1-y*source.height/height];
+          }
+        }else{
+          for(size_t y=0;y<height;++y){
+            const auto *row=input+(y*source.height/height)*frame.stride;
+            for(size_t x=0;x<width;++x)rgb565[y*width+x]=row[x*source.width/width];
+          }
+        }
+        return true;
+      }
+    }
+  }
+  if(!haveSurfaces)return false;
+  const Impl::Surface *ready=nullptr;
+  for(const auto &entry:s.surfaces){
+    if(entry.page==&source&&entry.ready&&entry.pixels&&s.sameSurfaceBodyState(source,entry.key,s.pages[index]))ready=&entry;
+  }
+  if(!ready)return false;
+  const uint32_t step=uint32_t((uint64_t(source.width)<<16)/width);
+  for(size_t y=0;y<height;++y){
+    const auto *row=ready->pixels+size_t(uint64_t(y)*source.height/height)*source.width;
+    uint32_t x=0;
+    if(s.cacheOrder==PixelOrder::Native){
+      for(size_t column=0;column<width;++column,x+=step)*rgb565++=row[x>>16];
+    }else{
+      for(size_t column=0;column<width;++column,x+=step)*rgb565++=rgb565_blend::fromWire(row[x>>16]);
+    }
+  }
+  return true;
+}
 RenderCacheStats View::renderCacheStats()const{
   const auto &s=*impl_;RenderCacheStats result=s.surfaceStats;result.readyPages=result.bodyReadyPages=result.chromePendingPages=0;result.warming=false;
   result.compressedReadyPages=result.compressedBodyReadyPages=result.compressedChromePendingPages=0;
@@ -6408,18 +6691,10 @@ void View::setEdgeBackEnabled(bool enabled){impl_->edgeBack=enabled;}
 void View::setSwipeHomeEnabled(bool enabled){impl_->swipeHome=enabled;}
 Rect View::bounds(Id id)const{int i=impl_->find(id);return i<0?Rect{0,0,0,0}:impl_->rect(i);}
 Id View::hitTest(int32_t x,int32_t y)const{const auto &s=*impl_;if(!s.project||s.history.empty())return 0;const int i=s.hit(x,y);return i<0?0:s.page().nodes[i].id;}
-bool View::releasePage(const char *path){auto &s=*impl_;if(!s.project||!path||s.processing)return false;
-  for(uint16_t i=0;i<s.project->count;++i)if(!strcmp(s.project->pages[i].path,path)){
-    if(std::find(s.history.begin(),s.history.end(),i)!=s.history.end()||s.transition.from==&s.project->pages[i]||(s.transition.active&&s.transition.destination==i)||(s.groupMotion.active&&s.groupMotion.destination==i)||(s.refresh->busy()&&(s.rasterFrame.current.page==&s.project->pages[i]||s.rasterFrame.preview.page==&s.project->pages[i])))return false;
-    s.clearSurfacePage(&s.project->pages[i]);
-#if NICE_GFX_UI_NATIVE_CACHE_REPAIR && NICE_GFX_UI_NATIVE_PREFIX_CACHE && NICE_GFX_UI_ROI_PREFIX_BOOTSTRAP
-    s.clearNativeRoiPrefixes(&s.project->pages[i]);
-#endif
-#if NICE_GFX_UI_TEXT_LAYOUT_MEMO
-    s.clearTextLayoutMemoPage(&s.project->pages[i]);
-#endif
-    RetainedVector<Impl::State>().swap(s.pages[i]);std::vector<Impl::MotionRuntime>().swap(s.pageMotions[i]);s.pageFocus[i]=0;return true;
-  }return false;
+bool View::releasePage(const char *path){
+  auto &s=*impl_;if(!s.project||!path||s.processing)return false;
+  const int index=s.routeIndex(path);
+  return index>=0&&s.releaseInactivePage(uint16_t(index),false);
 }
 nice_gfx::NativePresentationStats View::nativePresentationStats()const{
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
@@ -6686,7 +6961,8 @@ bool View::stopAnimation(Id id){auto &s=*impl_;if(s.transition.active&&(s.transi
 bool View::animationRunning(Id id)const{int i=impl_->find(id);return i>=0&&impl_->state()[i].animating&&impl_->visible(impl_->page(),impl_->state(),i);}
 void View::pointerDown(int32_t x,int32_t y,uint32_t now){
   auto &s=*impl_;
-  if(s.processing||(s.behaviorInputBlocked()&&!s.systemChromeCanInterruptClosing(x,y)))return;
+  if(s.processing||(s.behaviorInputBlocked()&&!s.systemChromeCanInterruptClosing(x,y)&&!s.catchClosingHomeOverlay(x,y)))return;
+  s.homeOverlayContactUncertain=false;
   s.processing=true;
   const bool consumed=s.dismissInputToasts();
   if(consumed){s.endProcessing();return;}
@@ -6707,7 +6983,9 @@ void View::pointerDown(int32_t x,int32_t y,uint32_t now){
   s.processing=true;s.releaseKeyboardPointer();s.cancel();++s.inputEpoch;if(s.buildKeyboard(s.softInput))s.invalidateKeyboardKeys();s.keyboardPointer=true;s.keyboardTrackpad=false;s.keyboardSpacePointer=false;s.keyboardPickerPointer=false;s.keyboardPickerVertical=false;s.keyboardFieldPointer=contains(s.softInput.fieldRect,x,y);s.keyboardPointerX=x;s.keyboardPointerY=y;
   s.invalidateKeyboardKey(s.softInput.keyFocus);const int i=s.keyboardFieldPointer?-1:s.keyboardHit(s.softInput,x,y);s.keyboardPressed=i<0?"":s.softInput.keyAt(i).id;if(i>=0){const bool choice=!s.softInput.picker||i+2<int(s.softInput.keyCount());if(choice)s.softInput.keyFocus=i;else s.invalidateKeyboardKey(i);s.keyboardPickerPointer=s.softInput.picker&&choice;s.keyboardSpacePointer=s.keyboardPressed=="space";}
   if(s.keyboardFieldPointer)s.softPlaceCursor(x);s.keyboardPointerCursor=s.softInput.cursor;s.keyboardPointerCell=s.keyboardCursorCell();s.invalidateKeyboardKey(s.softInput.keyFocus);if(s.keyboardPressed=="backspace")s.beginKeyboardBackspace(now);s.endProcessing();return;
-  }s.keyboardPointer=false;s.keyboardFieldPointer=s.keyboardSpacePointer=s.keyboardTrackpad=s.keyboardPickerPointer=false;if(!s.backAnimation.active&&(!s.transition.active||s.sharedNavigationHit(x,y)>=0)&&!s.groupMotion.settling)s.pointerDown(x,y,now);}
+  }s.keyboardPointer=false;s.keyboardFieldPointer=s.keyboardSpacePointer=s.keyboardTrackpad=s.keyboardPickerPointer=false;
+  const auto zoomContact=s.appZoomContactAt(x,y);
+  if(!s.backAnimation.active&&(!s.transition.active||zoomContact!=Impl::AppZoomContact::None||s.sharedNavigationHit(x,y)>=0)&&!s.groupMotion.settling)s.pointerDown(x,y,now,zoomContact);}
 void View::pointerMove(int32_t x,int32_t y,uint32_t now){auto &s=*impl_;if(s.processing)return;if(s.keyboardPointer){
   if(!s.softInput.visible)return;const int32_t dx=x-s.keyboardPointerX,dy=y-s.keyboardPointerY;
   if(s.keyboardPickerPointer&&!s.keyboardSpacePointer){
@@ -6718,15 +6996,15 @@ void View::pointerMove(int32_t x,int32_t y,uint32_t now){auto &s=*impl_;if(s.pro
   if((s.keyboardFieldPointer||s.keyboardSpacePointer)&&!s.keyboardTrackpad&&abs(dx)>=8&&abs(dx)>=abs(dy)){s.keyboardTrackpad=true;s.keyboardPressed.clear();s.invalidateKeyboardKey(s.softInput.keyFocus);}
   if(s.keyboardTrackpad){s.softPointerCursor(dx);return;}if(s.keyboardFieldPointer)return;
   const int i=s.keyboardHit(s.softInput,x,y);if(!s.keyboardPressed.empty()&&(i<0||s.softInput.keyAt(i).id!=s.keyboardPressed)){s.keyboardBackspaceRepeat=false;s.invalidateKeyboardPressed();s.keyboardPressed.clear();s.keyboardSpacePointer=false;s.invalidateKeyboardKey(s.softInput.keyFocus);}return;
-  }if(!s.backAnimation.active&&(!s.transition.active||(s.sharedComponentDeparture()&&s.down))&&!s.groupMotion.settling)s.pointerMove(x,y,now);}
-void View::pointerUp(int32_t x,int32_t y,uint32_t now){auto &s=*impl_;if(s.processing)return;if(s.keyboardPointer){
+  }if(!s.backAnimation.active&&(!s.transition.active||((s.sharedComponentDeparture()||s.transition.homeSwipe||s.appZoomContact!=Impl::AppZoomContact::None)&&s.down))&&!s.groupMotion.settling)s.pointerMove(x,y,now);}
+void View::pointerUp(int32_t x,int32_t y,uint32_t now){auto &s=*impl_;if(s.processing)return;s.homeOverlayContactUncertain=false;if(s.keyboardPointer){
   // A final release coordinate can activate the trackpad even without moves.
   pointerMove(x,y,now);s.processing=true;s.keyboardPointer=s.keyboardBackspaceRepeat=s.keyboardBackspacePaused=false;const bool trackpad=s.keyboardTrackpad,field=s.keyboardFieldPointer;s.keyboardFieldPointer=s.keyboardSpacePointer=s.keyboardTrackpad=s.keyboardPickerPointer=false;const int i=s.softInput.visible?s.keyboardHit(s.softInput,x,y):-1;const std::string pressed=s.keyboardPressed;s.invalidateKeyboardPressed();s.keyboardPressed.clear();s.invalidateKeyboardKey(s.softInput.keyFocus);
   if(s.softInput.visible&&!trackpad&&!field&&i>=0&&s.softInput.keyAt(i).id==pressed&&pressed!="backspace")s.softPress(s.softInput.keyAt(i));s.endProcessing();return;
-  }if(!s.backAnimation.active&&(!s.transition.active||(s.sharedComponentDeparture()&&s.down))&&!s.groupMotion.settling)s.pointerUp(x,y,now);}
-void View::pointerCancel(){Impl &s=*impl_;bool nested=s.processing;s.processing=true;s.releaseKeyboardPointer();s.cancel(true);if(s.backAnimation.active){s.backAnimation.active=false;s.backOffset=0;s.backPrepared=false;s.refresh->invalidateAll();s.routeEvent(EventType::NavigationCancel,s.page().path,s.project->pages[s.history[s.history.size()-2]].path,RouteAction::Back);}if(!nested)s.endProcessing();}
+  }if(!s.backAnimation.active&&(!s.transition.active||((s.sharedComponentDeparture()||s.transition.homeSwipe||s.appZoomContact!=Impl::AppZoomContact::None)&&s.down))&&!s.groupMotion.settling)s.pointerUp(x,y,now);}
+void View::pointerCancel(){Impl &s=*impl_;bool nested=s.processing;s.processing=true;s.homeOverlayContactUncertain=false;if(s.homeSwipeFinish==Impl::HomeSwipeFinish::Overview)s.homeSwipeFinish=Impl::HomeSwipeFinish::None;s.releaseKeyboardPointer();s.cancel(true);if(s.backAnimation.active){s.backAnimation.active=false;s.backOffset=0;s.backPrepared=false;s.refresh->invalidateAll();s.routeEvent(EventType::NavigationCancel,s.page().path,s.project->pages[s.history[s.history.size()-2]].path,RouteAction::Back);}if(!nested)s.endProcessing();}
 void View::stopPointerRepeat(){impl_->keyboardBackspaceRepeat=impl_->keyboardBackspacePaused=false;}
-void View::pausePointerRepeat(bool paused){impl_->keyboardBackspacePaused=paused;}
+void View::pausePointerRepeat(bool paused){impl_->keyboardBackspacePaused=paused;impl_->homeOverlayContactUncertain=paused;}
 Status View::tick(uint32_t now){
   Impl &s=*impl_;Impl::NativeStageTickGuard stageTickGuard{s};if(!s.project)return Status::NotInitialized;if(s.processing)return Status::Busy;
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
@@ -6737,7 +7015,7 @@ Status View::tick(uint32_t now){
   } nativePollGuard{s};
 #endif
   if(s.pendingPalette)applyPendingProjectPalette();
-  s.processing=true;s.advanceBehaviors(now);s.endProcessing();
+  s.processing=true;s.advanceOpeningHomeSwipe();s.advanceHomeSwipeFinish(now);s.advanceHomeOverlayPause(now);s.advanceBehaviors(now);s.endProcessing();
   // Slow-refresh policy can change at runtime (for example, partial updates
   // disabled for cleanup). Keep its cadence current without adding capability
   // queries to the unchanged immediate/color hot path.
@@ -6756,7 +7034,7 @@ Status View::tick(uint32_t now){
       s.refresh->invalidateAll();
     }
   }
-  if(s.transition.active) {
+  if(s.transition.active&&!s.transition.homeSwipe&&!s.openingHomeSwipeClaimed()) {
     if(s.transition.phase==Impl::TransitionPhase::Components)s.advanceDeparture(now);
     else {
       if(s.transition.pending) {s.transition.started=now;s.transition.pending=false;}

@@ -5,13 +5,16 @@ bool localCandidate(int i,bool horizontal) const {
   if(page().nodes[i].kind==Kind::Range)return horizontal==!(page().nodes[i].flags&VerticalRange);
   return policy(i).ownership==GestureOwnership::Local&&!scrolling(page().nodes[i].kind);
 }
-void acquireOwner(int i,Drag kind) {
+void acquireOwner(int i,Drag kind,bool repaintPress=true) {
   owner=i;drag=kind;
-  if(kind==Drag::Scroll||kind==Drag::Pager){startScrollX=state()[i].scrollX;startScrollY=state()[i].scrollY;cancelTarget();}
+  if(kind==Drag::Scroll||kind==Drag::Pager){
+    startScrollX=state()[i].scrollX;startScrollY=state()[i].scrollY;
+    cancelTarget(kind!=Drag::Scroll||repaintPress);
+  }
   else if(kind==Drag::Media)cancelTarget();
   if(down){ownerStarted=true;dispatch(i,EventType::GestureStart);}
 }
-void recognizeCoordinated(int32_t dx,int32_t dy,uint32_t now) {
+void recognizeCoordinated(int32_t dx,int32_t dy,uint32_t now,bool wasPressed) {
   const auto decision=detail::decideGesture(dx,dy);
   if(decision==detail::GestureDecision::Pending)return;
   if(decision==detail::GestureDecision::Reject){
@@ -53,7 +56,9 @@ void recognizeCoordinated(int32_t dx,int32_t dy,uint32_t now) {
     if(!detail::acceptsAxis(p.axis,horizontal))continue;
     int32_t mx,my;extent(a,mx,my);
     const int32_t pos=axis?state()[a].scrollX:state()[a].scrollY,maxPos=axis?mx:my,delta=axis?dx:dy;
-    if(maxPos>0&&((delta<0&&pos<maxPos)||(delta>0&&pos>0))){acquireOwner(a,page().nodes[a].kind==Kind::Pager?Drag::Pager:Drag::Scroll);return;}
+    if(maxPos>0&&((delta<0&&pos<maxPos)||(delta>0&&pos>0))){
+      acquireOwner(a,page().nodes[a].kind==Kind::Pager?Drag::Pager:Drag::Scroll,wasPressed);return;
+    }
     if(state()[a].flags&OverscrollContain){contained=true;break;}
   }
   if(navigationAllowed&&!contained&&chainAllowed){

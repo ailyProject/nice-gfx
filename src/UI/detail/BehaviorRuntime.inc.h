@@ -143,7 +143,9 @@ void prepareBehaviorDeparture() {
   const bool nested=processing;processing=true;
   for(auto &b:behaviors)if(b.page==history.back()&&b.open){
     const int node=find(b.desc.id);bool systemPanel=false;for(Id root:systemPanelRoots){const int owner=find(root);if(node>=0&&owner>=0&&descendant(node,owner)){systemPanel=true;break;}}
-    if(b.desc.kind!=BehaviorKind::Editor&&!systemPanel)continue;
+    const bool homeOverlay=isHomeOverlayBehavior(b);
+    if(b.desc.kind!=BehaviorKind::Editor&&!systemPanel&&!homeOverlay)continue;
+    if(homeOverlay)homeOverlayReturn=false;
     if(b.running)finishBehaviorState(b,false);
     if(b.closing)completeBehaviorClose(b);
   }
@@ -164,12 +166,13 @@ bool updateBehaviorVisual(BehaviorState &b) {
         surfaceWarmPending=!surfaces.empty();++surfaceMutationEpoch;
         if(bottom>0)invalidatePageRect({0,0,b.full.width,bottom});
       }else{
-        invalidateSubtree(node);
+        const bool springOverlayInk=isHomeOverlayBehavior(b)&&homeUnderlay.footer!=NoParent;
+        invalidateSubtree(node,springOverlayInk);
         state()[node].animationY=offset;
-        invalidateSubtree(node);
+        invalidateSubtree(node,springOverlayInk);
       }
     }
-    b.reveal=1024;b.visual=b.full;b.visual.y+=offset;return bounded;
+    b.reveal=1024;b.visual=b.full;b.visual.y+=offset;return bounded||isHomeOverlayBehavior(b);
   }
   const int32_t progress=clamp32(b.motionAxis.pixels(),0,1024);b.reveal=uint16_t(progress);
   const int32_t height=int32_t(int64_t(b.full.height)*progress/1024);b.visual={b.full.x,b.full.y,b.full.width,height};
@@ -178,10 +181,12 @@ bool updateBehaviorVisual(BehaviorState &b) {
 void completeBehaviorClose(BehaviorState &b) {
   resetSystemModalPanelColdFeedback(b.page,b.desc.id);
   const int node=find(b.desc.id);b.open=b.closing=b.dragging=false;b.reveal=0;b.motionAxis.snap(0);
-  if(node>=0&&b.desc.motion==DialogMotion::Spring)state()[node].animationY=0;
+  const bool homeOverlay=isHomeOverlayBehavior(b);
+  if(node>=0&&b.desc.motion==DialogMotion::Spring&&!homeOverlay)state()[node].animationY=0;
   if(node>=0){requestHide(node);if(b.desc.kind==BehaviorKind::Modal&&(b.desc.flags&BehaviorSystemFeedback))restoreSystemInput(node);behaviorEmit(b,EventType::Hidden,b.closeCommit?1:0);}
+  if(node>=0&&homeOverlay&&!b.open)state()[node].animationY=0;
   if(behaviorModal(b)&&b.savedFocus){const int saved=focusTarget(b.savedFocus);if(saved>=0&&focusable(saved,false))setFocus(saved);}
-  refresh->invalidateAll();
+  if(homeOverlay)finishHomeOverlayHost(b);else refresh->invalidateAll();
 }
 bool behaviorEmit(BehaviorState &b,EventType type,int32_t value) {
   const int node=find(b.desc.id);if(node<0)return false;
@@ -212,12 +217,12 @@ bool finishBehaviorState(BehaviorState &b,bool commit) {
   if(behaviorPanel(b)){
     if(b.desc.kind==BehaviorKind::Modal&&(b.desc.flags&BehaviorSystemFeedback))softHide();
     b.closeCommit=commit;
-    if(behaviorAnimated(b)&&b.motionAxis.position!=0){b.closing=true;b.motionFrom=b.motionAxis.pixels();b.motionElapsed=0;b.motionAxis.aim(0);refresh->invalidateAll();}
+    if(behaviorAnimated(b)&&b.motionAxis.position!=0){b.closing=true;b.motionFrom=b.motionAxis.pixels();b.motionElapsed=0;b.motionAxis.aim(0);if(!isHomeOverlayBehavior(b))refresh->invalidateAll();}
     else completeBehaviorClose(b);
   }
   return true;
 }
-bool startBehaviorState(BehaviorState &b) {
+bool startBehaviorState(BehaviorState &b,int32_t initialProgress=-1) {
   if(!project||b.page!=history.back())return false;
   const int node=find(b.desc.id);if(node<0)return false;
   if(b.open&&!b.closing&&behaviorModal(b))return true;
@@ -239,10 +244,15 @@ bool startBehaviorState(BehaviorState &b) {
       const char *text=behaviorOwner->text(b.desc.target);b.originalText=text?text:"";
     }
     if(!reopening)b.full=rect(node);b.open=true;b.closing=false;b.motionElapsed=0;
-    if(!reopening)b.motionAxis.snap(behaviorAnimated(b)?0:1024);
+    if(!reopening)b.motionAxis.snap(behaviorAnimated(b)?std::max<int32_t>(0,initialProgress):1024);
     b.motionFrom=b.motionAxis.pixels();b.motionAxis.aim(1024);
     if(!behaviorAnimated(b))b.motionAxis.snap(1024);
-    requestShow(node);
+    if(isHomeOverlayBehavior(b)) {
+      // Position the transparent sheet before making it visible so its
+      // first dirty region never includes the fully open position.
+      state()[node].animationY=int32_t(int64_t(page().height-b.full.y)*(1024-b.motionAxis.pixels())/1024);
+      commitVisibility(node,true,homeOverlayGesture!=HomeOverlayGesture::Open);
+    }else requestShow(node);
     updateBehaviorVisual(b);
     const Id wanted=b.desc.initialFocus?b.desc.initialFocus:b.desc.target;
     int focus=wanted?focusTarget(wanted):-1;
@@ -250,7 +260,7 @@ bool startBehaviorState(BehaviorState &b) {
     if(focus>=0)setFocus(focus);
     behaviorEmit(b,EventType::Shown,1);
     if(b.desc.kind==BehaviorKind::Editor)behaviorEmit(b,EventType::EditStart,b.originalValue);
-    refresh->invalidateAll();
+    if(!isHomeOverlayBehavior(b))refresh->invalidateAll();
   }else if(b.desc.kind==BehaviorKind::Task)behaviorEmit(b,EventType::TaskStart,0);
   return true;
 }
@@ -321,7 +331,8 @@ void advanceBehaviors(uint32_t now) {
       // Once the clipped system panel has left the screen, its hidden spring
       // tail must not keep the backdrop or host input locked. Ordinary dialogs
       // and independently visible overlays retain the complete spring cycle.
-      if(b.closing&&(!b.motionAxis.active()||(int64_t(b.visual.y)+b.visual.height<=0&&systemPanelMotionSafe(b)))){completeBehaviorClose(b);continue;}
+      const bool hiddenHomeOverlay=isHomeOverlayBehavior(b)&&b.visual.y>=page().height;
+      if(b.closing&&(!b.motionAxis.active()||hiddenHomeOverlay||(int64_t(b.visual.y)+b.visual.height<=0&&systemPanelMotionSafe(b)))){completeBehaviorClose(b);continue;}
     }
     else if(b.open&&b.motionAxis.active()){b.motionAxis.snap(b.closing?0:1024);updateBehaviorVisual(b);refresh->invalidateAll();if(b.closing){completeBehaviorClose(b);continue;}}
     if(b.closing)continue;
