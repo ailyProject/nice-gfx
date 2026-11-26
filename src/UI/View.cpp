@@ -2267,6 +2267,7 @@ struct View::Impl {
     }
   }
   void extent(int i,int32_t &maxX,int32_t &maxY) const {extent(page(),state(),i,maxX,maxY);}
+#include "detail/ScrollRasterReuse.inc.h"
   bool scroll(int i,int32_t sx,int32_t sy,bool emit=true) {
     if(i<0||!scrolling(page().nodes[i].kind)) return false;
     cancelMenuScroll(i);
@@ -2274,7 +2275,9 @@ struct View::Impl {
     const bool horizontal=page().nodes[i].kind==Kind::Pager||(state()[i].flags&Horizontal);
     sx=horizontal?clamp32(sx,0,maxX):0;sy=horizontal?0:clamp32(sy,0,maxY);
     if(state()[i].scrollX==sx&&state()[i].scrollY==sy) return true;
-    state()[i].scrollX=sx;state()[i].scrollY=sy;invalidate(i);
+    noteVerticalScroll(i,state()[i].scrollY,!horizontal);
+    state()[i].scrollX=sx;state()[i].scrollY=sy;
+    if(!invalidateVerticalScroll())invalidate(i);
     if(emit) dispatch(i,EventType::Scroll);
     return true;
   }
@@ -2775,7 +2778,8 @@ struct View::Impl {
       g.alpha=v.opacity==255&&(v.parent==NoParent||cache.nodes[v.parent].alpha==255)?255:opacity(p,s,i);g.lineCount=0;
   }
 #endif
-  NICE_GFX_UI_GEOMETRY_IRAM_ATTR void prepareCache(const PageDesc &p,const RetainedVector<State> &s,FrameCache &cache,int32_t visibleHeight=-1) {
+  NICE_GFX_UI_GEOMETRY_IRAM_ATTR void prepareCache(const PageDesc &p,const RetainedVector<State> &s,FrameCache &cache,
+                                                int32_t visibleHeight=-1,const Rect *paintArea=nullptr) {
     GeometryTimer geometryTimer(*this);
 #if NICE_GFX_UI_FRAME_GEOMETRY_IN_PLACE
     invalidateBorrowedFrameGeometry(cache);
@@ -2811,7 +2815,10 @@ struct View::Impl {
       // Preserve the original descendant-to-root integer alpha rounding.
       g.alpha=v.opacity==255&&(v.parent==NoParent||cache.nodes[v.parent].alpha==255)?255:opacity(p,s,i);g.lineCount=0;
 #endif
-      Rect c=intersect(g.rect,g.clip);if(visibleHeight>=0)c=intersect(c,{0,0,p.width,visibleHeight});if(!g.visible||!g.alpha||c.width<=0||c.height<=0)continue;
+      Rect c=intersect(g.rect,g.clip);
+      if(visibleHeight>=0)c=intersect(c,{0,0,p.width,visibleHeight});
+      if(paintArea)c=intersect(c,*paintArea);
+      if(!g.visible||!g.alpha||c.width<=0||c.height<=0)continue;
       prepareText(p,cache,g,n,v,styleFor(p,s,i));
       const int first=clamp32(c.y/cache.bandHeight,0,31),last=clamp32((c.y+c.height-1)/cache.bandHeight,0,31);
       for(int band=first;band<=last;++band)cache.bands[size_t(band)*cache.words+i/32]|=uint32_t(1)<<(i%32);
@@ -4753,6 +4760,21 @@ struct View::Impl {
       ~SnapshotFrameGuard(){if(panel){owner.nativeStageAbortedFrame();panel->abortFrame();discard=false;}}
     } frameGuard{framePanel,repaintDiscardFrame,*this};
 #endif
+    if(!renderBudget.maxPixelsPerTick&&!stagePlanned&&!retainedActive&&!directJpegPlanned
+#if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
+       &&!pipeline
+#endif
+       ){
+      const Status composed=composeVerticalScroll(*framePanel,geometryPrepared);
+      if(composed!=Status::Unsupported){
+        if(composed!=Status::Ok)return composed;
+        ++stats.frames;framePrepareTimer.stop();
+        FrameSlice written;written.area={0,0,rasterFrame.current.page->width,rasterFrame.current.page->height};written.written=true;
+        const Status started=refresh->start(render,this,PixelOrder::Wire,nullptr,&written,1);
+        if(started==Status::Ok&&refresh->busy())frameGuard.panel=nullptr;
+        return started;
+      }
+    }
 #if NICE_GFX_UI_SYSTEM_MODAL_SOURCE_COMPOSITION
     if(!stagePlanned&&!retainedActive&&!directJpegPlanned
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE

@@ -71,6 +71,7 @@ class RefreshScheduler {
     area.width = ((endX + ax - 1) / ax * ax) - area.x;
     area.height = ((endY + ay - 1) / ay * ay) - area.y;
     pending_.add(area, panel_->width(), panel_->height());
+    ++damageRevision_;
   }
   void invalidateAll() {
     if (panel_) invalidate(DirtyRect(0, 0, panel_->width(), panel_->height()));
@@ -90,6 +91,7 @@ class RefreshScheduler {
 #endif
   }
   bool dirty() const { return !pending_.empty(); }
+  uint32_t damageRevision() const { return damageRevision_; }
   size_t pendingRegions() const { return pending_.size(); }
   // Read-only snapshot before start(); invalidations remain pending until the
   // normal refresh lifecycle accepts and commits the frame.
@@ -493,6 +495,7 @@ class RefreshScheduler {
   size_t capacity_;
   size_t pixelBudget_=0;
   DirtyRegions<Capacity> pending_, work_;
+  uint32_t damageRevision_ = 0;
   Renderer renderer_ = nullptr;
   uint32_t (*profilingClock_)() = nullptr;
   void *context_ = nullptr;
