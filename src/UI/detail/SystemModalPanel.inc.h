@@ -4,7 +4,7 @@ struct SystemModalPanelLease {
   size_t slot=SIZE_MAX;uint16_t page=NoParent,root=NoParent;
   uint64_t owner=0,revision=0;
   Rect target{};bool clearAfterFrame=false;
-  bool sharedSource=false;uint16_t hostPage=NoParent,handle=NoParent;
+  bool sharedSource=false;uint16_t hostPage=NoParent,extraBegin=NoParent,extraEnd=NoParent;
 };
 SystemModalPanelLease systemModalPanelLive,systemModalPanelFrame;
 bool systemModalPanelBuilding=false;
@@ -104,6 +104,9 @@ SystemModalPanelOverlap systemModalPanelOverlap;
 #define NICE_GFX_UI_SYSTEM_PANEL_PAGE_SOURCE 0
 #endif
 #endif
+#ifndef NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL
+#define NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL 0
+#endif
 #include "SystemModalPanelSource.inc.h"
 
 bool systemModalPanelPin(const SystemModalPanelLease &lease,const Surface &surface)const{
@@ -145,7 +148,7 @@ void releaseSystemModalPanelFrame(){
 void clearSystemModalPanels(){systemModalPanelLive=systemModalPanelFrame=SystemModalPanelLease{};systemModalPanelOverlap=SystemModalPanelOverlap{};systemModalPanelBuilding=false;clearSystemModalPanelColdFeedback();}
 bool systemModalPanelFrameNode(uint16_t node)const{
   return systemModalPanelFrame.owner==frameSourceOwner&&systemModalPanelFrame.root!=NoParent&&
-    (systemModalPanelFrame.sharedSource?(node>=systemModalPanelFrame.root&&node<systemModalPanelFrame.handle):behaviorSnapshotDescendant(node,systemModalPanelFrame.root));
+    (systemModalPanelFrame.sharedSource?(node>=systemModalPanelFrame.root&&node<systemModalPanelFrame.extraBegin):behaviorSnapshotDescendant(node,systemModalPanelFrame.root));
 }
 bool sameSystemModalPanelNode(uint16_t index,const State &cached,const State &current,uint16_t root)const{
   if(index!=root)return sameSurfaceNode(cached,current);
@@ -185,7 +188,7 @@ void prepareSystemModalPanelFrame(const nice_gfx::NativeFramebuffer *target,bool
     if(values[i].imageOverride||focusStyle(i)||viewportOverlayDepth(p,values,i)!=layer){reject();return;}
     if(p.nodes[i].kind==Kind::Media){const auto *source=media(p.nodes[i],values[i]);if(source&&source->frames>1){reject();return;}}
   }
-#if NICE_GFX_UI_SYSTEM_PANEL_PAGE_SOURCE
+#if NICE_GFX_UI_SYSTEM_PANEL_PAGE_SOURCE && !NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL
   if(!warmOnly&&prepareSystemPanelPageSource(*target,uint16_t(root)))return;
 #endif
   // A null target is only a non-writing lookup. Shared source-page capture
@@ -206,6 +209,26 @@ void prepareSystemModalPanelFrame(const nice_gfx::NativeFramebuffer *target,bool
     if(before.selected!=current.selected||before.expanded!=current.expanded){changed=true;break;}
   }
   if(warmOnly&&changed)return;
+  const Surface *canonicalSeed=nullptr;uint16_t canonicalExtraBegin=NoParent,canonicalExtraEnd=NoParent;
+#if NICE_GFX_UI_SYSTEM_PANEL_PAGE_SOURCE && NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL
+  if(!warmOnly&&!source&&cacheOrder==PixelOrder::Native){
+    const bool moving=behaviorVisualMoving();
+    if(prepareSystemPanelPageSource(*target,uint16_t(root),!moving)){
+      // Use the exact shared source until the first feedback reaches the
+      // screen and the opaque panel also covers the live status bar.
+      const uint16_t bar=systemModalBaseFrame.bar;
+      if(deferSystemModalPanelColdCapture(uint16_t(root))||
+         (moving&&(systemModalBaseFrame.owner!=frameSourceOwner||systemModalBaseFrame.root!=root||bar>=geometry.nodes.size()||
+          !modalBaseContains(intersect(panel.rect,{0,0,p.width,p.height}),geometry.nodes[bar].rect))))return;
+      canonicalSeed=systemModalPanelSurface(systemModalPanelFrame);
+      canonicalExtraBegin=systemModalPanelFrame.extraBegin;canonicalExtraEnd=systemModalPanelFrame.extraEnd;
+    }else if(moving){
+      // A cold or changed canonical page still paints the actual visible
+      // panel. Building a full private page here would stall the gesture.
+      return;
+    }
+  }
+#endif
   // The first visible Native response paints the live clipped panel instead
   // of first rasterizing its entire normalized source. Only completion consumes
   // this opening's allowance; warm lookup and changed ready-source repair do not.
@@ -241,6 +264,18 @@ void prepareSystemModalPanelFrame(const nice_gfx::NativeFramebuffer *target,bool
         const auto &g=rasterFrame.current.geometry.nodes[root];
         const Rect full{0,0,p.width,p.height};
         if(g.visible&&g.alpha==255&&modalBaseSameRect(g.rect,full)&&modalBaseContains(g.clip,full)){
+          DirtyRegions<8> capture(512);
+          if(canonicalSeed){
+            // Copy the pinned authored panel body, then paint the generated
+            // live status and gesture chrome in small independent regions.
+            std::memcpy(source->pixels,canonicalSeed->pixels,bytes);
+            for(uint16_t i=canonicalExtraBegin;i<canonicalExtraEnd;++i){
+              const auto &extra=rasterFrame.current.geometry.nodes[i];
+              if(!extra.visible||!extra.alpha)continue;
+              const Rect bounds=intersect(detail::framePaintBounds(extra),extra.clip);
+              capture.add({bounds.x,bounds.y,bounds.width,bounds.height},p.width,p.height);
+            }
+          }else capture.add({0,0,p.width,p.height},p.width,p.height);
           const uint64_t tiles=stats.renderedTiles,pixels=stats.renderedPixels;
           const bool building=buildingSurface;buildingSurface=true;
           NativeFramebuffer borrowedFrame{};const NativeFramebuffer *borrowed=nullptr;
@@ -259,9 +294,13 @@ void prepareSystemModalPanelFrame(const nice_gfx::NativeFramebuffer *target,bool
           // The borrowed slot stays page=null / ready=false. Neither the
           // renderer nor this optional target takes ownership or publishes it.
           const uint32_t nativeStarted=profilingClock?profilingClock():0;
-          Status result=renderNativeCachePatch(*source,DirtyRect(0,0,p.width,p.height),borrowed);
-          if(result==Status::Ok){
-            ++stats.nativeCaptureCalls;stats.nativeCapturePixels+=uint64_t(p.width)*p.height;
+          Status result=Status::Ok;uint64_t capturedPixels=0;
+          for(size_t i=0;i<capture.size()&&result==Status::Ok;++i){
+            result=renderNativeCachePatch(*source,capture[i],borrowed);
+            capturedPixels+=capture[i].pixels();
+          }
+          if(result==Status::Ok&&capturedPixels){
+            ++stats.nativeCaptureCalls;stats.nativeCapturePixels+=capturedPixels;
             if(profilingClock)stats.nativeCaptureMicros+=profilingClock()-nativeStarted;
           }
           // buildingSurface's portable painter emits Wire565. A Native cache

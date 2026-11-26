@@ -76,6 +76,9 @@ bool validSystemModalBase(const Surface &surface,uint16_t root,uint16_t bar,cons
      !modalBaseContains(chrome.clip,chrome.rect))return false;
   for(uint16_t i=0;i<p.count;++i){
     if(kinds[i]==2){if(surface.geometry.nodes[i].visible)return false;continue;}
+    // Hidden nodes may carry the previous task switcher's previews. Neither
+    // the cached host nor the live snapshot draws them into this frame.
+    if(!surface.geometry.nodes[i].visible&&!visible(p,values,i))continue;
     if(!modalBaseSameNode(surface.key[i],values[i],kinds[i],p.nodes[i].kind)){
       // This relaxed comparison is ONLY a repair admission test. It can never
       // borrow old pixels: normal acquisition still requires the exact key.
@@ -261,8 +264,8 @@ Status paintSystemModalBase(const DirtyRect &area,bool &painted,bool &backdropFu
   }
 #endif
   const uint32_t started=profilingClock?profilingClock():0;
-  // The panel body has its own complete source/target admission. Its DMA
-  // may overlap host RLE validation, which still finishes before CPU RLE writes.
+  // The panel body DMA owns full, cache-line-aligned rows. The CPU can dim
+  // the exposed host rows while the panel body is copied into the same frame.
   struct PanelOverlapScope {
     Impl &self;bool active=false;
     explicit PanelOverlapScope(Impl &owner):self(owner){}
@@ -274,15 +277,21 @@ Status paintSystemModalBase(const DirtyRect &area,bool &painted,bool &backdropFu
     }
     ~PanelOverlapScope(){finish();}
   } overlap(*this);
-#if NICE_GFX_UI_SYSTEM_MODAL_RLE_DIM
+  const bool rawHost=cacheOrder==PixelOrder::Native;
   Rect parallelRoi{};const Rect *parallelRoiHint=nullptr;
-  // Exclude the whole compressed bank before any speculative DMA write,
-  // including cases whose later record/geometry/tail validation will reject.
-  if(fuseDim&&count==1&&compressedStorage&&compressedCapacity&&compressedCapacity<=SIZE_MAX/2){
-    const uintptr_t bank=reinterpret_cast<uintptr_t>(compressedStorage),output=reinterpret_cast<uintptr_t>(nativeOverlayTarget->pixels);
-    const size_t bankBytes=compressedCapacity*2;
-    if(!(bank%alignof(uint16_t))&&bank<=UINTPTR_MAX-bankBytes&&output<=UINTPTR_MAX-nativeOverlayTarget->bytes&&
-       !nativeMemoryOverlap(output,nativeOverlayTarget->bytes,compressedStorage,bankBytes)){
+  if(fuseDim&&count==1){
+    bool independentStorage=rawHost&&!compressedStorage&&!compressedCapacity;
+#if NICE_GFX_UI_SYSTEM_MODAL_RLE_DIM
+    // Exclude the compressed bank before a DMA write, including records
+    // whose later validation may reject and fall back to the raw host.
+    if(compressedStorage&&compressedCapacity&&compressedCapacity<=SIZE_MAX/2){
+      const uintptr_t bank=reinterpret_cast<uintptr_t>(compressedStorage),output=reinterpret_cast<uintptr_t>(nativeOverlayTarget->pixels);
+      const size_t bankBytes=compressedCapacity*2;
+      independentStorage=!(bank%alignof(uint16_t))&&bank<=UINTPTR_MAX-bankBytes&&output<=UINTPTR_MAX-nativeOverlayTarget->bytes&&
+        !nativeMemoryOverlap(output,nativeOverlayTarget->bytes,compressedStorage,bankBytes);
+    }
+#endif
+    if(independentStorage){
       Rect pieces[4];const int pieceCount=raster_occlusion::strips(strips[0],intersect(bar.rect,strips[0]),pieces);
       if(pieceCount==1){
         // This is the actual host ROI after panel and covered-bar exclusion.
@@ -296,12 +305,11 @@ Status paintSystemModalBase(const DirtyRect &area,bool &painted,bool &backdropFu
       }
     }
   }
-#endif
   SystemModalBaseRlePlan rlePlan;bool rleReady=false;
 #if NICE_GFX_UI_SYSTEM_MODAL_RLE_DIM
   if(fuseDim)rleReady=prepareSystemModalBaseRlePlan(*surface,*nativeOverlayTarget,rlePlan,parallelRoiHint);
 #endif
-  if(!rleReady){
+  if(!rleReady&&!rawHost){
     const Status overlapStatus=overlap.finish();if(overlapStatus!=Status::Ok)return overlapStatus;
   }
   for(int part=0;part<count;++part){Rect pieces[4];const int piecesCount=raster_occlusion::strips(strips[part],intersect(bar.rect,strips[part]),pieces);
@@ -312,7 +320,7 @@ Status paintSystemModalBase(const DirtyRect &area,bool &painted,bool &backdropFu
         // errors abort this frame and must never be hidden by a CPU rewrite.
         const Status rleStatus=rleReady?copyDimSystemModalRleRows(*surface,*nativeOverlayTarget,r,rlePlan,fusedDim):Status::Unsupported;
         if(rleStatus!=Status::Ok){
-          const Status overlapStatus=overlap.finish();if(overlapStatus!=Status::Ok)return overlapStatus;
+          if(!rawHost){const Status overlapStatus=overlap.finish();if(overlapStatus!=Status::Ok)return overlapStatus;}
           if(rleStatus!=Status::Unsupported)return rleStatus;
           if(!detail::copyDimSystemModalRows(nativeOverlayTarget->pixels+outputOffset,nativeOverlayTarget->bytes/2-outputOffset,nativeOverlayTarget->stride,
                surface->pixels+inputOffset,size_t(width)*height-inputOffset,width,size_t(r.width),size_t(r.height),cacheOrder,fusedDim))return Status::InvalidArgument;

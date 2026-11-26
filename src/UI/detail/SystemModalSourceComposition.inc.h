@@ -2,7 +2,11 @@
 // before any Native target map. Its sources already exist; cold/repair work
 // stays on the ordinary renderer for this frame.
 #ifndef NICE_GFX_UI_SYSTEM_MODAL_SOURCE_COMPOSITION
+#if NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL
+#define NICE_GFX_UI_SYSTEM_MODAL_SOURCE_COMPOSITION 1
+#else
 #define NICE_GFX_UI_SYSTEM_MODAL_SOURCE_COMPOSITION NICE_GFX_P4_SYSTEM_MODAL_ACCELERATION_DEFAULT
+#endif
 #endif
 Status composeSystemModalSourceFrame(nice_gfx::Backend &backend,bool &geometryPrepared){
 #if NICE_GFX_UI_SYSTEM_MODAL_SOURCE_COMPOSITION && NICE_GFX_UI_SYSTEM_MODAL_BASE_LEASE && NICE_GFX_UI_SYSTEM_MODAL_PANEL_CACHE
@@ -27,7 +31,10 @@ Status composeSystemModalSourceFrame(nice_gfx::Backend &backend,bool &geometryPr
   const auto &visual=behaviorVisuals.front();
   if(visual.root!=root||visual.kind!=BehaviorKind::Modal||visual.motion!=DialogMotion::Spring||visual.reveal!=1024)
     return Status::Unsupported;
-  for(const auto &v:values)if(v.imageOverride||v.animating||v.animationPending)return Status::Unsupported;
+  for(uint16_t i=0;i<p.count;++i){
+    const auto &v=values[i];
+    if(v.animating||v.animationPending||(v.imageOverride&&visible(p,values,i)))return Status::Unsupported;
+  }
   const int32_t ax=backend.windowAlignmentX(),ay=backend.windowAlignmentY();if(ax<=0||ay<=0)return Status::Unsupported;
   for(size_t i=0;i<refresh->pendingRegions();++i){DirtyRect r;
     if(!refresh->pendingRegion(i,r)||r.x<0||r.y<0||r.width<=0||r.height<=0||

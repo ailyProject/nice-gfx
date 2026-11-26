@@ -78,7 +78,11 @@ bool updateSystemChromeDrag(int32_t deltaY) {
   const int32_t previous=b->motionAxis.pixels();
   b->motionAxis.snap(clamp32(int32_t(std::max<int64_t>(INT32_MIN,std::min<int64_t>(INT32_MAX,
     int64_t(systemChromeStartProgress)+int64_t(deltaY)*1024/height))),0,1024));
-  if(previous!=b->motionAxis.pixels()){refresh->invalidateAll();updateBehaviorVisual(*b);}return true;
+  if(previous!=b->motionAxis.pixels()){
+    if(b->desc.dim){refresh->invalidateAll();updateBehaviorVisual(*b);}
+    else if(!updateBehaviorVisual(*b))refresh->invalidateAll();
+  }
+  return true;
 }
 void settleSystemPanelDrag(int panel,bool open,int32_t velocity) {
   if(!project||panel<0||systemChromePage!=history.back())return;
@@ -145,15 +149,31 @@ void prepareBehaviorDeparture() {
   }
   if(!nested)endProcessing();
 }
-void updateBehaviorVisual(BehaviorState &b) {
+// A clipped system sheet with no backdrop effect can only change the rows
+// covered by either pose. Ordinary modals may also change exposed host pixels.
+bool updateBehaviorVisual(BehaviorState &b) {
   if(b.desc.motion==DialogMotion::Spring){
     const int32_t progress=b.motionAxis.pixels();const int64_t distance=b.desc.kind==BehaviorKind::Toast||(b.desc.kind==BehaviorKind::Modal&&(b.desc.flags&BehaviorSystemFeedback))?-int64_t(b.full.y)-b.full.height:int64_t(page().height)-b.full.y;
     const int32_t offset=int32_t(distance*(1024-progress)/1024);const int node=find(b.desc.id);
-    if(node>=0&&state()[node].animationY!=offset){invalidateSubtree(node);state()[node].animationY=offset;invalidateSubtree(node);}
-    b.reveal=1024;b.visual=b.full;b.visual.y+=offset;return;
+    const bool bounded=node>=0&&!b.desc.dim&&systemPanelMotionSafe(b);
+    if(node>=0&&state()[node].animationY!=offset){
+      if(bounded){
+        const auto previous=state()[node].animationY;
+        const auto bottom=int32_t(std::max<int64_t>(0,std::min<int64_t>(b.full.height,int64_t(b.full.height)+std::max(previous,offset))));
+        state()[node].animationY=offset;
+        surfaceWarmPending=!surfaces.empty();++surfaceMutationEpoch;
+        if(bottom>0)invalidatePageRect({0,0,b.full.width,bottom});
+      }else{
+        invalidateSubtree(node);
+        state()[node].animationY=offset;
+        invalidateSubtree(node);
+      }
+    }
+    b.reveal=1024;b.visual=b.full;b.visual.y+=offset;return bounded;
   }
   const int32_t progress=clamp32(b.motionAxis.pixels(),0,1024);b.reveal=uint16_t(progress);
   const int32_t height=int32_t(int64_t(b.full.height)*progress/1024);b.visual={b.full.x,b.full.y,b.full.width,height};
+  return false;
 }
 void completeBehaviorClose(BehaviorState &b) {
   resetSystemModalPanelColdFeedback(b.page,b.desc.id);
@@ -297,7 +317,7 @@ void advanceBehaviors(uint32_t now) {
       const int32_t previous=b.motionAxis.pixels();
       if(b.desc.motion==DialogMotion::Circular){const uint32_t motionDt=menuMotionConfigured?uint32_t(double(std::min<uint32_t>(elapsed,menuMotionConfig.maxDeltaMs))*menuMotionConfig.speed):elapsed;b.motionElapsed=uint32_t(std::min<uint64_t>(b.desc.motionMs,uint64_t(b.motionElapsed)+motionDt));const double q=std::min(1.0,double(b.motionElapsed)/b.desc.motionMs);const double p=q<0.5?(1.0-std::sqrt(std::max(0.0,1.0-4*q*q)))/2.0:(std::sqrt(std::max(0.0,1.0-std::pow(-2*q+2,2)))+1)/2.0;const int32_t target=b.closing?0:1024;const int32_t next=b.motionFrom+int32_t((target-b.motionFrom)*p);if(q>=1)b.motionAxis.snap(target);else {b.motionAxis.position=int64_t(next)*256;b.motionAxis.target=int64_t(target)*256;}}
       else {MenuMotionConfig config=menuMotionConfig;config.mode=MenuMotionMode::Spring;config.responseMs=b.desc.motionMs;b.motionAxis.step(elapsed,config,config.overlay);}
-      if(previous!=b.motionAxis.pixels()){updateBehaviorVisual(b);refresh->invalidateAll();}
+      if(previous!=b.motionAxis.pixels()&&!updateBehaviorVisual(b))refresh->invalidateAll();
       // Once the clipped system panel has left the screen, its hidden spring
       // tail must not keep the backdrop or host input locked. Ordinary dialogs
       // and independently visible overlays retain the complete spring cycle.

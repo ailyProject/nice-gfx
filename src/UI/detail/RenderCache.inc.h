@@ -78,14 +78,21 @@ static bool sameSurfaceState(const RetainedVector<State> &a,const RetainedVector
 // background warmer may finish an immutable older status sample instead of
 // restarting the entire page at each clock tick. Drawing still uses the exact
 // key above and repairs the small chrome region before borrowing these pixels.
+// Text in a closed system panel has no ink in either snapshot.
 bool sameSurfaceBodyState(const PageDesc &page,const RetainedVector<State> &a,const RetainedVector<State> &b) const {
   if(a.size()!=b.size()||a.size()!=page.count)return false;
   for(size_t i=0;i<a.size();++i){
     if(sameSurfaceNode(a[i],b[i]))continue;
     const Kind kind=page.nodes[i].kind;
     if(kind!=Kind::Text&&kind!=Kind::Label&&kind!=Kind::Button&&kind!=Kind::Progress)return false;
-    bool chrome=false;for(uint16_t at=uint16_t(i);at!=NoParent;at=page.nodes[at].parent)
-      if(std::binary_search(systemBarRoots.begin(),systemBarRoots.end(),page.nodes[at].id)){chrome=true;break;}
+    const bool textOnly=kind==Kind::Text||kind==Kind::Label;
+    bool chrome=false;
+    for(uint16_t at=uint16_t(i);at!=NoParent;at=page.nodes[at].parent){
+      const Id id=page.nodes[at].id;
+      if(std::binary_search(systemBarRoots.begin(),systemBarRoots.end(),id)||
+         (textOnly&&(a[at].flags&b[at].flags&Hidden)&&std::binary_search(systemPanelRoots.begin(),systemPanelRoots.end(),id)&&
+          !visible(page,a,int(i))&&!visible(page,b,int(i)))){chrome=true;break;}
+    }
     if(!chrome)return false;
     State normalized=a[i];normalized.text=b[i].text;if(kind==Kind::Progress)normalized.value=b[i].value;
     if(!sameSurfaceNode(normalized,b[i]))return false;
@@ -248,12 +255,26 @@ Surface *findSurface(const PageDesc &p,const RetainedVector<State> &s) {
   }
   return nullptr;
 }
+int residentSystemPanelRoute() const {
+#if defined(NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL) && NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL
+  if(surfaces.size()>=4&&systemPanelSourceRoot&&!systemPanelMembers.empty())return systemPanelMembers.front().sourcePage;
+#endif
+  return -1;
+}
+bool reservedSystemPanelSource(const Surface &surface) const {
+  const int route=residentSystemPanelRoute();
+  if(route<0||!surface.ready||surface.page!=&project->pages[route])return false;
+  // Reserve one complete source even when the route has older cache copies.
+  for(const auto &entry:surfaces)if(entry.ready&&entry.page==surface.page)return &entry==&surface;
+  return false;
+}
 // Borrow an existing pixel slot for an immutable refresh frame. The caller
 // excludes every source retained by that refresh; warming cannot run while
 // Refresh owns it. No pixel allocation or cache-budget expansion is required.
 Surface *acquireFrameSurface(const Surface *a,const Surface *b,const Surface *c,const Surface *d=nullptr,const Surface *e=nullptr,const Surface *f=nullptr) {
   Surface *slot=nullptr;
   for(auto &entry:surfaces)if(&entry!=a && &entry!=b && &entry!=c && &entry!=d && &entry!=e && &entry!=f){
+    if(reservedSystemPanelSource(entry))continue;
     if(systemModalBasePinned(entry)){++stats.systemModalBaseWriterPinSkips;continue;}
     if(!entry.page){slot=&entry;break;}
     if(!slot||entry.used<slot->used)slot=&entry;
@@ -459,6 +480,7 @@ void warmSurfaceTile(uint32_t now,bool allowDirty=false) {
     if(surfaceReady(history.back(),true)||(entry.page==&project->pages[requested]&&!entry.ready))add(requested);
   }
   add(history.back());
+  add(residentSystemPanelRoute());
   // Explicit callers may warm never-visited routes without navigation/events.
   // The current route always owns the first opportunity; pending requests use
   // remaining slots in FIFO order and rotate fairly with a changing live page.
@@ -528,7 +550,7 @@ void warmSurfaceTile(uint32_t now,bool allowDirty=false) {
     // duplicate whose sibling already supplies that route's current body;
     // keep an exact current key whenever it is the last exact sibling.
     if(!slot)for(auto &entry:surfaces){
-      if(!entry.page||!entry.ready||borrowedWarmSurface(entry))continue;
+      if(!entry.page||!entry.ready||borrowedWarmSurface(entry)||reservedSystemPanelSource(entry))continue;
       const int old=int(entry.page-project->pages);if(old<0||size_t(old)>=pages.size()||pages[size_t(old)].empty())continue;
       const bool exact=sameSurfaceState(entry.key,pages[size_t(old)]);bool redundant=false;
       for(const auto &other:surfaces)if(&other!=&entry&&other.page==entry.page&&other.ready&&
@@ -561,7 +583,7 @@ void warmSurfaceTile(uint32_t now,bool allowDirty=false) {
         // bounded repair. Build its replacement in a different existing slot;
         // never expand the caller's pixel budget or overwrite a borrowed source.
         Surface *replacement=nullptr;
-        for(auto &entry:surfaces)if(&entry!=slot&&!borrowedWarmSurface(entry)){
+        for(auto &entry:surfaces)if(&entry!=slot&&!borrowedWarmSurface(entry)&&!reservedSystemPanelSource(entry)){
           if(!entry.page){replacement=&entry;break;}
           if(!replacement||entry.used<replacement->used)replacement=&entry;
         }

@@ -48,7 +48,7 @@
 #define NICE_GFX_UI_MONO_THEME_VERSION 1
 #define NICE_GFX_UI_DISSOLVE_VERSION 1
 #define NICE_GFX_UI_FOCUSABLE_VERSION 1
-#define NICE_GFX_UI_SYSTEM_CHROME_VERSION 1
+#define NICE_GFX_UI_SYSTEM_CHROME_VERSION 3
 
 namespace nice_gfx { namespace htmlui {
 
@@ -442,6 +442,9 @@ class View {
   // copied; every root must be an ordinary container in the mounted project.
   bool configureSystemChrome(const Id *bars, size_t barCount, const Id *panels, size_t panelCount);
   bool configureSystemPanelLinks(const SystemPanelLink *links, size_t count);
+  // Register contiguous clones of a complete source page after configuring chrome.
+  bool configureSystemPanelClones(uint16_t sourcePage);
+  Id systemPanelElement(Id source) const;
   // Optional borrowed RGB565 page surfaces. Call after mount(); keep storage
   // alive and unmodified until a successful clear/replacement or destruction,
   // after pending refreshes drain. It must be independent of writable display

@@ -583,6 +583,7 @@ struct View::Impl {
   int32_t systemChromeStartProgress=0;Id systemChromeSavedFocus=0;
   struct SystemPanelMember {uint16_t page,node,sourcePage,sourceNode;};
   std::vector<SystemPanelMember> systemPanelMembers;
+  Id systemPanelSourceRoot=0;
   struct PageTextOverride {uint16_t page,node;TextValue text;};
   struct PageProgressOverride {uint16_t page,node;int32_t value;};
   std::vector<PageTextOverride> pageTextOverrides;
@@ -3612,8 +3613,8 @@ struct View::Impl {
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32S31) && NICE_GFX_S31_PPA_BLEND_AVAILABLE && NICE_GFX_UI_SYSTEM_MODAL_BASE_LEASE && NICE_GFX_UI_SYSTEM_MODAL_PANEL_CACHE && NICE_GFX_UI_SYSTEM_PANEL_PAGE_SOURCE
     // Only the ordinary opaque render call can request this writer. The
-    // shared source excludes its generated final close handle; its retained
-    // body copy has already joined before this complete background is painted.
+    // The retained body copy has already joined before any generated chrome
+    // is painted. Its last full-width opaque button can use the fill engine.
     const auto &lease=systemModalPanelFrame;const auto *target=nativeOverlayTarget;
     if(nativeBackgroundStatus&&!xPortInIsrContext()&&xPortCanYield()&&
        !transparent&&!displayPolicy.monochrome&&!circularKeyboard&&
@@ -3625,7 +3626,7 @@ struct View::Impl {
        canvas.targetsNativeFramebuffer(*target)&&!systemModalPanelOverlap.active&&
        lease.sharedSource&&lease.owner==frameSourceOwner&&!history.empty()&&lease.hostPage==history.back()&&
        lease.root==systemModalBaseFrame.root&&lease.root<paintCache->nodes.size()&&
-       i==lease.handle&&v.parent==lease.root&&size_t(i)+1==rasterFrame.current.page->count&&
+       i>=lease.extraBegin&&i<lease.extraEnd&&v.parent==lease.root&&size_t(i)+1==rasterFrame.current.page->count&&
        modalBaseSameRect(lease.target,paintCache->nodes[lease.root].rect)&&
        modalBaseSameRect(r,paintCache->nodes[i].rect)&&modalBaseSameRect(r,clipped)&&
        !r.x&&r.y>=0&&r.width>0&&r.height>0&&size_t(r.width)==target->width&&target->stride==target->width&&
@@ -5503,17 +5504,41 @@ bool View::configureNavigation(const NavigationDesc *config){
 }
 bool View::configureSystemChrome(const Id *bars,size_t barCount,const Id *panels,size_t panelCount){
   auto &s=*impl_;if(!s.project||s.processing||s.refresh->busy()||barCount>128||panelCount>128||(barCount&&!bars)||(panelCount&&!panels)||(panelCount&&panelCount!=barCount))return false;
-  std::vector<Id> preparedBars,preparedPanels;
-  std::vector<Impl::SystemChromePair> pairs;
-  for(size_t n=0;n<panelCount;++n){int bar=-1,panel=-1,which=-1;for(uint16_t p=0;p<s.project->count;++p)for(uint16_t i=0;i<s.project->pages[p].count;++i){const auto id=s.project->pages[p].nodes[i].id;if(id==bars[n]){bar=i;which=p;}if(id==panels[n]){panel=i;if(which>=0&&which!=p)return false;which=p;}}
-    if(bar<0||panel<0||which<0)return false;const auto &page=s.project->pages[which];if(page.nodes[bar].id!=bars[n]||page.nodes[panel].id!=panels[n])return false;
-    int handle=panel;for(uint16_t i=uint16_t(panel+1);i<page.count;++i)if(page.nodes[i].parent==panel&&page.nodes[i].kind==Kind::Button)handle=i;
-    pairs.push_back({uint16_t(which),uint16_t(bar),uint16_t(panel),uint16_t(handle)});
+  struct RootLocation {Id id;bool isBar;uint16_t page=NoParent,node=NoParent;};
+  std::vector<RootLocation> roots;roots.reserve(barCount+panelCount);
+  for(size_t n=0;n<barCount;++n)roots.push_back({bars[n],true});
+  for(size_t n=0;n<panelCount;++n)roots.push_back({panels[n],false});
+  std::sort(roots.begin(),roots.end(),[](const auto &a,const auto &b){return a.id<b.id;});
+  for(size_t n=0;n<roots.size();++n)if(!roots[n].id||(n&&roots[n-1].id==roots[n].id))return false;
+  const auto findRoot=[&](Id id){return std::lower_bound(roots.begin(),roots.end(),id,
+    [](const auto &root,Id target){return root.id<target;});};
+  if(!roots.empty())for(uint16_t p=0;p<s.project->count;++p){
+    const auto &page=s.project->pages[p];
+    for(uint16_t n=0;n<page.count;++n){
+      const auto &node=page.nodes[n];
+      const auto root=findRoot(node.id);
+      if(root==roots.end()||root->id!=node.id)continue;
+      if(root->page!=NoParent||node.kind!=Kind::Container)return false;
+      root->page=p;root->node=n;
+    }
   }
-  if(barCount)preparedBars.assign(bars,bars+barCount);if(panelCount)preparedPanels.assign(panels,panels+panelCount);
-  for(auto *list:{&preparedBars,&preparedPanels}){std::sort(list->begin(),list->end());if(std::adjacent_find(list->begin(),list->end())!=list->end())return false;
-    for(Id id:*list){if(!id)return false;bool found=false;for(uint16_t p=0;p<s.project->count;++p)for(uint16_t i=0;i<s.project->pages[p].count;++i)if(s.project->pages[p].nodes[i].id==id){if(found||s.project->pages[p].nodes[i].kind!=Kind::Container)return false;found=true;}if(!found)return false;}}
-  for(Id id:preparedBars)if(std::binary_search(preparedPanels.begin(),preparedPanels.end(),id))return false;
+  std::vector<Id> preparedBars,preparedPanels;
+  preparedBars.reserve(barCount);preparedPanels.reserve(panelCount);
+  for(const auto &root:roots){
+    if(root.page==NoParent)return false;
+    (root.isBar?preparedBars:preparedPanels).push_back(root.id);
+  }
+  std::vector<Impl::SystemChromePair> pairs;
+  pairs.reserve(panelCount);
+  for(size_t n=0;n<panelCount;++n){
+    const auto bar=findRoot(bars[n]),panel=findRoot(panels[n]);
+    if(bar->page!=panel->page)return false;
+    const auto &page=s.project->pages[bar->page];
+    uint16_t handle=panel->node;
+    for(uint16_t i=uint16_t(panel->node+1);i<page.count;++i)
+      if(page.nodes[i].parent==panel->node&&page.nodes[i].kind==Kind::Button)handle=i;
+    pairs.push_back({bar->page,bar->node,panel->node,handle});
+  }
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
   if(!s.nativePipelineConfigurationReady())return false;
 #endif
@@ -5522,18 +5547,87 @@ bool View::configureSystemChrome(const Id *bars,size_t barCount,const Id *panels
 }
 bool View::configureSystemPanelLinks(const SystemPanelLink *links,size_t count){
   auto &s=*impl_;if(!s.project||s.processing||s.refresh->busy()||count>65535||(count&&!links))return false;
+  // Hosts typically share the same few panel source IDs. Resolve each against
+  // the immutable project in a single pass while still rejecting ambiguity.
+  struct SourceLocation {Id id;uint16_t page=NoParent,node=NoParent;};
+  std::vector<SourceLocation> sources;sources.reserve(count);
+  for(size_t n=0;n<count;++n){
+    const auto &link=links[n];
+    if(link.page>=s.project->count||!link.clone||!link.source)return false;
+    sources.push_back({link.source});
+  }
+  std::sort(sources.begin(),sources.end(),[](const auto &a,const auto &b){return a.id<b.id;});
+  sources.erase(std::unique(sources.begin(),sources.end(),[](const auto &a,const auto &b){return a.id==b.id;}),sources.end());
+  const auto findSource=[&](Id id){return std::lower_bound(sources.begin(),sources.end(),id,
+    [](const auto &source,Id desired){return source.id<desired;});};
+  if(!sources.empty())for(uint16_t p=0;p<s.project->count;++p){
+    const auto &page=s.project->pages[p];
+    for(uint16_t i=0;i<page.count;++i){
+      const Id id=page.nodes[i].id;
+      const auto source=findSource(id);
+      if(source==sources.end()||source->id!=id)continue;
+      if(source->page!=NoParent)return false;
+      source->page=p;source->node=i;
+    }
+  }
+
   std::vector<Impl::SystemPanelMember> prepared;prepared.reserve(count);
-  for(size_t n=0;n<count;++n){const auto &link=links[n];if(link.page>=s.project->count||!link.clone||!link.source)return false;int node=-1,sourceNode=-1,sourcePage=-1;
-    const auto &page=s.project->pages[link.page];for(uint16_t i=0;i<page.count;++i)if(page.nodes[i].id==link.clone){node=i;break;}
-    for(uint16_t p=0;p<s.project->count;++p)for(uint16_t i=0;i<s.project->pages[p].count;++i)if(s.project->pages[p].nodes[i].id==link.source){if(sourcePage>=0)return false;sourcePage=p;sourceNode=i;}
-    if(node<0||sourcePage<0||page.nodes[node].kind!=s.project->pages[sourcePage].nodes[sourceNode].kind)return false;
-    for(const auto &old:prepared)if(old.page==link.page&&old.node==node)return false;
-    prepared.push_back({link.page,uint16_t(node),uint16_t(sourcePage),uint16_t(sourceNode)});
+  std::vector<uint32_t> cloneKeys;cloneKeys.reserve(count);
+  for(size_t n=0;n<count;++n){
+    const auto &link=links[n];
+    const auto &page=s.project->pages[link.page];
+    uint16_t node=0;
+    while(node<page.count&&page.nodes[node].id!=link.clone)++node;
+    const auto source=findSource(link.source);
+    if(node==page.count||source->page==NoParent||page.nodes[node].kind!=s.project->pages[source->page].nodes[source->node].kind)return false;
+    prepared.push_back({link.page,node,source->page,source->node});
+    cloneKeys.push_back((uint32_t(link.page)<<16)|node);
+  }
+  std::sort(cloneKeys.begin(),cloneKeys.end());
+  if(std::adjacent_find(cloneKeys.begin(),cloneKeys.end())!=cloneKeys.end())return false;
+#if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
+  if(!s.nativePipelineConfigurationReady())return false;
+#endif
+  s.systemPanelMembers.swap(prepared);s.systemPanelSourceRoot=0;return true;
+}
+bool View::configureSystemPanelClones(uint16_t sourcePage){
+  auto &s=*impl_;
+  if(!s.project||s.processing||s.refresh->busy()||sourcePage>=s.project->count)return false;
+  const auto &source=s.project->pages[sourcePage];
+  if(!source.count||s.systemChromePairs.size()*size_t(source.count-1)>65535)return false;
+  std::vector<Impl::SystemPanelMember> prepared;
+  prepared.reserve(s.systemChromePairs.size()*size_t(source.count-1));
+  for(const auto &pair:s.systemChromePairs){
+    const auto &host=s.project->pages[pair.page];
+    if(pair.page==sourcePage||size_t(pair.panel)+source.count>host.count)return false;
+    for(uint16_t i=1;i<source.count;++i){
+      const uint16_t clone=pair.panel+i;
+      const auto &src=source.nodes[i];
+      const auto &dst=host.nodes[clone];
+      if(src.kind!=dst.kind||src.parent>=i||dst.parent!=pair.panel+src.parent)return false;
+      prepared.push_back({pair.page,clone,sourcePage,i});
+    }
   }
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
   if(!s.nativePipelineConfigurationReady())return false;
 #endif
-  s.systemPanelMembers.swap(prepared);return true;
+  s.systemPanelMembers.swap(prepared);
+  s.systemPanelSourceRoot=source.nodes[0].id;
+  return true;
+}
+Id View::systemPanelElement(Id source) const {
+  const auto &s=*impl_;
+  if(!source||s.history.empty())return 0;
+  const uint16_t active=s.history.back();
+  if(source==s.systemPanelSourceRoot){
+    for(const auto &pair:s.systemChromePairs)if(pair.page==active)return s.page().nodes[pair.panel].id;
+    return 0;
+  }
+  for(const auto &member:s.systemPanelMembers){
+    if(member.page==active&&s.project->pages[member.sourcePage].nodes[member.sourceNode].id==source)
+      return s.page().nodes[member.node].id;
+  }
+  return 0;
 }
 bool View::configureRenderCache(uint16_t *storage,size_t pixels,size_t compressedPixels){return impl_->configureSurfaces(storage,pixels,compressedPixels);}
 bool View::prewarmRenderCache(const char *path){return impl_->prewarmSurface(path);}

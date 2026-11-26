@@ -173,7 +173,9 @@ NICE_GFX_UI_GEOMETRY_IRAM_ATTR void retainFrameGeometry(const PageDesc &p,const 
 // Clip and row bands are rebuilt: clipped rectangles cannot simply be shifted
 // because the physical screen stays fixed while the panel moves through it.
 bool prepareTranslatedSystemPanelGeometry(const PageDesc &p,const RetainedVector<State> &values,FrameCache &cache,int32_t visibleHeight){
-  if(geometryMemoPage!=&p||values.size()!=p.count||geometryMemoKey.size()!=values.size()||geometryMemoCache.nodes.size()!=values.size()||
+  const auto &anchor=geometryMemoCache;
+  if(geometryMemoPage!=&p||values.size()!=p.count||geometryMemoKey.size()!=values.size()||anchor.nodes.size()!=values.size()||
+     &cache==&anchor||anchor.words!=(size_t(p.count)+31)/32||anchor.bands.size()!=anchor.words*32||anchor.bandHeight<=0||
      geometryMemoCache.visibleHeight!=visibleHeight||snapshotTransition||rasterFrame.preview.page||snapshotKeyboard.visible||snapshotInput||
      snapshotPressed>=0||focusStyleCount||styledFocus()||buildingSurface||nativeCacheRepairing||foregroundCapture||groupMotion.active||backPrepared||backOffset||menuMoving()||
      behaviorVisuals.size()!=1||geometryMemoPanelRoot==NoParent||snapshotMarqueeId!=geometryMemoMarqueeId||
@@ -211,34 +213,45 @@ bool prepareTranslatedSystemPanelGeometry(const PageDesc &p,const RetainedVector
     if(ink<INT32_MIN||ink>INT32_MAX)return false;
 #endif
   }
-  cache.nodes=geometryMemoCache.nodes;cache.words=geometryMemoCache.words;cache.bandHeight=geometryMemoCache.bandHeight;
-  cache.visibleHeight=visibleHeight;cache.mediaFirst=geometryMemoCache.mediaFirst;cache.mediaEnd=geometryMemoCache.mediaEnd;
-  cache.bands.assign(cache.words*32,0);cache.lines.clear();
-  for(uint16_t i=0;i<p.count;++i){auto &g=cache.nodes[i];const auto &old=geometryMemoCache.nodes[i];
-    if(geometryMemoKey[i].modalMember){
-      g.rect.y=int32_t(int64_t(g.rect.y)+delta);
+  // The host keeps its geometry, text ranges and bands while the panel moves.
+  // Keep the anchor's line indices and append only newly visible panel text.
+  // Moving toward the open endpoint exposes more of the clipped panel. Keep
+  // each new text layout once so a long finger pull can reuse it later.
+  cache=anchor;
+  bool advanceAnchor=value.animationY==0;
+  for(uint16_t i=root;i<p.count;++i){
+    if(!geometryMemoKey[i].modalMember)continue;
+    auto &g=cache.nodes[i];const auto &old=anchor.nodes[i];
+    g.rect.y=int32_t(int64_t(g.rect.y)+delta);
 #if NICE_GFX_UI_SHAPE_INK_DAMAGE
-      g.paintRect.y=int32_t(int64_t(g.paintRect.y)+delta);
+    g.paintRect.y=int32_t(int64_t(g.paintRect.y)+delta);
 #endif
-      if(i==root)g.clip=screen;
-      else {const auto parent=values[i].parent;g.clip=cache.nodes[parent].clip;
-        if((values[parent].flags&Clip)||scrolling(values[parent].kind))g.clip=intersect(g.clip,childBox(p,values,parent,cache.nodes[parent].rect));
-      }
+    if(i==root)g.clip=screen;
+    else {const auto parent=values[i].parent;g.clip=cache.nodes[parent].clip;
+      if((values[parent].flags&Clip)||scrolling(values[parent].kind))g.clip=intersect(g.clip,childBox(p,values,parent,cache.nodes[parent].rect));
     }
+    if(!g.visible||!g.alpha)continue;
     Rect clipped=intersect(g.rect,g.clip),oldClipped=intersect(old.rect,old.clip);
     if(visibleHeight>=0){clipped=intersect(clipped,{0,0,p.width,visibleHeight});oldClipped=intersect(oldClipped,{0,0,p.width,visibleHeight});}
-    g.lineCount=0;
-    if(!g.visible||!g.alpha||clipped.width<=0||clipped.height<=0)continue;
-    // An offscreen leaf had no old text layout. Build its real layout on its
-    // first visible frame; later positions can reuse these owned line ranges.
-    if(!old.visible||!old.alpha||oldClipped.width<=0||oldClipped.height<=0)
-      prepareText(p,cache,g,p.nodes[i],values[i],styleFor(p,values,i));
-    else {
-      g.lineFirst=uint32_t(cache.lines.size());g.lineCount=old.lineCount;
-      if(old.lineCount){cache.lines.insert(cache.lines.end(),geometryMemoCache.lines.begin()+old.lineFirst,geometryMemoCache.lines.begin()+old.lineFirst+old.lineCount);++stats.textLayoutReuses;}
+    const size_t word=i/32;
+    const uint32_t bit=uint32_t(1)<<(i%32);
+    const bool wasVisible=oldClipped.width>0&&oldClipped.height>0;
+    if(wasVisible){
+      const int first=clamp32(oldClipped.y/cache.bandHeight,0,31),last=clamp32((oldClipped.y+oldClipped.height-1)/cache.bandHeight,0,31);
+      for(int band=first;band<=last;++band)cache.bands[size_t(band)*cache.words+word]&=~bit;
     }
+    if(clipped.width<=0||clipped.height<=0){g.lineCount=0;continue;}
+    if(!wasVisible){
+      prepareText(p,cache,g,p.nodes[i],values[i],styleFor(p,values,i));
+      if(delta>0&&g.lineCount)advanceAnchor=true;
+    }
+    else if(g.lineCount)++stats.textLayoutReuses;
     const int first=clamp32(clipped.y/cache.bandHeight,0,31),last=clamp32((clipped.y+clipped.height-1)/cache.bandHeight,0,31);
-    for(int band=first;band<=last;++band)cache.bands[size_t(band)*cache.words+i/32]|=uint32_t(1)<<(i%32);
+    for(int band=first;band<=last;++band)cache.bands[size_t(band)*cache.words+word]|=bit;
+  }
+  if(advanceAnchor){
+    geometryMemoKey[root].animationY=value.animationY;
+    geometryMemoCache=cache;
   }
   stats.geometryReuses+=p.count;return true;
 }
@@ -279,8 +292,6 @@ NICE_GFX_UI_GEOMETRY_IRAM_ATTR void prepareFrameGeometry(const PageDesc &p,const
 return;}
 #if NICE_GFX_UI_SYSTEM_PANEL_TRANSLATION_GEOMETRY
     if(prepareTranslatedSystemPanelGeometry(p,values,cache,visibleHeight)){
-      geometryMemoKey[geometryMemoPanelRoot].animationY=values[geometryMemoPanelRoot].animationY;
-      geometryMemoCache=cache;
 #if NICE_GFX_UI_INCREMENTAL_FRAME_GEOMETRY
       geometryMemoIncrementalReady=false;
 #endif

@@ -14,12 +14,23 @@ bool panelSourceNodeValueEqual(const State &source,const State &clone)const{
   State normalized=clone;normalized.parent=source.parent;normalized.styleIndex=source.styleIndex;normalized.text=source.text;
   return sameSurfaceNode(source,normalized);
 }
-bool validSystemPanelPageSource(const Surface &surface,uint16_t root,uint16_t sourcePage,uint16_t handle)const{
+static bool compatiblePanelSourceMotion(const NodeDesc &source,const NodeDesc &clone){
+  if(source.exitAnimation||clone.exitAnimation)return false;
+  const auto &a=source.animation,&b=clone.animation;
+  if(!source.motion&&!clone.motion&&a.effect==AnimationEffect::None&&b.effect==AnimationEffect::None)return true;
+  // Input-triggered effects are inert until started. Live and retained poses
+  // are checked separately, including pending effects and motion revisions.
+  if(a.trigger!=AnimationTrigger::Manual&&a.trigger!=AnimationTrigger::Click)return false;
+  return source.motion==clone.motion&&a.trigger==b.trigger&&a.effect==b.effect&&a.easing==b.easing&&
+    a.duration==b.duration&&a.delay==b.delay&&a.repeat==b.repeat&&a.distance==b.distance;
+}
+bool validSystemPanelPageSource(const Surface &surface,uint16_t root,uint16_t sourcePage,uint16_t handle,uint16_t extraEnd)const{
   const auto &host=*rasterFrame.current.page,&p=project->pages[sourcePage];
   const auto &live=rasterFrame.current.values,&canonical=pages[sourcePage];
   const size_t count=p.count;
+  const size_t extraBegin=root+count;
   if(surface.page!=&p||!surface.ready||!panelSourceExactKey(p,surface.key,canonical)||surface.geometry.nodes.size()!=count||
-     p.width!=host.width||p.height!=host.height||root+count!=handle||handle>=host.count||
+     p.width!=host.width||p.height!=host.height||extraBegin>handle||handle>=extraEnd||extraEnd>host.count||extraEnd-extraBegin>8||
      navigationGroup(p.path)||surface.geometry.visibleHeight!=-1)return false;
   for(const auto &pair:systemChromePairs)if(pair.page==sourcePage)return false;
   const auto &sourceRoot=surface.geometry.nodes[0],&panel=rasterFrame.current.geometry.nodes[root];
@@ -32,18 +43,22 @@ bool validSystemPanelPageSource(const Surface &surface,uint16_t root,uint16_t so
      ((p.nodes[0].flags^host.nodes[root].flags)&~uint16_t(Hidden|Clip))||
      p.background!=styleFor(host,live,root).background||
      !sameCompiledStyle(styleFor(p,canonical,0),styleFor(host,live,root)))return false;
-  const auto &extra=host.nodes[handle];
-  if(extra.kind!=Kind::Button||extra.parent!=root||live[handle].parent!=root||extra.motion||extra.animation.effect!=AnimationEffect::None||extra.exitAnimation)return false;
+  if(host.nodes[handle].kind!=Kind::Button)return false;
+  for(uint16_t i=uint16_t(extraBegin);i<extraEnd;++i){
+    const auto &node=host.nodes[i];const auto kind=node.kind;
+    if(node.parent!=root||live[i].parent!=root||live[i].kind!=kind||rasterFrame.current.geometry.nodes[i].children||
+       (kind!=Kind::Container&&kind!=Kind::Button&&kind!=Kind::Text&&kind!=Kind::Label&&kind!=Kind::Icon)||
+       node.motion||node.animation.effect!=AnimationEffect::None||node.exitAnimation)return false;
+  }
   // The compiler's source-node links are explicit. Admit only their complete,
-  // contiguous bijection, then the sole generated direct-child close handle.
+  // contiguous bijection. Generated chrome and the close handle paint later.
   size_t links=0;
   for(const auto &link:systemPanelMembers)if(link.page==history.back()&&behaviorSnapshotDescendant(link.node,root)){
     if(link.sourcePage!=sourcePage||!link.sourceNode||link.sourceNode>=count||link.node!=root+link.sourceNode)return false;
     ++links;
   }
   if(links!=count-1)return false;
-  for(uint16_t i=0;i<host.count;++i)if(behaviorSnapshotDescendant(i,root)&&i!=handle&&(i<root||i>=root+count))return false;
-  if(rasterFrame.current.geometry.nodes[handle].children)return false;
+  for(uint16_t i=0;i<host.count;++i)if((i<root||i>=extraEnd)&&behaviorSnapshotDescendant(i,root))return false;
   const int32_t dy=panel.rect.y;
   for(uint16_t i=1;i<count;++i){
     const uint16_t at=uint16_t(root+i);const auto &a=p.nodes[i],&b=host.nodes[at];const auto &v=canonical[i],&w=live[at];
@@ -51,8 +66,7 @@ bool validSystemPanelPageSource(const Surface &surface,uint16_t root,uint16_t so
        !panelSourceNodeValueEqual(v,w)||!sameCompiledStyle(styleFor(p,canonical,i),styleFor(host,live,at))||
        a.minimum!=b.minimum||a.maximum!=b.maximum||a.step!=b.step||a.flags!=b.flags||
        a.pager.indicatorHeight!=b.pager.indicatorHeight||a.pager.dotSize!=b.pager.dotSize||a.pager.dotGap!=b.pager.dotGap||
-       !modalBaseSameRect(a.rect,b.rect)||a.motion||b.motion||a.exitAnimation||b.exitAnimation||
-       a.animation.effect!=AnimationEffect::None||b.animation.effect!=AnimationEffect::None||
+       !modalBaseSameRect(a.rect,b.rect)||!compatiblePanelSourceMotion(a,b)||
        a.icon!=b.icon||a.media!=b.media||a.instrument||b.instrument||a.shape!=b.shape||a.inputField!=b.inputField)return false;
     const auto &old=surface.geometry.nodes[i],&current=rasterFrame.current.geometry.nodes[at];
     if(old.visible!=current.visible||old.alpha!=current.alpha)return false;
@@ -77,7 +91,7 @@ bool validSystemPanelPageSource(const Surface &surface,uint16_t root,uint16_t so
   }
   return true;
 }
-bool prepareSystemPanelPageSource(const NativeFramebuffer &target,uint16_t root){
+bool prepareSystemPanelPageSource(const NativeFramebuffer &target,uint16_t root,bool allowRestore=true){
   const auto &host=*rasterFrame.current.page;const auto &live=rasterFrame.current.values;
   if(live.empty()||(live[0].flags&(Hidden|Disabled|Transparent))||live[0].opacity!=255)return false;
   uint16_t sourcePage=NoParent,handle=NoParent;
@@ -86,6 +100,10 @@ bool prepareSystemPanelPageSource(const NativeFramebuffer &target,uint16_t root)
   if(sourcePage==NoParent||sourcePage>=project->count||sourcePage==history.back()||pages[sourcePage].empty()||handle==NoParent)return false;
   const auto &p=project->pages[sourcePage];
   if(!p.width||!p.height||p.width!=host.width||p.height!=host.height||size_t(p.height)>SIZE_MAX/size_t(p.width)/2)return false;
+  const size_t extraBegin=size_t(root)+p.count;
+  if(extraBegin>=host.count)return false;
+  uint16_t extraEnd=uint16_t(extraBegin);
+  while(extraEnd<host.count&&live[extraEnd].parent==root)++extraEnd;
   const size_t bytes=size_t(p.width)*p.height*2;
   const uintptr_t output=reinterpret_cast<uintptr_t>(target.pixels);
   if(!target.pixels||target.width!=host.width||target.height!=host.height||target.stride<target.width||
@@ -97,17 +115,19 @@ bool prepareSystemPanelPageSource(const NativeFramebuffer &target,uint16_t root)
   for(const auto &entry:surfaces)if(nativeMemoryOverlap(output,target.bytes,entry.pixels,bytes))return false;
   Surface *found=nullptr;
   for(auto &entry:surfaces)if(entry.page==&p&&entry.ready&&
-      validSystemPanelPageSource(entry,root,sourcePage,handle)){found=&entry;break;}
+      validSystemPanelPageSource(entry,root,sourcePage,handle,extraEnd)){found=&entry;break;}
   if(!found){
+    if(!allowRestore)return false;
     auto *record=compressedSurfaceFor(p);
     if(!record||!panelSourceExactKey(p,record->key,pages[sourcePage]))return false;
     found=restoreSurfacePage(p,rasterFrame.current.page,rasterFrame.preview.page,coldFadeSurface,seedSurface,&pages[sourcePage]);
-    if(!found||!validSystemPanelPageSource(*found,root,sourcePage,handle))return false;
+    if(!found||!validSystemPanelPageSource(*found,root,sourcePage,handle,extraEnd))return false;
   }
   const uintptr_t address=reinterpret_cast<uintptr_t>(found->pixels);
   if(address>UINTPTR_MAX-bytes||nativeSourceOverlap(p,pages[sourcePage],address,bytes,true))return false;
   if(!systemModalPanelLive.sharedSource||systemModalPanelSurface(systemModalPanelLive)!=found)invalidateSystemModalPanelLive();
   systemModalPanelLive={size_t(found-surfaces.data()),sourcePage,root,frameSourceOwner,found->pixelsRevision,rasterFrame.current.geometry.nodes[root].rect,false};
-  systemModalPanelLive.sharedSource=true;systemModalPanelLive.hostPage=uint16_t(history.back());systemModalPanelLive.handle=handle;
+  systemModalPanelLive.sharedSource=true;systemModalPanelLive.hostPage=uint16_t(history.back());
+  systemModalPanelLive.extraBegin=uint16_t(extraBegin);systemModalPanelLive.extraEnd=extraEnd;
   found->used=++surfaceClock;systemModalPanelFrame=systemModalPanelLive;return true;
 }
