@@ -5622,9 +5622,11 @@ bool View::setPageProgress(const char *path,Id id,int32_t value){
   for(uint16_t i=0;i<page.count;++i)if(page.nodes[i].id==id){node=i;break;}
   if(node<0||page.nodes[node].kind!=Kind::Progress)return false;const auto &desc=page.nodes[node];
   value=clamp32(value,desc.minimum,desc.maximum);Impl::PageProgressOverride *entry=nullptr;for(auto &item:s.pageProgressOverrides)if(item.page==pageIndex&&item.node==node){entry=&item;break;}
-  if(!entry){s.pageProgressOverrides.push_back({uint16_t(pageIndex),uint16_t(node),value});entry=&s.pageProgressOverrides.back();}else entry->value=value;
-  if(!s.pages[pageIndex].empty()&&s.pages[pageIndex][node].value!=value){s.pages[pageIndex][node].value=value;if(pageIndex==s.history.back())s.invalidate(node);}
-  if(pageIndex!=s.history.back()){s.surfaceWarmPending=!s.surfaces.empty();++s.surfaceMutationEpoch;}return true;
+  const bool storedChanged=entry?entry->value!=value:clamp32(desc.value,desc.minimum,desc.maximum)!=value;
+  const bool liveChanged=!s.pages[pageIndex].empty()&&s.pages[pageIndex][node].value!=value;
+  if(!entry)s.pageProgressOverrides.push_back({uint16_t(pageIndex),uint16_t(node),value});else entry->value=value;
+  if(liveChanged){s.pages[pageIndex][node].value=value;if(pageIndex==s.history.back())s.invalidate(node);}
+  if((storedChanged||liveChanged)&&pageIndex!=s.history.back()){s.surfaceWarmPending=!s.surfaces.empty();++s.surfaceMutationEpoch;}return true;
 }
 const char *View::text(Id id)const{int i=impl_->textTarget(id);return i<0?"":impl_->state()[i].text.c_str();}
 bool View::beginTextInput(Id id){auto &s=*impl_;if(!s.project||s.processing||s.transition.active)return false;s.processing=true;s.cancel();const bool result=s.softBegin(s.find(id));s.endProcessing();return result;}
