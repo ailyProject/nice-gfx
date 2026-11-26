@@ -843,6 +843,15 @@ struct View::Impl {
   int32_t editValue=0;
   struct SoftKey { std::string id,label,value,action;Rect rect; };
   using SoftKeyList = std::vector<SoftKey>;
+  struct InputKeyboardActions {
+    Id input=0;
+    SoftKey primary;
+    SoftKeyList more;
+    KeyboardActionHandler handler=nullptr;
+    void *context=nullptr;
+  };
+  std::vector<InputKeyboardActions> keyboardActions;
+  uint32_t keyboardActionsRevision=0;
 #if NICE_GFX_ENABLE_PINYIN
   struct PinyinKeys {
     SoftKey items[8]{}; // Up to six candidates with a page key on either side.
@@ -853,7 +862,7 @@ struct View::Impl {
   struct SoftInput {
     int node=-1, mode=0, group=-1, keyFocus=0;
     size_t cursor=0;
-    bool visible=false, shift=false, reveal=false, fullscreen=false, picker=false;
+    bool visible=false, shift=false, reveal=false, fullscreen=false, picker=false, more=false;
     std::string draft,error,pressed;
 #if NICE_GFX_ENABLE_PINYIN
     pinyin::Composition composition;
@@ -869,8 +878,8 @@ struct View::Impl {
     Rect rect{0,0,0,0},fieldRect{0,0,0,0},labelRect{0,0,0,0};
     std::shared_ptr<const SoftKeyList> keys;
     int builtNode=-2,builtMode=-1,builtGroup=-2,builtNext=-2;
-    bool builtShift=false,builtReveal=false,builtRound=false;
-    uint32_t builtEpoch=0;
+    bool builtShift=false,builtReveal=false,builtRound=false,builtMore=false;
+    uint32_t builtEpoch=0,builtActionsRevision=0;
     size_t keyCount() const {
       if(!keys)return 0;
 #if NICE_GFX_ENABLE_PINYIN
@@ -1828,6 +1837,7 @@ struct View::Impl {
       const bool next=action==InputAction::Next||action==InputAction::Down||action==InputAction::Right;
       if(previous||next){const bool horizontal=(state()[focusNode].flags&Horizontal)!=0;const int32_t delta=scrollReadingStep(focusNode,horizontal)*(previous?-1:1);return scroll(focusNode,state()[focusNode].scrollX+(horizontal?delta:0),state()[focusNode].scrollY+(horizontal?0:delta));}
     }
+    if(action==InputAction::Back&&softInput.visible&&portraitKeyboardDock())return softKeyAction(action);
     if(action==InputAction::Back&&dismissBehaviorModal())return true;
     if(softInput.visible)return softKeyAction(action);
     const int modal=modalRoot();
@@ -1909,6 +1919,10 @@ struct View::Impl {
     struct DepthGuard {size_t &depth;~DepthGuard(){--depth;}} depthGuard{eventDepth};
     Event event{type,EventPhase::Target,page().nodes[index].id,page().nodes[index].id,x,y,state()[index].value};
     if(type==EventType::AnimationEnd)event.value=animationEndValue;
+    if(type==EventType::Input||type==EventType::Change||type==EventType::Submit) {
+      const auto *field=inputDescriptor(index);
+      if(field&&field->minBytes)event.value=int32_t(softInput.node==index?softInput.draft.size():strlen(state()[index].text.c_str()));
+    }
     if(const auto *link=componentFor(index,true)){event.component=link->desc->id;event.optionIndex=componentOption(*link,index);if(index==link->root&&(link->desc->kind==ComponentKind::Select||link->desc->kind==ComponentKind::Choice)&&(type==EventType::Input||type==EventType::Change))event.optionIndex=state()[index].value;if(type==EventType::Input)updateReadout(index);}
     event.bubbles=type!=EventType::Scroll;
     event.cancelable=type==EventType::Click||type==EventType::PointerDown||type==EventType::PointerMove||type==EventType::PointerUp;
@@ -3994,12 +4008,22 @@ struct View::Impl {
 #include "detail/FixedChromeRender.inc.h"
 #include "detail/NativeResourceWarm.inc.h"
 #include "detail/SystemPanelTextPrepare.inc.h"
+  bool paintsKeyboard() const {
+    return !snapshotTransition&&!rasterFrame.preview.page&&snapshotKeyboard.visible&&snapshotKeyboard.node>=0;
+  }
   // Run once on each finished scanout tile, after raw retained-surface copies.
   // Bayer coordinates are screen anchored, independent of dirty tile boundaries.
   void finishMonochromeTile(const DirtyRect &area,uint16_t *pixels,size_t stride,const Rect *unfusedBackdrop=nullptr) {
     if(buildingSurface||foregroundCapture||nativeCacheCapturing)return;
-    paintBehaviorBackdrop({area.x,area.y,area.width,area.height},pixels,stride,unfusedBackdrop);
-    paintBehaviorFrames(area);
+    const bool keyboard=paintsKeyboard();
+    DirtyRect pageArea=area;
+    if(keyboard)pageArea.height=std::max<int32_t>(0,std::min<int32_t>(area.height,snapshotKeyboard.rect.y-area.y));
+    if(pageArea.height){
+      paintBehaviorBackdrop({pageArea.x,pageArea.y,pageArea.width,pageArea.height},pixels,stride,unfusedBackdrop);
+      paintBehaviorFrames(pageArea);
+    }
+    // The keyboard is an opaque overlay above page and modal effects.
+    if(keyboard)paintKeyboard({area.x,area.y,area.width,area.height});
     if(displayPolicy.monochrome&&!displayPolicy.slowRefresh&&snapshotMonochromeEffects==MonochromeEffects::Bayer4){
       MonoOptions options;options.dither=MonoDither::Bayer4;
       for(int32_t y=0;y<area.height;++y)for(int32_t x=0;x<area.width;++x){
@@ -4013,7 +4037,7 @@ struct View::Impl {
       for(int32_t y=0;y<area.height;++y)for(int32_t x=0;x<area.width;++x){uint16_t &pixel=pixels[size_t(y)*stride+x];const uint16_t value=renderOrder==PixelOrder::Wire?rgb565_blend::fromWire(pixel):pixel;const uint16_t inverse=DisplayPolicy::foregroundOn(value);pixel=renderOrder==PixelOrder::Wire?rgb565_blend::toWire(inverse):inverse;}
     }
     // Invert the final binary backdrop, including any translucent content.
-    if(snapshotInput&&snapshotMenuVisible&&!snapshotTransition&&!rasterFrame.preview.page)
+    if(!keyboard&&snapshotInput&&snapshotMenuVisible&&!snapshotTransition&&!rasterFrame.preview.page)
       {paintMenuIndicator(area,pixels,stride);paintAdvancedMenu(area);}
   }
 #if defined(CONFIG_IDF_TARGET_ESP32S31) && NICE_GFX_S31_PPA_BLEND_AVAILABLE
@@ -4079,9 +4103,9 @@ struct View::Impl {
     // covered page node; a dock leaves only the band above it to rasterize.
     // This also applies to circular output, whose physical clip is imposed by
     // the scheduler on both layers rather than by the keyboard background.
-    if(!self.buildingSurface&&!self.snapshotTransition&&!self.rasterFrame.preview.page&&self.snapshotKeyboard.visible&&self.snapshotKeyboard.node>=0){
+    if(!self.buildingSurface&&self.paintsKeyboard()){
       area.height=std::max<int32_t>(0,std::min<int32_t>(area.height,self.snapshotKeyboard.rect.y-area.y));
-      if(!area.height){self.paintKeyboard({requestedArea.x,requestedArea.y,requestedArea.width,requestedArea.height});self.finishMonochromeTile(requestedArea,pixels,stride);self.canvas.detach();return Status::Ok;}
+      if(!area.height){self.finishMonochromeTile(requestedArea,pixels,stride);self.canvas.detach();return Status::Ok;}
     }
     // A stationary cached enter/exit fade uses a constant background.
     // Blend immutable pixels directly without materializing an underlay.
@@ -4491,7 +4515,6 @@ struct View::Impl {
         else self.canvas.fillRoundRect(left+i*step,dotsY,g.dotSize,g.dotSize,g.dotSize/2,color);
       }
     }
-    if(!self.buildingSurface&&!self.snapshotTransition&&!self.rasterFrame.preview.page)self.paintKeyboard({requestedArea.x,requestedArea.y,requestedArea.width,requestedArea.height});
     // Mirror an ordinary raster refresh into its unpublished retained slot.
     // A partial refresh is eligible only when its base was the immediately
     // preceding completed screen frame. Never rerasterize to build this copy.
@@ -5193,7 +5216,9 @@ Status View::mount(const ProjectDesc &p) {
 #else
         if(d->pinyin||d->pinyinOptions)return Status::InvalidArgument;
 #endif
-        const char *initial=d->value?d->value:"";if(strlen(initial)>(d->maxBytes?d->maxBytes:256))return Status::InvalidArgument;int32_t initialNumber=0;if(*s.inputValidationError(initial,*d,false,initialNumber,n.kind==Kind::Spinbox?&n:nullptr))return Status::InvalidArgument;
+        const uint16_t maxBytes=d->maxBytes?d->maxBytes:256;
+        if(d->minBytes>maxBytes||(d->minBytes&&d->type!=InputFieldType::Text&&d->type!=InputFieldType::Password))return Status::InvalidArgument;
+        const char *initial=d->value?d->value:"";if(strlen(initial)>maxBytes)return Status::InvalidArgument;int32_t initialNumber=0;if(*s.inputValidationError(initial,*d,false,initialNumber,n.kind==Kind::Spinbox?&n:nullptr))return Status::InvalidArgument;
         if(d->keyboardFont&&std::find(validatedFonts.begin(),validatedFonts.end(),d->keyboardFont)==validatedFonts.end()){if(!validFont(*d->keyboardFont))return Status::InvalidArgument;validatedFonts.push_back(d->keyboardFont);}}
       else if(n.inputField)return Status::InvalidArgument;
       if(!validInstrument(n))return Status::InvalidArgument;
@@ -5299,6 +5324,7 @@ Status View::mount(const ProjectDesc &p) {
   mounted.edgeBack=s.edgeBack;mounted.swipeHome=s.swipeHome;
   mounted.circularKeyboard=s.circularKeyboard;mounted.refresh->configureCircularClip(s.circularKeyboard);
   mounted.keyboardThemeOverride=s.keyboardThemeOverride;
+  mounted.keyboardActions=std::move(s.keyboardActions);
   mounted.profilingClock=s.profilingClock;mounted.refresh->setProfilingClock(s.profilingClock);
   mounted.stats=s.stats;mounted.inputEpoch=s.inputEpoch+1;mounted.inputLayoutEpoch=s.inputLayoutEpoch;
   mounted.renderBudget=s.renderBudget;
@@ -5600,6 +5626,13 @@ bool View::setPageProgress(const char *path,Id id,int32_t value){
 const char *View::text(Id id)const{int i=impl_->textTarget(id);return i<0?"":impl_->state()[i].text.c_str();}
 bool View::beginTextInput(Id id){auto &s=*impl_;if(!s.project||s.processing||s.transition.active)return false;s.processing=true;s.cancel();const bool result=s.softBegin(s.find(id));s.endProcessing();return result;}
 const char *View::inputDraft()const{return impl_->softInput.draft.c_str();}
+bool View::inputComposing()const{
+#if NICE_GFX_ENABLE_PINYIN
+  return !impl_->softInput.composition.empty();
+#else
+  return false;
+#endif
+}
 size_t View::inputCursor()const{return impl_->softInput.cursor;}
 bool View::inputText(const char *text){auto &s=*impl_;if(s.processing)return false;s.processing=true;const bool result=s.softInsert(text);s.endProcessing();return result;}
 bool View::moveInputCursor(int32_t count){return !impl_->processing&&impl_->softMove(count);}
@@ -5638,6 +5671,37 @@ Id View::inputTarget()const{return impl_->softInput.node<0?0:impl_->page().nodes
 const char *View::inputError()const{return impl_->softInput.error.c_str();}
 Rect View::keyboardBounds()const{return impl_->softInput.visible?impl_->softInput.rect:Rect{0,0,0,0};}
 Rect View::keyboardKeyBounds(const char *key)const{const auto &k=impl_->softInput;if(k.visible&&key)for(size_t i=0,count=k.keyCount();i<count;++i){const auto &item=k.keyAt(i);if(item.id==key||impl_->keyboardLabelMatches(k,item,key))return k.picker&&i+2<count&&int(i)!=k.keyFocus?Rect{0,0,0,0}:item.rect;}return {0,0,0,0};}
+void View::setKeyboardActions(Id inputId, const KeyboardAction &primary,
+                              const KeyboardAction *more, size_t moreCount,
+                              KeyboardActionHandler handler, void *context) {
+  if(!inputId||(handler&&(!primary.id||!*primary.id||!primary.label||!*primary.label||
+      (moreCount&&!more)||moreCount>6)))return;
+  auto &s=*impl_;
+  auto &actions=s.keyboardActions;
+  auto found=std::find_if(actions.begin(),actions.end(),[inputId](const auto &binding){return binding.input==inputId;});
+  if(handler){
+    Impl::InputKeyboardActions binding;
+    binding.input=inputId;
+    binding.primary=s.makeKeyboardKey(primary.id,primary.label,primary.id,"keyboard-action");
+    binding.handler=handler;
+    binding.context=context;
+    binding.more.reserve(moreCount);
+    for(size_t i=0;i<moreCount;++i){
+      const auto &key=more[i];
+      if(!key.id||!*key.id||!key.label||!*key.label)return;
+      binding.more.push_back(s.makeKeyboardKey(key.id,key.label,key.id,"keyboard-action"));
+    }
+    if(found==actions.end())actions.push_back(std::move(binding));
+    else *found=std::move(binding);
+  }else {
+    if(found==actions.end())return;
+    actions.erase(found);
+  }
+  ++s.keyboardActionsRevision;
+  if(inputTarget()!=inputId)return;
+  if(!handler||!moreCount)s.softInput.more=false;
+  if(s.buildKeyboard(s.softInput))s.invalidateKeyboardPanel();
+}
 void View::setKeyboardTheme(KeyboardTheme theme){auto &s=*impl_;if(uint8_t(theme)>uint8_t(KeyboardTheme::Dark))return;s.keyboardThemeOverride=int(theme);if(s.softInput.theme==theme)return;s.softInput.theme=theme;if(s.softInput.visible){const Rect r=s.softInput.rect;s.refresh->invalidate(DirtyRect(r.x,r.y,r.width,r.height));}}
 void View::resetKeyboardTheme(){auto &s=*impl_;s.keyboardThemeOverride=-1;const KeyboardTheme theme=s.softInput.node<0?KeyboardTheme::Light:s.softInput.descriptor.keyboardTheme;if(s.softInput.theme==theme)return;s.softInput.theme=theme;if(s.softInput.visible){const Rect r=s.softInput.rect;s.refresh->invalidate(DirtyRect(r.x,r.y,r.width,r.height));}}
 KeyboardTheme View::keyboardTheme()const{const auto &s=*impl_;return s.keyboardThemeOverride>=0?KeyboardTheme(s.keyboardThemeOverride):s.softInput.node>=0?s.softInput.theme:KeyboardTheme::Light;}
@@ -6111,7 +6175,26 @@ bool View::playAnimation(Id id){auto &s=*impl_;if(s.transition.active&&(s.transi
 bool View::playAnimation(Id id,uint32_t now){auto &s=*impl_;if(s.transition.active&&(s.transition.phase==Impl::TransitionPhase::Components||s.transition.phase==Impl::TransitionPhase::Exit))return false;return s.startAnimation(s.find(id),now);}
 bool View::stopAnimation(Id id){auto &s=*impl_;if(s.transition.active&&(s.transition.phase==Impl::TransitionPhase::Components||s.transition.phase==Impl::TransitionPhase::Exit))return false;int i=s.find(id);if(i<0)return false;s.invalidateSubtree(i);auto &v=s.state()[i];v.animating=v.animationPending=false;v.animationX=v.animationY=0;v.opacity=255;s.resetMotion(i);s.invalidateSubtree(i);return true;}
 bool View::animationRunning(Id id)const{int i=impl_->find(id);return i>=0&&impl_->state()[i].animating&&impl_->visible(impl_->page(),impl_->state(),i);}
-void View::pointerDown(int32_t x,int32_t y,uint32_t now){auto &s=*impl_;if(s.processing||(s.behaviorInputBlocked()&&!s.systemChromeCanInterruptClosing(x,y)))return;s.processing=true;const bool consumed=s.dismissInputToasts();s.endProcessing();if(consumed)return;s.setKeyInput(false);if(s.project&&s.softInput.visible&&!s.softInput.fullscreen)for(const auto &pair:s.systemChromePairs)if(pair.page==s.history.back()&&s.nodeContains(pair.bar,x,y)&&s.inInputLayer(pair.bar)){s.softHide();break;}if(s.softInput.visible){
+void View::pointerDown(int32_t x,int32_t y,uint32_t now){
+  auto &s=*impl_;
+  if(s.processing||(s.behaviorInputBlocked()&&!s.systemChromeCanInterruptClosing(x,y)))return;
+  s.processing=true;
+  const bool consumed=s.dismissInputToasts();
+  if(consumed){s.endProcessing();return;}
+  s.setKeyInput(false);
+  bool systemBarContact=false;
+  if(s.project&&s.softInput.visible&&!s.softInput.fullscreen)for(const auto &pair:s.systemChromePairs) {
+    if(pair.page==s.history.back()&&s.nodeContains(pair.bar,x,y)&&s.inInputLayer(pair.bar)) {
+      systemBarContact=true;
+      s.softHide();
+      break;
+    }
+  }
+  if(!systemBarContact)s.blurPortraitKeyboard(x,y);
+  const bool navigating=s.pendingNavigation;
+  s.endProcessing();
+  if(navigating)return;
+  if(s.softInput.visible){
   s.processing=true;s.releaseKeyboardPointer();s.cancel();++s.inputEpoch;if(s.buildKeyboard(s.softInput))s.invalidateKeyboardKeys();s.keyboardPointer=true;s.keyboardTrackpad=false;s.keyboardSpacePointer=false;s.keyboardPickerPointer=false;s.keyboardPickerVertical=false;s.keyboardFieldPointer=contains(s.softInput.fieldRect,x,y);s.keyboardPointerX=x;s.keyboardPointerY=y;
   s.invalidateKeyboardKey(s.softInput.keyFocus);const int i=s.keyboardFieldPointer?-1:s.keyboardHit(s.softInput,x,y);s.keyboardPressed=i<0?"":s.softInput.keyAt(i).id;if(i>=0){const bool choice=!s.softInput.picker||i+2<int(s.softInput.keyCount());if(choice)s.softInput.keyFocus=i;else s.invalidateKeyboardKey(i);s.keyboardPickerPointer=s.softInput.picker&&choice;s.keyboardSpacePointer=s.keyboardPressed=="space";}
   if(s.keyboardFieldPointer)s.softPlaceCursor(x);s.keyboardPointerCursor=s.softInput.cursor;s.keyboardPointerCell=s.keyboardCursorCell();s.invalidateKeyboardKey(s.softInput.keyFocus);if(s.keyboardPressed=="backspace")s.beginKeyboardBackspace(now);s.endProcessing();return;

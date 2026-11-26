@@ -216,6 +216,13 @@ with separate draft/committed values, confirmation/cancellation, UTF-8 editing a
 fixed-point validation. `InputFieldDesc::keyboardHeight` uses fullscreen editing
 when zero; a positive height docks at the bottom, bounded by the screen height
 and a 240px minimum. Round screens always use fullscreen editing.
+On a portrait rectangle, Back hides an open dock first, retaining its draft.
+A tap above the dock hides it and reaches the tapped control.
+`InputFieldDesc::keyboardCommitOnBlur` saves the edited field on that touch
+before the control receives it, emitting Change without Submit. With
+`InputFieldDesc::minBytes` set, text and password fields enforce the minimum
+UTF-8 byte count on explicit submit. Input, Change and Submit events expose that
+field's current byte count as their numeric value. A blur can save a partial edit.
 `InputFieldDesc::keyboardTheme` selects `KeyboardTheme::Light` / `Dark` (default Light).
 `setKeyboardTheme(KeyboardTheme)` overrides the field theme across field changes
 and hiding; `resetKeyboardTheme()` restores the field theme; `keyboardTheme()`

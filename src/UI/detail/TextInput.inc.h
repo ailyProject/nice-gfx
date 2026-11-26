@@ -96,6 +96,7 @@
   }
   const char *inputValidationError(InputTextView draft,const InputFieldDesc &d,bool require,int32_t &numeric,const NodeDesc *node=nullptr) const {
     if(require&&d.required&&draft.empty())return "必填项";
+    if(require&&!draft.empty()&&draft.size()<d.minBytes)return "输入太短";
     if(!inputDraftAllowed(draft,d))return "输入无效";
     if(d.type==InputFieldType::Pin&&!draft.empty()&&draft.size()!=(d.pinLength?d.pinLength:4))return "PIN长度错";
     if(d.type==InputFieldType::Tel&&!draft.empty()&&(draft.find_first_of("0123456789*#")==std::string::npos||draft.find('+',1)!=std::string::npos))return "电话号码无效";
@@ -257,6 +258,7 @@
   }
 #endif
   bool softEscape() {
+    if(softInput.more)return showKeyboardMore(false);
 #if NICE_GFX_ENABLE_PINYIN
     if(!softInput.composition.empty()){clearPinyin();return true;}
 #endif
@@ -352,6 +354,15 @@
   void invalidateKeyboardKeys() {
     if(!softInput.visible)return;const Rect r=softInput.rect;const int32_t top=softInput.picker?r.y:softInput.fieldRect.y+softInput.fieldRect.height;refresh->invalidate(DirtyRect(r.x,top,r.width,std::max<int32_t>(0,r.y+r.height-top)));
   }
+  void invalidateKeyboardPanel() {
+    const Rect r=softInput.rect;
+    refresh->invalidate(DirtyRect(r.x,r.y,r.width,r.height));
+  }
+  bool showKeyboardMore(bool more) {
+    softInput.more=more;
+    if(buildKeyboard(softInput))invalidateKeyboardPanel();
+    return true;
+  }
   Rect keyboardBubble(const SoftInput &k,const SoftKey &key) const {
     const auto type=k.descriptor.type;if(k.picker||k.builtRound||k.rect.width<366||(type!=InputFieldType::Text&&type!=InputFieldType::Password)||key.action!="insert"||key.value==" "||inputCharacters(key.value)!=1)return {0,0,0,0};
     const int32_t width=std::max<int32_t>(44,std::min<int32_t>(64,key.rect.width+12));
@@ -364,27 +375,42 @@
   void invalidateKeyboardPressed() {
     if(!keyboardPressed.empty())for(size_t i=0,count=softInput.keyCount();i<count;++i)if(softInput.keyAt(i).id==keyboardPressed){invalidateKeyboardKey(int(i));break;}
   }
-  bool softHide() {if(softInput.node<0)return false;releaseKeyboardPointer();softInput.visible=false;refresh->invalidateAll();++inputEpoch;return true;}
+  bool softHide() {if(softInput.node<0)return false;releaseKeyboardPointer();softInput.visible=false;softInput.more=false;refresh->invalidateAll();++inputEpoch;return true;}
   bool softCancel() {
     if(softInput.node<0)return false;releaseKeyboardPointer();const int i=softInput.node;softInput=SoftInput{};++inputEpoch;refresh->invalidateAll();dispatch(i,EventType::Cancel);return true;
   }
   void ensureInputAvailable() {
     if(softInput.node>=0&&!inputAvailable(softInput.node)){const bool nested=processing;processing=true;softCancel();if(!nested)endProcessing();}
   }
-  bool softCommit(bool next) {
+  bool softCommit(bool next,bool submit=true) {
     const int i=softInput.node;if(i<0||!inputAvailable(i))return false;const auto &d=*inputDescriptor(i);int32_t numeric=state()[i].value;
 #if NICE_GFX_ENABLE_PINYIN
-    if(!softInput.composition.empty())return acceptPinyin();
+    if(!softInput.composition.empty())return submit&&acceptPinyin();
 #endif
     releaseKeyboardPointer();
     const std::string draft=softInput.draft;
-    updateInputError(inputValidationError(draft,d,true,numeric,&page().nodes[i]));
-    if(!softInput.error.empty()){const bool hidden=!softInput.visible;softInput.visible=true;if(hidden){buildKeyboard(softInput);refresh->invalidateAll();}return false;}
-    const bool spin=page().nodes[i].kind==Kind::Spinbox;const int eligible=nextInput(i);const int following=(next||d.enterAction==InputEnterAction::Next||(d.enterAction==InputEnterAction::Auto&&eligible>=0))?eligible:-1;const bool changed=(!spin&&strcmp(state()[i].text.c_str(),draft.c_str())!=0)||state()[i].value!=numeric;
+    updateInputError(inputValidationError(draft,d,submit,numeric,&page().nodes[i]));
+    if(!softInput.error.empty()) {
+      if(submit&&!softInput.visible){softInput.visible=true;buildKeyboard(softInput);refresh->invalidateAll();}
+      return false;
+    }
+    const bool spin=page().nodes[i].kind==Kind::Spinbox;
+    const bool advance=submit&&(next||d.enterAction==InputEnterAction::Next||d.enterAction==InputEnterAction::Auto);
+    const int following=advance?nextInput(i):-1;
+    const bool changed=(!spin&&strcmp(state()[i].text.c_str(),draft.c_str())!=0)||state()[i].value!=numeric;
     if(!spin)state()[i].text.set(draft.c_str());if(d.type==InputFieldType::Number){if(spin)setValue(i,numeric);else state()[i].value=numeric;}
     softInput=SoftInput{};keyboardPressed.clear();++inputEpoch;invalidate(i);refresh->invalidateAll();
-    if(changed)dispatch(i,EventType::Change);dispatch(i,EventType::Submit);
+    if(changed)dispatch(i,EventType::Change);
+    if(submit)dispatch(i,EventType::Submit);
     if(following>=0&&!pendingNavigation)softBegin(following);return true;
+  }
+  bool portraitKeyboardDock() const {
+    return softInput.node>=0&&!softInput.fullscreen&&page().height>page().width;
+  }
+  void blurPortraitKeyboard(int32_t x,int32_t y) {
+    if(!portraitKeyboardDock()||(softInput.visible&&contains(softInput.rect,x,y)))return;
+    if(softInput.descriptor.keyboardCommitOnBlur&&hit(x,y)!=softInput.node&&softCommit(false,false))return;
+    if(softInput.visible)softHide();
   }
   Rect keyboardRow(int32_t y,int32_t height,int32_t width) const {
     int32_t left=(int32_t(page().width)-width)/2,right=left+width;
@@ -393,9 +419,16 @@
       left=std::max(left,int32_t(ceil(cx-chord)));right=std::min(right,int32_t(floor(cx+chord)));
     }return {left+3,y,std::max<int32_t>(0,right-left-6),height};
   }
+  const InputKeyboardActions *inputKeyboardActions(int node) const {
+    if(node<0||keyboardActions.empty())return nullptr;
+    const Id id=page().nodes[node].id;
+    for(const auto &binding:keyboardActions)if(binding.input==id)return &binding;
+    return nullptr;
+  }
   bool buildKeyboard(SoftInput &k,bool preserveBackspace=false) {
     if(k.node<0||!k.visible)return false;const auto &d=*inputDescriptor(k.node);
-    bool same=k.keys&&k.builtNode==k.node&&k.builtMode==k.mode&&k.builtGroup==k.group&&k.builtShift==k.shift&&k.builtRound==circularKeyboard;
+    bool same=k.keys&&k.builtNode==k.node&&k.builtMode==k.mode&&k.builtGroup==k.group&&k.builtShift==k.shift&&
+      k.builtRound==circularKeyboard&&k.builtMore==k.more&&k.builtActionsRevision==keyboardActionsRevision;
 #if NICE_GFX_ENABLE_PINYIN
     same=same&&k.builtPinyin==k.pinyin;
 #endif
@@ -440,6 +473,9 @@
     const bool next=d.enterAction==InputEnterAction::Next||(d.enterAction==InputEnterAction::Auto&&following>=0);
     const auto key=makeKeyboardKey;
     const SoftKey done=key("done",d.enterAction==InputEnterAction::Search?"搜索":next?"下一项":"完成",next?"next":d.enterAction==InputEnterAction::Search?"search":"done","done");
+    const auto *actions=inputKeyboardActions(k.node);
+    const bool hasMore=actions&&!actions->more.empty(), moreLayer=hasMore&&k.more;
+    const SoftKey more=hasMore?key("keyboard-more",moreLayer?"返回":"更多键","","keyboard-more"):SoftKey{};
     auto fieldControl=[&](const SoftKey &control,int32_t offset){SoftKey value=control;value.rect={fieldSpan.x+fieldSpan.width-offset,fieldSpan.y,controlWidth,fieldSpan.height};layoutKeys.push_back(value);};
     if(secure)fieldControl(key("reveal",k.reveal?"隐藏":"查看","","reveal"),controlWidth+controlStep);
     fieldControl(key("hide","收起","","hide"),controlWidth);
@@ -463,7 +499,7 @@
     auto textFooter=[&](bool compact=false){
       static constexpr uint8_t compactWeights[]={30,40,30},wideWeights[]={15,10,40,10,25};
       Row footer{{},compact?compactWeights:wideWeights,100,0};
-      footer.keys.reserve(compact?4:6);
+      footer.keys.reserve(compact?4:actions?8:6);
       footer.keys.push_back(mode);
 #if NICE_GFX_ENABLE_PINYIN
       if(pinyinEnabled){
@@ -480,10 +516,23 @@
       if(!compact)footer.keys.push_back(key("comma",comma,",","insert"));
       footer.keys.push_back(space);
       if(!compact)footer.keys.push_back(key("period",period,".","insert"));
+      if(actions&&!compact){
+        static constexpr uint8_t actionWeights[]={10,6,25,6,16,21,16};
+        footer.weights=actionWeights;
+#if NICE_GFX_ENABLE_PINYIN
+        static constexpr uint8_t actionPinyinWeights[]={9,9,6,18,6,16,21,15};
+        if(pinyinEnabled)footer.weights=actionPinyinWeights;
+#endif
+        footer.keys.push_back(hasMore?more:empty);
+        footer.keys.push_back(actions->primary);
+      }
       footer.keys.push_back(done);
       rows.push_back(std::move(footer));
     };
-    if(numeric&&height<360&&!k.picker){
+    if(moreLayer){
+      row(actions->more);
+      row({more,actions->primary,done});
+    }else if(numeric&&height<360&&!k.picker){
       const bool sign=d.type==InputFieldType::Number&&(!d.hasMin||d.min<0),decimal=d.type==InputFieldType::Number&&d.decimals;
       if(d.type==InputFieldType::Tel||sign||decimal){
         auto first=letters("123");first.push_back(backspace);row(first);
@@ -514,6 +563,10 @@
       static constexpr uint8_t weights[]={15,14,14,14,14,14,15};rows.push_back({std::move(third),weights,100,0});textFooter();
     }else {row(letters("qwertyuiop"));rows.push_back({letters("asdfghjkl"),{},100,5});std::vector<SoftKey> third={composing?empty:key("shift",k.shift?"小写":"大写","","shift")};const auto last=letters("zxcvbnm");third.insert(third.end(),last.begin(),last.end());third.push_back(backspace);
       static constexpr uint8_t weights[]={15,10,10,10,10,10,10,10,15};rows.push_back({std::move(third),weights,100,0});textFooter();
+    }
+    if(actions&&!moreLayer&&(numeric||grouped)){
+      if(hasMore)row({more,actions->primary});
+      else row({actions->primary});
     }
     if(k.picker){
       Rect selected{},previous{},next{};
@@ -556,7 +609,7 @@
       bottom=keysTop+gridHeight;
       const int32_t rowHeight=std::max<int32_t>(8,gridHeight/std::max<int32_t>(1,int32_t(rows.size())));
       for(size_t r=0;r<rows.size();++r)addRow(keysTop+int32_t(r)*rowHeight,rowHeight,rows[r].keys,rows[r].weights,rows[r].units,rows[r].inset);
-      if(!numeric&&!grouped&&!rows.empty()&&!rows.front().keys.empty()){
+      if(!numeric&&!grouped&&!moreLayer&&!rows.empty()&&!rows.front().keys.empty()){
         // The P cell (or its symbol-page counterpart) anchors the toolbar.
         // Use the final pixel-rounded cell so the right edges match exactly.
         const std::string &lastId=rows.front().keys.back().id;Rect anchor{};
@@ -578,6 +631,7 @@
 #endif
     remapKeyboardFocus(k,previousFocus);
     k.builtNode=k.node;k.builtMode=k.mode;k.builtGroup=k.group;k.builtNext=following;k.builtShift=k.shift;k.builtReveal=k.reveal;k.builtRound=circularKeyboard;k.builtEpoch=inputLayoutEpoch;
+    k.builtMore=k.more;k.builtActionsRevision=keyboardActionsRevision;
     return true;
   }
   static void remapKeyboardFocus(SoftInput &k,const SoftKey *previousFocus) {
@@ -616,6 +670,11 @@
   }
   bool softPress(const SoftKey &key) {
     const std::string action=key.action,value=key.value;
+    if(action=="keyboard-more")return showKeyboardMore(!softInput.more);
+    if(action=="keyboard-action"){
+      const auto *binding=inputKeyboardActions(softInput.node);
+      return binding&&binding->handler(binding->context,value.c_str());
+    }
     if(action=="picker-prev"||action=="picker-next")return softPickerStep(action=="picker-prev"?-1:1);
     if(action=="done")return softCommit(value=="next");if(action=="hide")return softHide();
     if(action=="backspace")return softBackspace();if(action=="sign")return softSign();

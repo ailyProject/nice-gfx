@@ -75,6 +75,9 @@ struct Event {
 using EventHandler = void (*)(void *context, Event &event);
 using RouteGuard = bool (*)(void *context, const char *from, const char *to, RouteAction action);
 
+struct KeyboardAction { const char *id; const char *label; };
+using KeyboardActionHandler = bool (*)(void *context, const char *actionId);
+
 // Last rejected atlas candidate only; no text contents or resource pointers.
 // region: 0=host, 1=registered bar subtree, 2=registered panel subtree.
 // reason: 1=unsupported pose/state, 2=non-translation state, 3=geometry,
@@ -566,6 +569,7 @@ class View {
   // draft changes emit Input, confirmation emits Change (if changed) and Submit.
   bool beginTextInput(Id id);
   const char *inputDraft() const;
+  bool inputComposing() const;
   size_t inputCursor() const; // UTF-8 byte offset, always at a character boundary.
   bool inputText(const char *text);
   bool moveInputCursor(int32_t characters);
@@ -584,6 +588,12 @@ class View {
   const char *inputError() const;
   Rect keyboardBounds() const;
   Rect keyboardKeyBounds(const char *key) const;
+  // Add an action beside Done and optional actions in the More Keys layer.
+  // IDs must be distinct from existing keyboard keys. Strings are copied.
+  // A null handler removes this input's actions. Actions leave the draft intact.
+  void setKeyboardActions(Id inputId, const KeyboardAction &primary,
+                          const KeyboardAction *more, size_t moreCount,
+                          KeyboardActionHandler handler, void *context=nullptr);
   // Override every field's keyboard theme until resetKeyboardTheme() restores
   // the active field's compiled preference. Safe to change during a DMA frame.
   void setKeyboardTheme(KeyboardTheme theme);

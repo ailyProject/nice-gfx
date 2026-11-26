@@ -160,6 +160,8 @@ struct InputFieldDesc {
   KeyboardTheme keyboardTheme; // Light by default; the View API can override it across fields.
   const PinyinDictionary *pinyin = nullptr; // Optional, for text fields.
   uint8_t pinyinOptions = 0;
+  bool keyboardCommitOnBlur = false; // A portrait dock can write the field before handling a touch elsewhere.
+  uint16_t minBytes = 0; // Minimum UTF-8 length on explicit submit for a nonempty string.
 };
 struct NodeDesc {
   uint16_t parent;
