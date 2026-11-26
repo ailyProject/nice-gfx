@@ -83,6 +83,32 @@ void loop() {}
 
 屏幕电源、时序、色序和引脚应与实际模组匹配。电子纸应先查看产品目录中的协议实现与实屏验证状态。[刷新示例](examples/09_Diagnostics/EpaperRefresh/README.md) 展示如何通过 `pollDisplay()` 推进刷新；`wait()` 完成传输不代表面板的光学刷新已经结束。
 
+### LCD 背光与亮度
+
+外接 LCD 带有 BL 控制端时，先用 `gfx.setBacklightPin(pin, activeHigh)` 指定 GPIO 和有效电平。此调用仅保存配置。默认高电平点亮，低电平点亮的模组请传 `false`。带背光 GPIO 的板级预设会在 `begin()` 时自动配置引脚和极性。
+
+显示初始化成功后，用 `gfx.setBrightness(level)` 调节亮度，范围为 0（熄灭）到 255（全亮）。`gfx.setBacklight(false)` 临时熄灭背光，`gfx.setBacklight(true)` 恢复保存的亮度，初始值为 255。开关关闭期间也可以调用 `setBrightness()` 更改下次开启时的亮度。
+
+以下片段用于上文 Arduino ESP32 示例的 `setup()`，假设模组的 BL 控制端接在 GPIO 25。
+
+```cpp
+using nice_gfx::Status;
+if (gfx.setBacklightPin(25) != Status::Ok) return;
+if (!gfx.begin()) return;
+if (gfx.setBrightness(128) != Status::Ok) return;
+if (gfx.setBacklight(false) != Status::Ok) return;
+delay(1000);
+if (gfx.setBacklight(true) != Status::Ok) return;  // 恢复到 128。
+```
+
+Arduino 的中间亮度（1–254）需要开发板支持 PWM 的引脚。使用 `analogWrite()` 的平台应设为 8 位写入范围，ESP8266 则保留其 core 默认范围。
+
+原生 ESP-IDF 调光前需调用 `gfx.configureBacklightPwm(channel, timer)` 并检查返回值，传入应用为背光独占的 LEDC 通道和定时器。首次写入中间亮度时才会以 8 位、5 kHz 启用 PWM。仅开关背光无需配置 LEDC。
+
+初始化前调用开关或亮度接口会返回 `Status::NotInitialized`。初始化后，缺少背光引脚或平台无法输出所选亮度时返回 `Status::Unsupported`。绑定无效引脚返回 `Status::InvalidArgument`，更换已绑定的引脚或极性返回 `Status::Busy`。
+
+支持对比度调节的单色控制器可用 `gfx.setContrast()` 调节面板对比度。ESP32-S31 RGB 竖屏后端的 `setSoftwareBrightness(percent)` 会在下一帧调暗像素颜色。
+
 ## 字体与 Sprite
 
 内置字体包含点阵、灰度、中文、拉丁文及数字专用字体。主头文件提供的字体见 [字体声明](src/Fonts/Builtin.h)，使用方法见 [字体说明](src/Fonts/README.md) 和 [文字示例](examples/03_Text/README.md)。

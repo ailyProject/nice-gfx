@@ -4,14 +4,11 @@
 #include <Graphics/Sprite.h>
 
 inline bool exampleBegin(NICE_GFX &display, uint8_t rotation = exampleRotation()) {
+  const int backlight = exampleBacklightPin();
+  if (backlight >= 0 && display.setBacklightPin(backlight) != nice_gfx::Status::Ok) return false;
   if (display.beginChecked() != nice_gfx::Status::Ok) return false;
   display.setRotation(rotation);
-  const int backlight = exampleBacklightPin();
-  if (backlight >= 0) {
-    pinMode(backlight, OUTPUT);
-    digitalWrite(backlight, HIGH);
-  }
-  return true;
+  return backlight < 0 || display.setBacklight(true) == nice_gfx::Status::Ok;
 }
 
 // Paint in screen coordinates. Two RGB565 rows keep RAM bounded and allow

@@ -83,6 +83,32 @@ Touch drivers include XPT2046, CST816, FT6x36, GT911, GT1151, and four-wire resi
 
 Display power, timing, color order, and pins must match the actual module. For e-paper, check protocol implementation and hardware validation status in the product catalog. The [refresh example](examples/09_Diagnostics/EpaperRefresh/README.md) shows how to advance refreshes with `pollDisplay()`; transfer completion through `wait()` does not imply that the panel's optical refresh has finished.
 
+### LCD backlight and brightness
+
+For an external LCD with a BL control input, call `gfx.setBacklightPin(pin, activeHigh)` before controlling the backlight. This records the GPIO and its polarity. The default is active high. Pass `false` for an active-low input. A board preset with a backlight GPIO supplies both settings automatically during `begin()`.
+
+After the display starts, `gfx.setBrightness(level)` takes an 8-bit level from 0 (off) to 255 (full). `gfx.setBacklight(false)` temporarily switches the light off. `gfx.setBacklight(true)` restores the saved level, initially 255. Calling `setBrightness()` while the switch is off changes the level for the next time it is turned on.
+
+This `setup()` sequence uses the Arduino ESP32 display from the quick start with its BL control input connected to GPIO 25.
+
+```cpp
+using nice_gfx::Status;
+if (gfx.setBacklightPin(25) != Status::Ok) return;
+if (!gfx.begin()) return;
+if (gfx.setBrightness(128) != Status::Ok) return;
+if (gfx.setBacklight(false) != Status::Ok) return;
+delay(1000);
+if (gfx.setBacklight(true) != Status::Ok) return;  // Restores 128.
+```
+
+On Arduino, intermediate levels (1–254) require a pin the board core supports for PWM. Cores using `analogWrite()` expect an 8-bit write range, except ESP8266, which uses its core's default range.
+
+On native ESP-IDF, call `gfx.configureBacklightPwm(channel, timer)` with an LEDC channel and timer reserved for the backlight and check the return value. The first intermediate level starts 8-bit PWM at 5 kHz. On/off switching alone requires no LEDC configuration.
+
+Backlight and brightness calls return `Status::NotInitialized` before display initialization. Once initialized, they return `Status::Unsupported` for a missing backlight pin or an unsupported level. Binding an invalid pin returns `Status::InvalidArgument`. Changing an existing pin binding or its polarity returns `Status::Busy`.
+
+On supported monochrome controllers, `gfx.setContrast()` adjusts panel contrast. The ESP32-S31 RGB portrait backend's `setSoftwareBrightness(percent)` dims pixel colors on the next frame.
+
 ## Fonts and Sprites
 
 Built-in fonts include bitmap, grayscale, Chinese, Latin, and specialized numeric faces. Fonts exposed by the main header are listed in the [font declarations](src/Fonts/Builtin.h); see the [font guide](src/Fonts/README.md) and [text examples](examples/03_Text/README.md) for usage.

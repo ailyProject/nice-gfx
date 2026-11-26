@@ -49,6 +49,30 @@ nice_gfx::Status NICE_GFX::beginChecked() {
   }
   return _runtimeStatus;
 }
+nice_gfx::Status NICE_GFX::setBacklightPin(int pin, bool activeHigh) {
+  if (!_panel) return _runtimeStatus = nice_gfx::Status::NotInitialized;
+  return _runtimeStatus = _backlight.bind(pin, activeHigh);
+}
+#if NICE_GFX_NATIVE_IDF
+nice_gfx::Status NICE_GFX::configureBacklightPwm(int channel, int timer) {
+  if (!_panel) return _runtimeStatus = nice_gfx::Status::NotInitialized;
+  return _runtimeStatus = _backlight.configurePwm(channel, timer);
+}
+#endif
+nice_gfx::Status NICE_GFX::setBacklight(bool enabled) {
+  using nice_gfx::Status;
+  if (!backlightReady()) return _runtimeStatus = Status::NotInitialized;
+  _runtimeStatus = _backlight.write(enabled ? _brightness : 0);
+  if (_runtimeStatus == Status::Ok) _backlightEnabled = enabled;
+  return _runtimeStatus;
+}
+nice_gfx::Status NICE_GFX::setBrightness(uint8_t level) {
+  using nice_gfx::Status;
+  if (!backlightReady()) return _runtimeStatus = Status::NotInitialized;
+  _runtimeStatus = _backlightEnabled ? _backlight.write(level) : _backlight.checkLevel(level);
+  if (_runtimeStatus == Status::Ok) _brightness = level;
+  return _runtimeStatus;
+}
 nice_gfx::Status NICE_GFX::flush(int32_t x, int32_t y, nice_gfx::PixelView view, bool async) {
   if (!_panel) return _runtimeStatus = nice_gfx::Status::NotInitialized;
   return _runtimeStatus = _panel->flush(x, y, view, async);

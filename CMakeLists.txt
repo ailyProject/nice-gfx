@@ -35,6 +35,8 @@ if(IDF_TARGET MATCHES "^(esp32p4|esp32s31)$")
 endif()
 if(NICE_GFX_ARDUINO_COMPONENT)
     list(APPEND nice_gfx_requires ${NICE_GFX_ARDUINO_COMPONENT})
+else()
+    list(APPEND nice_gfx_requires esp_driver_ledc)
 endif()
 
 # IDF also evaluates component requirements before build targets exist.

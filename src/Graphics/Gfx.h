@@ -30,6 +30,7 @@
 #include "../Fonts/FontOptions.h"
 #include "Icon.h"
 #include "../Fonts/Monospace.h"
+#include "../Display/BacklightOutput.h"
 #include "../Display/Panel.h"
 #include "../Drivers/Touch/TouchController.h"
 #include "../Core/Geometry.h"
@@ -142,13 +143,21 @@ class NICE_GFX : public nice_gfx::PrintBase { friend class GFX_Sprite; // Sprite
   NICE_GFX &operator=(const NICE_GFX &) = delete;
   virtual ~NICE_GFX();
 
-  nice_gfx::Status beginChecked();
-  nice_gfx::Status lastError() const { return _runtimeStatus; }
+  virtual nice_gfx::Status beginChecked();
+  virtual nice_gfx::Status lastError() const { return _runtimeStatus; }
   nice_gfx::Status wait() { dmaWait(); return _runtimeStatus; }
   // Publishes buffered drawing once per logical update. E-paper returns after
   // accepting it; pollDisplay(nowMs) advances physical completion.
   nice_gfx::Status present() { return wait(); }
   bool asynchronous() const { return _panel && _panel->asynchronous(); }
+  // Bind a physical BL input without driving it. Board presets supply their wiring at startup.
+  nice_gfx::Status setBacklightPin(int pin, bool activeHigh = true);
+#if NICE_GFX_NATIVE_IDF
+  nice_gfx::Status configureBacklightPwm(int channel, int timer);
+#endif
+  // After begin(), switch the backlight or set its level (0..255). Off remembers the level.
+  nice_gfx::Status setBacklight(bool enabled);
+  nice_gfx::Status setBrightness(uint8_t level);
   // Optional device controls report Unsupported on backends without the feature.
   // Call after View::finish(); an in-flight frame is never interrupted.
   nice_gfx::Status setPowerSave(bool enabled) {if(!_panel)return _runtimeStatus=nice_gfx::Status::NotInitialized;if(_panel->busy()||_panel->frameOpen())return _runtimeStatus=nice_gfx::Status::Busy;return _runtimeStatus=_panel->powerSave(enabled);}
@@ -493,6 +502,8 @@ class NICE_GFX : public nice_gfx::PrintBase { friend class GFX_Sprite; // Sprite
 
   nice_gfx::Backend *_panel = nullptr; // Internal reference; the concrete display owns its backend and transport.
   nice_gfx::Status _runtimeStatus = nice_gfx::Status::NotInitialized;
+  uint8_t _brightness = 255;
+  bool _backlightEnabled = true;
   nice_gfx::TouchController *_touch = nullptr;
   inline void beginPanelWrite();
   inline void endPanelWrite();
@@ -509,6 +520,8 @@ class NICE_GFX : public nice_gfx::PrintBase { friend class GFX_Sprite; // Sprite
 
  //-------------------------------------- protected ----------------------------------//
  protected:
+  nice_gfx::detail::BacklightOutput _backlight;
+  virtual bool backlightReady() const { return _panel && _panel->ready(); }
   // Nesting preserves an enclosing draw operation or the application's batch.
   // A scope also closes on early return, so clipping cannot leave a batch open.
   class WriteScope {
