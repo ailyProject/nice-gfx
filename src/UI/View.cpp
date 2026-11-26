@@ -5357,9 +5357,21 @@ bool View::configureInteraction(InteractionVersion version,const InteractionDesc
   std::sort(prepared.begin(),prepared.end(),[](const InteractionDesc &a,const InteractionDesc &b){return a.id<b.id;});
   for(size_t i=0;i<count;++i){const auto &d=prepared[i];const auto &p=d.policy;
     if(!d.id||(i&&prepared[i-1].id==d.id)||uint8_t(p.axis)>3||uint8_t(p.ownership)>2||uint8_t(p.eventScope)>2)return false;
-    bool exists=false;for(uint16_t page=0;page<s.project->count;++page)for(uint16_t n=0;n<s.project->pages[page].count;++n)if(s.project->pages[page].nodes[n].id==d.id)exists=true;
-    if(!exists)return false;
   }
+  std::vector<uint8_t> found(count,0);
+  size_t remaining=count;
+  for(uint16_t p=0;p<s.project->count&&remaining;++p){
+    const auto &page=s.project->pages[p];
+    for(uint16_t n=0;n<page.count&&remaining;++n){
+      const Id id=page.nodes[n].id;
+      const auto policy=std::lower_bound(prepared.begin(),prepared.end(),id,
+        [](const InteractionDesc &d,Id target){return d.id<target;});
+      if(policy==prepared.end()||policy->id!=id)continue;
+      auto &seen=found[size_t(policy-prepared.begin())];
+      if(!seen){seen=1;--remaining;}
+    }
+  }
+  if(remaining)return false;
   s.interactionPolicies.swap(prepared);s.interactionVersion=version;return true;
 }
 InteractionVersion View::interactionVersion()const{return impl_->interactionVersion;}
