@@ -4,6 +4,7 @@
 // Dimensions are the default at rotation 0. Controller and transport types are internal.
 #pragma once
 #include "PanelVariants.h"
+#include "ModulePanels.h"
 #include "../Display.h"
 #include "../../Drivers/Display/All.h"
 #include "BoardPresets.h"
@@ -203,6 +204,8 @@ using ST7789_2_240x320_SPI = nice_gfx::SpiDisplay<nice_gfx::ST7789_2>;
 using ST7789_2_240x320_SW_SPI = nice_gfx::SoftwareSpiDisplay<nice_gfx::ST7789_2>;
 using ST7789_2_240x320_PARALLEL8 = nice_gfx::Parallel8Display<nice_gfx::ST7789_2>;
 using ST7789_2_240x320_PARALLEL16 = nice_gfx::Parallel16Display<nice_gfx::ST7789_2>;
+using ST7789_80x160_SPI = nice_gfx::SpiDisplay<nice_gfx::ST7789_80x160>;
+using ST7789_135x240_SPI = nice_gfx::SpiDisplay<nice_gfx::ST7789_135x240>;
 using ST7789_240x240_SPI = nice_gfx::SpiDisplay<nice_gfx::ST7789_Square>;
 using ST7789_240x240_SW_SPI = nice_gfx::SoftwareSpiDisplay<nice_gfx::ST7789_Square>;
 using ST7789_240x240_PARALLEL8 = nice_gfx::Parallel8Display<nice_gfx::ST7789_Square>;

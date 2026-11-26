@@ -58,7 +58,10 @@ enum class BoardPresetId : uint8_t {
   WaveshareTouchLcd4B,
   WioTerminal,
   XiaoRound,
-  XueersiEsp32
+  XueersiEsp32,
+  SeeedXiaoEsp32S3Plus096,
+  SeeedXiaoEsp32S3Plus114,
+  SeeedXiaoEsp32S3Plus147
 };
 template<BoardPresetId>struct BoardPresetTraits;
 template<>struct BoardPresetTraits<BoardPresetId::AiVox> {
@@ -661,6 +664,42 @@ template<>struct BoardPresetTraits<BoardPresetId::SeeedTrmnl75Diy> {
     return value;
   }
 };
+template<>struct BoardPresetTraits<BoardPresetId::SeeedXiaoEsp32S3Plus096> {
+  static constexpr BoardSupport support=BoardSupport::Ready;
+  static const BoardPresetInfo &info() {
+    static const BoardPresetInfo value={"seeed-xiao-096-ips","Seeed XIAO 0.96″ IPS Display (ESP32-S3)","SeeedXiaoEsp32S3Plus096Display","esp32:esp32:XIAO_ESP32S3_Plus:FlashSize=16M,PSRAM=opi","ST7789_80x160_SPI",
+      support,false,80,160,2,10000000,
+      {3,4,13,7,9,-1,12,-1,-1,-1,-1,{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}},
+      "{\"cs\":\"3\",\"dc\":\"4\",\"reset\":\"13\",\"sck\":\"7\",\"mosi\":\"9\",\"miso\":\"-1\",\"backlight\":\"12\",\"dataPins\":[],\"touchIrq\":\"-1\",\"touchSda\":\"-1\",\"touchScl\":\"-1\",\"touchReset\":\"-1\"}",
+      {"none",-1,-1,-1,-1,46},
+      ""};
+    return value;
+  }
+};
+template<>struct BoardPresetTraits<BoardPresetId::SeeedXiaoEsp32S3Plus114> {
+  static constexpr BoardSupport support=BoardSupport::Ready;
+  static const BoardPresetInfo &info() {
+    static const BoardPresetInfo value={"seeed-xiao-114-ips","Seeed XIAO 1.14″ IPS Display (ESP32-S3)","SeeedXiaoEsp32S3Plus114Display","esp32:esp32:XIAO_ESP32S3_Plus:FlashSize=16M,PSRAM=opi","ST7789_135x240_SPI",
+      support,false,135,240,0,50000000,
+      {3,4,13,7,9,-1,12,-1,-1,-1,-1,{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}},
+      "{\"cs\":\"3\",\"dc\":\"4\",\"reset\":\"13\",\"sck\":\"7\",\"mosi\":\"9\",\"miso\":\"-1\",\"backlight\":\"12\",\"dataPins\":[],\"touchIrq\":\"-1\",\"touchSda\":\"-1\",\"touchScl\":\"-1\",\"touchReset\":\"-1\"}",
+      {"none",-1,-1,-1,-1,46},
+      ""};
+    return value;
+  }
+};
+template<>struct BoardPresetTraits<BoardPresetId::SeeedXiaoEsp32S3Plus147> {
+  static constexpr BoardSupport support=BoardSupport::Ready;
+  static const BoardPresetInfo &info() {
+    static const BoardPresetInfo value={"seeed-xiao-147-touch","Seeed XIAO 1.47″ IPS Touch Display (ESP32-S3)","SeeedXiaoEsp32S3Plus147Display","esp32:esp32:XIAO_ESP32S3_Plus:FlashSize=16M,PSRAM=opi","JD9853A_172x320_SPI",
+      support,false,172,320,0,50000000,
+      {3,4,13,7,9,-1,12,-1,-1,-1,-1,{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}},
+      "{\"cs\":\"3\",\"dc\":\"4\",\"reset\":\"13\",\"sck\":\"7\",\"mosi\":\"9\",\"miso\":\"-1\",\"backlight\":\"12\",\"extraCs0\":\"43\",\"dataPins\":[],\"touchIrq\":\"44\",\"touchSda\":\"5\",\"touchScl\":\"6\",\"touchReset\":\"-1\"}",
+      {"axs5106l",5,6,-1,44,99},
+      ""};
+    return value;
+  }
+};
 template<>struct BoardPresetTraits<BoardPresetId::SeeedXiao75Panel> {
   static constexpr BoardSupport support=BoardSupport::Ready;
   static const BoardPresetInfo &info() {
@@ -721,7 +760,7 @@ template<>struct BoardPresetTraits<BoardPresetId::XueersiEsp32> {
     return value;
   }
 };
-constexpr size_t BoardPresetCount=55;
+constexpr size_t BoardPresetCount=58;
 inline const BoardPresetInfo *boardPresetAt(size_t index) {
   switch(index) {
     case 0:return &BoardPresetTraits<BoardPresetId::AiVox>::info();
@@ -779,6 +818,9 @@ inline const BoardPresetInfo *boardPresetAt(size_t index) {
     case 52:return &BoardPresetTraits<BoardPresetId::WioTerminal>::info();
     case 53:return &BoardPresetTraits<BoardPresetId::XiaoRound>::info();
     case 54:return &BoardPresetTraits<BoardPresetId::XueersiEsp32>::info();
+    case 55:return &BoardPresetTraits<BoardPresetId::SeeedXiaoEsp32S3Plus096>::info();
+    case 56:return &BoardPresetTraits<BoardPresetId::SeeedXiaoEsp32S3Plus114>::info();
+    case 57:return &BoardPresetTraits<BoardPresetId::SeeedXiaoEsp32S3Plus147>::info();
     default:return nullptr;
   }
 }

@@ -6,6 +6,7 @@
 #include "../Display.h"
 #include "BoardRuntime.h"
 #include "PanelVariants.h"
+#include "ModulePanels.h"
 #include "../../Drivers/Display/GC9A01.h"
 #include "../../Drivers/Display/ST7735.h"
 #include "../../Drivers/Display/ST7789_Square.h"
@@ -66,6 +67,31 @@ template<>class BoardDisplay<BoardPresetId::Rp2040>:public detail::FixedBoardDis
   static PanelOptions settings(PanelOptions options){return options;}
  public:
   explicit BoardDisplay(uint32_t hz=40000000,PanelOptions options=PanelOptions()):Base(17,20,21,18,19,16,hz,settings(options)){}
+};
+#endif
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+template<>class BoardDisplay<BoardPresetId::SeeedXiaoEsp32S3Plus096>:public detail::FixedBoardDisplay<SpiDisplay<ST7789_80x160>,BoardPresetId::SeeedXiaoEsp32S3Plus096> {
+  using Base=detail::FixedBoardDisplay<SpiDisplay<ST7789_80x160>,BoardPresetId::SeeedXiaoEsp32S3Plus096>;
+  static PanelOptions settings(PanelOptions options){return options;}
+ public:
+  explicit BoardDisplay(uint32_t hz=10000000,PanelOptions options=PanelOptions()):Base(3,4,13,7,9,-1,hz,settings(options)){}
+};
+#endif
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+template<>class BoardDisplay<BoardPresetId::SeeedXiaoEsp32S3Plus114>:public detail::FixedBoardDisplay<SpiDisplay<ST7789_135x240>,BoardPresetId::SeeedXiaoEsp32S3Plus114> {
+  using Base=detail::FixedBoardDisplay<SpiDisplay<ST7789_135x240>,BoardPresetId::SeeedXiaoEsp32S3Plus114>;
+  static PanelOptions settings(PanelOptions options){return options;}
+ public:
+  explicit BoardDisplay(uint32_t hz=50000000,PanelOptions options=PanelOptions()):Base(3,4,13,7,9,-1,hz,settings(options)){}
+};
+#endif
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+template<>class BoardDisplay<BoardPresetId::SeeedXiaoEsp32S3Plus147>:public detail::FixedBoardDisplay<SpiDisplay<JD9853A_172x320>,BoardPresetId::SeeedXiaoEsp32S3Plus147> {
+  using Base=detail::FixedBoardDisplay<SpiDisplay<JD9853A_172x320>,BoardPresetId::SeeedXiaoEsp32S3Plus147>;
+  static PanelOptions settings(PanelOptions options){return options;}
+ public:
+  explicit BoardDisplay(uint32_t hz=50000000,PanelOptions options=PanelOptions()):Base(3,4,13,7,9,-1,hz,settings(options)){}
+ protected:Status prepareBoard() override {return detail::boardOutput(43,true);} // Deselect SD on the shared LCD SPI bus.
 };
 #endif
 #if !NICE_GFX_NATIVE_IDF && defined(SEEED_WIO_TERMINAL)
@@ -363,6 +389,9 @@ using SeeedReterminalE1003Display=BoardDisplay<BoardPresetId::SeeedReterminalE10
 using SeeedReterminalE1004Display=BoardDisplay<BoardPresetId::SeeedReterminalE1004>;
 using SeeedReterminalStickyDisplay=BoardDisplay<BoardPresetId::SeeedReterminalSticky>;
 using SeeedTrmnl75DiyDisplay=BoardDisplay<BoardPresetId::SeeedTrmnl75Diy>;
+using SeeedXiaoEsp32S3Plus096Display=BoardDisplay<BoardPresetId::SeeedXiaoEsp32S3Plus096>;
+using SeeedXiaoEsp32S3Plus114Display=BoardDisplay<BoardPresetId::SeeedXiaoEsp32S3Plus114>;
+using SeeedXiaoEsp32S3Plus147Display=BoardDisplay<BoardPresetId::SeeedXiaoEsp32S3Plus147>;
 using SeeedXiao75PanelDisplay=BoardDisplay<BoardPresetId::SeeedXiao75Panel>;
 using WaveshareTouchLcd4B=BoardDisplay<BoardPresetId::WaveshareTouchLcd4B>;
 using WioTerminalDisplay=BoardDisplay<BoardPresetId::WioTerminal>;
@@ -430,6 +459,9 @@ using SeeedReterminalE1003Display=nice_gfx::SeeedReterminalE1003Display;
 using SeeedReterminalE1004Display=nice_gfx::SeeedReterminalE1004Display;
 using SeeedReterminalStickyDisplay=nice_gfx::SeeedReterminalStickyDisplay;
 using SeeedTrmnl75DiyDisplay=nice_gfx::SeeedTrmnl75DiyDisplay;
+using SeeedXiaoEsp32S3Plus096Display=nice_gfx::SeeedXiaoEsp32S3Plus096Display;
+using SeeedXiaoEsp32S3Plus114Display=nice_gfx::SeeedXiaoEsp32S3Plus114Display;
+using SeeedXiaoEsp32S3Plus147Display=nice_gfx::SeeedXiaoEsp32S3Plus147Display;
 using SeeedXiao75PanelDisplay=nice_gfx::SeeedXiao75PanelDisplay;
 using WaveshareTouchLcd4B=nice_gfx::WaveshareTouchLcd4B;
 using WioTerminalDisplay=nice_gfx::WioTerminalDisplay;

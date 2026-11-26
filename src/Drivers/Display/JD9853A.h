@@ -9,7 +9,8 @@ inline void init_JD9853A_172(PanelSequence &s) {
 }
 inline void rotate_JD9853A_172(PanelSequence &s, uint8_t r) {
   const uint8_t scan[] = {0x40, 0x20, 0x80, 0xE0};
-  s.writecommand(0x36); s.writedata(scan[r & 3] | s.colorOrder);
+  s.rotation = r & 3;
+  s.writecommand(0x36); s.writedata(scan[s.rotation] | s.colorOrder);
   s.colstart = r & 1 ? 0 : 34; s.rowstart = r & 1 ? 34 : 0;
 }
 inline ControllerProfile profile_JD9853A_172() {
