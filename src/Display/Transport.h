@@ -83,6 +83,40 @@ struct OpaqueFrameComposition {
   uint8_t backgroundKeep=255;
 };
 
+// Destination rectangles describe a complete opaque slide at one pose.
+// The source selector indexes the two immutable full pictures. No source
+// or slice array is borrowed after synchronous composition returns.
+struct CachedSlideSlice {
+  DirtyRect area{};
+  int32_t sourceX=0,sourceY=0;
+  uint8_t source=0;
+};
+struct CachedSlideComposition {
+  FrameSource sources[2];
+  const CachedSlideSlice *slices=nullptr;
+  size_t count=0;
+};
+
+// Sources store clockwise-rotated native RGB565 pixels. The optional alpha
+// plane has one byte per pixel and no row padding. Areas and clips are logical.
+struct CachedDeckLayer {
+  PixelView pixels{nullptr,0};
+  const uint8_t *alpha=nullptr;
+  DirtyRect area{},clip{};
+  // Nonempty source/target content rectangles keep border and content scaling
+  // independent. Both use their sprite/window's local logical coordinates.
+  DirtyRect sourceContent{},targetContent{};
+  // A positive value guarantees opaque coverage outside the four corner
+  // squares of this size in source pixels. Zero uses the entire alpha plane.
+  uint16_t alphaCorner=0;
+};
+struct CachedDeckComposition {
+  PixelView background{nullptr,0};
+  DirtyRect area{};
+  const CachedDeckLayer *layers=nullptr;
+  size_t count=0;
+};
+
 // One call per span/transfer, never a virtual call per pixel. Transport and Panel
 // are single-producer objects; serialize access when used from multiple tasks.
 class Transport {

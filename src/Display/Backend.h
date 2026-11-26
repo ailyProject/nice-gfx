@@ -5,6 +5,16 @@
 
 namespace nice_gfx {
 
+struct VerticalScrollComposition {
+  using RenderStrip = Status (*)(void *, const DirtyRect &, uint16_t *, size_t);
+  DirtyRect viewport;
+  int32_t deltaY = 0; // Positive scroll moves the existing content up.
+  uint16_t *scratch = nullptr;
+  size_t scratchPixels = 0;
+  RenderStrip renderStrip = nullptr;
+  void *context = nullptr;
+};
+
 // Display-region contract, independent of controller protocol and UI. Existing
 // Panel implements this contract without changing its wire encoding. Dynamic
 // dispatch happens at region/span boundaries, never inside a pixel loop.
@@ -71,6 +81,10 @@ class Backend {
   virtual Status cacheFrameSource(const FrameSource &) { return Status::Unsupported; }
   virtual Status blitFrameSource(const DirtyRect &,const FrameSource &,int32_t,int32_t) { return Status::Unsupported; }
   virtual Status blendFrame(const DirtyRect &,const FrameSource &,const FrameSource &,uint8_t,uint16_t=0) { return Status::Unsupported; }
+  // Optional exact cached ZoomIn writer. Every declared dirty rectangle must
+  // be inside the new window; the caller retains the already presented
+  // backdrop outside it. Unsupported leaves the open frame untouched.
+  virtual Status composeCachedZoomWindow(const FrameSource &,const DirtyRect &,const DirtyRect &) { return Status::Unsupported; }
   virtual Status command(uint16_t, const uint8_t * = nullptr, size_t = 0) { return Status::Unsupported; }
   virtual Status command16(uint16_t c, const uint8_t *data = nullptr, size_t bytes = 0) {
     return command(c, data, bytes);
@@ -114,6 +128,32 @@ class Backend {
   virtual NativeStageTransfer fillNativeDrawing(const NativeDrawingLease &,const NativeFramebuffer &,const DirtyRect &,uint16_t)noexcept{return {};}
 #endif
   virtual Status composeOpaqueFrame(const OpaqueFrameComposition &) { return Status::Unsupported; }
+  // Optional opaque horizontal Pager presentation. Warm an immutable logical
+  // source band while no transaction is open. A successful composition
+  // supplies every pixel in the declared damage of the currently open frame;
+  // Unsupported means the backend left it available to the ordinary renderer.
+  virtual bool supportsCachedPagerComposition() const { return false; }
+  virtual Status cachePagerPane(const FrameSource &,const DirtyRect &) { return Status::Unsupported; }
+  virtual Status composeCachedPagerFrame(const FrameSource *,size_t,const DirtyRect &,const DirtyRect &,int32_t) {
+    return Status::Unsupported;
+  }
+  virtual bool supportsCachedSlideComposition() const { return false; }
+  // Success fully supplies the declared damage of the open transaction.
+  // Unsupported must leave it available for ordinary FrameSlice submission.
+  virtual Status composeCachedSlideFrame(const CachedSlideComposition &) { return Status::Unsupported; }
+  virtual bool supportsCachedDeckComposition() const { return false; }
+  virtual Status composeCachedDeckFrame(const CachedDeckComposition &) { return Status::Unsupported; }
+  // For dirty pixels outside the window, paint the immutable backdrop at
+  // its original position. All dirty rectangles must be in the viewport.
+  virtual Status composeCachedZoomWindow(const FrameSource &,const DirtyRect &,const DirtyRect &,
+                                         const FrameSource &) { return Status::Unsupported; }
+  // Rotate private RGB565 texture storage into scan orientation. The caller
+  // owns both buffers and can use its software transpose on refusal.
+  virtual bool rotateRgb565Clockwise(PixelView, const NativeFramebuffer &) { return false; }
+  // Copy the overlap from the latest accepted frame and render the revealed
+  // strip in the open transaction. Unsupported never changes the target.
+  virtual bool supportsVerticalScrollComposition() const { return false; }
+  virtual Status composeVerticalScrollFrame(const VerticalScrollComposition &) { return Status::Unsupported; }
   // The preceding accepted image is immutable while another atomic frame
   // is open, even when the physical scanout has not yet selected it.
   virtual PixelView previousAtomicRgbPixels() const { return {nullptr, 0}; }
