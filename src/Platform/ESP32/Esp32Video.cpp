@@ -5,6 +5,9 @@
 #include "../../Drivers/Display/Video/VideoControllers.h"
 #include "Esp32Platform.h"
 #include "driver/gpio.h"
+#if !NICE_GFX_NATIVE_IDF && __has_include(<esp32-hal-periman.h>)
+#include <esp32-hal-periman.h>
+#endif
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
@@ -18,7 +21,9 @@
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
 #include "esp_private/esp_cache_private.h"
 #include "hal/cache_hal.h"
+#include "esp_chip_info.h"
 #include "esp_memory_utils.h"
+#include "Rgb565Dma2dCopy.h"
 #endif
 
 #if NICE_GFX_P4_NATIVE_STAGE_PROVIDER && defined(CONFIG_IDF_TARGET_ESP32P4) && SOC_PPA_SUPPORTED && ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(5,5,5)
@@ -105,7 +110,7 @@ bool IRAM_ATTR VideoTransport::rgbVsync(esp_lcd_panel_handle_t,
                                       const esp_lcd_rgb_panel_event_data_t *,void *context){
   auto &s=*static_cast<VideoTransport*>(context);
   const uint32_t now=uint32_t(esp_timer_get_time());
-  if(s.scanStats_)s.scanStats_->record(s.lastVsync_?uint32_t(now-s.lastVsync_):0);
+  if(s.scanStats_)s.scanStats_->record(s.lastVsync_?uint32_t(now-s.lastVsync_):0,now);
   s.lastVsync_=now;return false;
 }
 #if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32S3)
@@ -141,7 +146,7 @@ bool IRAM_ATTR VideoTransport::dpiDone(esp_lcd_panel_handle_t,
                                       esp_lcd_dpi_panel_event_data_t *, void *context) {
   return complete(static_cast<VideoTransport*>(context)->completed_);
 }
-#if defined(CONFIG_IDF_TARGET_ESP32P4) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5,5,5)
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
 bool IRAM_ATTR VideoTransport::dpiFrameDone(esp_lcd_panel_handle_t,
                                          esp_lcd_dpi_panel_event_data_t *,void *context){
   auto &s=*static_cast<VideoTransport*>(context);
@@ -161,7 +166,7 @@ bool IRAM_ATTR VideoTransport::dpiVsync(esp_lcd_panel_handle_t,
 #if SOC_LCD_RGB_SUPPORTED
   auto &s=*static_cast<VideoTransport*>(context);
   const uint32_t now=uint32_t(esp_timer_get_time());
-  if(s.scanStats_)s.scanStats_->record(s.lastVsync_?uint32_t(now-s.lastVsync_):0);
+  if(s.scanStats_)s.scanStats_->record(s.lastVsync_?uint32_t(now-s.lastVsync_):0,now);
   s.lastVsync_=now;
 #endif
   return false;
@@ -345,7 +350,6 @@ Status VideoTransport::abortFrame(){
       // the entire last published frame; no partial/aborted frame is submitted.
       if(mipiAtomicOpen_){mipiStaleFull_=true;mipiStaleCount_=0;}
       mipiAtomicOpen_=mipiAtomicExplicit_=mipiFrame_=mipiBatch_=false;
-      clearMipiDirty();
       if(copyStats_)++copyStats_->frameAborts;
       return result_=Status::Ok;
     }
@@ -586,7 +590,16 @@ Status VideoTransport::mapNativeFramebuffer(NativeFramebuffer &frame) {
   const Status s = wait();
   if (s != Status::Ok) return s;
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
-  if(mipiAtomic_){const Status acquired=beginMipiAtomicFrame(false);if(acquired!=Status::Ok)return acquired;}
+  if (mipiAtomic_) {
+    const Status acquired = beginMipiAtomicFrame(false);
+    if (acquired != Status::Ok) return acquired;
+    // Explicit frames have caller-declared damage. An implicit map grants
+    // unrestricted access to the inactive surface until it is presented.
+    if (!mipiAtomicExplicit_) {
+      mipiDamageFull_ = true;
+      mipiDamageCount_ = 0;
+    }
+  }
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32S3)
   const Status acquired=ensureAtomicFrame();if(acquired!=Status::Ok)return acquired;
@@ -674,6 +687,8 @@ Status VideoTransport::shutdown() {
   if(mipiDirty_){heap_caps_free(mipiDirty_);mipiDirty_=nullptr;}
   mipiDirtyTop_=mipiDirtyBottom_=ppaCacheLine_=0;
   mipiBatch_=mipiFrame_=false;
+  mipiCopyDma2d_=false;
+  deferAtomicWriteback_=false;
   // panel_del above has stopped DMA and callbacks before releasing the fence.
   if(mipiFrameFence_){vSemaphoreDelete(mipiFrameFence_);mipiFrameFence_=nullptr;}
   mipiAtomic_=mipiAtomicOpen_=mipiAtomicExplicit_=mipiAtomicPending_=false;
@@ -807,6 +822,24 @@ void VideoTransport::controllerDelay(uint32_t ms, void *context) {
   static_cast<VideoTransport *>(context)->delayMs(ms);
 }
 
+static esp_err_t configureVideoReset(int pin, gpio_num_t gpio, bool idle) {
+#if NICE_GFX_NATIVE_IDF
+  (void)pin;
+  const esp_err_t level = gpio_set_level(gpio, idle);
+  if (level != ESP_OK) return level;
+  gpio_config_t config = {};
+  config.pin_bit_mask = uint64_t(1) << gpio;
+  config.mode = GPIO_MODE_OUTPUT;
+  return gpio_config(&config);
+#else
+  pinMode(pin, OUTPUT);
+#if __has_include(<esp32-hal-periman.h>)
+  if (!perimanGetPinBus(gpio, ESP32_BUS_TYPE_GPIO)) return ESP_ERR_INVALID_STATE;
+#endif
+  return gpio_set_level(gpio, idle);
+#endif
+}
+
 Status VideoTransport::initializeHardware(VideoController controller, const VideoPanelConfig &options,
                                           const VideoInitOverride &init, int reset,
                                           size_t width, size_t height, unsigned lanes,
@@ -839,10 +872,14 @@ Status VideoTransport::initializeHardware(VideoController controller, const Vide
   if (interface_ == VideoInterface::MIPI) {
     esp_lcd_dpi_panel_event_callbacks_t callbacks = {};
     callbacks.on_color_trans_done = dpiDone;
-    callbacks.on_vsync = dpiVsync;
-#if defined(CONFIG_IDF_TARGET_ESP32P4) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5,5,5)
-    if(mipiAtomic_)callbacks.on_frame_buf_complete=dpiFrameDone;
+    esp_lcd_dpi_panel_general_cb_t scan = nullptr, frameDone = nullptr;
+#if SOC_LCD_RGB_SUPPORTED
+    if (scanStats_) scan = dpiVsync;
 #endif
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    if (mipiAtomic_) frameDone = dpiFrameDone;
+#endif
+    detail::DpiFrameEvents<decltype(callbacks)>::configure(callbacks, scan, frameDone);
     error = esp_lcd_dpi_panel_register_event_callbacks(panel_, &callbacks, this);
   }
 #endif
@@ -855,9 +892,17 @@ Status VideoTransport::initializeHardware(VideoController controller, const Vide
   }
   if (reset >= 0) {
     const bool active = options.flags.reset_active_high;
-    output(reset, !active); delayMs(profile->resetPreMs);
-    output(reset, active); delayMs(profile->resetActiveMs);
-    output(reset, !active); delayMs(profile->resetIdleMs);
+    const auto gpio = static_cast<gpio_num_t>(Esp32Pin::gpioNumber(reset));
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(gpio)) return fail(Status::InvalidArgument);
+    error = configureVideoReset(reset, gpio, !active);
+    if (error != ESP_OK) return fail(error);
+    delayMs(profile->resetPreMs);
+    error = gpio_set_level(gpio, active);
+    if (error != ESP_OK) return fail(error);
+    delayMs(profile->resetActiveMs);
+    error = gpio_set_level(gpio, !active);
+    if (error != ESP_OK) return fail(error);
+    delayMs(profile->resetIdleMs);
   } else {
     const Status resetStatus = videoReset(controller, interface_, writeCommand, controllerDelay, this);
     if (resetStatus != Status::Ok) return fail(resetStatus);
@@ -874,7 +919,10 @@ Status VideoTransport::initializeHardware(VideoController controller, const Vide
     error = esp_lcd_panel_init(panel_);
     if (error != ESP_OK) return fail(error);
   }
-  if (displayOnInit && (!profile->noCommand || hasDisplayPin)) {
+  // The stock EK79007 program already issues sleep-out and waits 120 ms.
+  // For custom programs the requested display-on operation is still needed.
+  const bool alreadyAwake = controller == VideoController::EK79007 && !init.commands;
+  if (displayOnInit && !alreadyAwake && (!profile->noCommand || hasDisplayPin)) {
     s = display(true);
     if (s != Status::Ok) return fail(s);
   }
@@ -1002,11 +1050,6 @@ Status VideoTransport::failMipiAtomic(Status status){
   if(status==Status::Ok)status=Status::IoError;
   if(mipiAtomicFailure_==Status::Ok)mipiAtomicFailure_=status;
   return result_=mipiAtomicFailure_;
-}
-void VideoTransport::clearMipiDirty(){
-  if(mipiDirty_)for(size_t row=0;row<rasterHeight();++row)
-    mipiDirty_[row]={uint16_t(rasterWidth()),0};
-  mipiDirtyTop_=rasterHeight();mipiDirtyBottom_=0;
 }
 Status VideoTransport::waitMipiAtomicFlip(){
 #if NICE_GFX_P4_NATIVE_PRESENTATION_AVAILABLE
@@ -1555,12 +1598,14 @@ Status VideoTransport::beginMipiAtomicFrame(bool explicitFrame,const DirtyRect *
   mipiPrefetchReady_=false;
   if(s!=Status::Ok)return failMipiAtomic(s);
   if(!retainedAcquiring_)retainedTags_.ordinaryDamage(mipiFront_^1,bounded?regions:nullptr,bounded?count:0);
-  // Unknown/implicit frames and aborts conservatively taint the complete back.
+  // An abort must restore the whole back buffer. After a successful implicit
+  // frame, only writes recorded by drawFillRect/drawPixelView need inheriting.
+  // Mapping that frame or exceeding the bounded journal promotes it to full.
   mipiStaleFull_=true;mipiStaleCount_=0;
-  mipiDamageFull_=!explicitFrame||!bounded;mipiDamageCount_=0;
+  mipiDamageFull_=explicitFrame&&!bounded;mipiDamageCount_=0;
   if(!mipiDamageFull_)for(size_t i=0;i<count;++i)
     noteMipiDamage(regions[i].x,regions[i].y,size_t(regions[i].width),size_t(regions[i].height));
-  clearMipiDirty();mipiAtomicOpen_=true;mipiAtomicExplicit_=explicitFrame;
+  mipiAtomicOpen_=true;mipiAtomicExplicit_=explicitFrame;
   mipiFrame_=true;mipiBatch_=false;
   return result_=Status::Ok;
 }
@@ -1633,7 +1678,7 @@ Status VideoTransport::commitMipiAtomicFrame(){
     }
     if(s!=Status::Ok)return failMipiAtomic(s);
   }
-  clearMipiDirty();mipiAtomicOpen_=mipiAtomicExplicit_=mipiFrame_=mipiBatch_=false;
+  mipiAtomicOpen_=mipiAtomicExplicit_=mipiFrame_=mipiBatch_=false;
   mipiAtomicPending_=true;
   const int pinnedCore=xTaskGetCoreID(nullptr);
   const int interruptCore=mipiInterruptCore_.load(std::memory_order_acquire);
@@ -1727,6 +1772,12 @@ Status VideoTransport::synchronizeFramebuffer(int x, int y, size_t width, size_t
   // does not publish an atomic back buffer: only commitFrame changes DMA links.
   if (!cpuWritten) return result_ = Status::Ok;
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
+  // Both atomic presentation paths write back the entire inactive framebuffer
+  // before handing it to scanout. Only single-buffer batches need row spans.
+  if (deferAtomicWriteback_ && mipiFrame_) {
+    if (copyStats_) ++copyStats_->cacheCoalescedWrites;
+    return result_ = Status::Ok;
+  }
   if(mipiDirty_&&(mipiBatch_||mipiFrame_)){
     const size_t top=size_t(y),bottom=top+height;
     for(size_t row=top;row<bottom;++row){
@@ -1867,6 +1918,35 @@ Status VideoTransport::drawPixelView(int x, int y, PixelView view) {
   bool dmaCopied=false;
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
   copied=dmaCopied=copyWithGdma(x,y,view);
+#if NICE_GFX_DETAIL_RGB565_DMA2D && NICE_GFX_P4_DMA2D_COPY
+  // A cropped PixelView need only own (height-1)*stride+width pixels. Only
+  // packed input proves the complete allocation used by driver cache sync.
+  // Narrow/tiny ROIs cost more to fence than to draw through the usual path.
+  const size_t screenWidth=rasterWidth();
+  if(!copied && mipiCopyDma2d_ && !swapRedBlue_ && view.order==PixelOrder::Native &&
+     view.stride==view.width && view.width>=128 && view.width<screenWidth &&
+     view.width*4>=screenWidth && view.width*view.height>=8192 &&
+     !(x&1) && ppaCacheLine_ && !(reinterpret_cast<uintptr_t>(view.data)%ppaCacheLine_) &&
+     !((view.width*2)%ppaCacheLine_) &&
+     esp_ptr_external_ram(view.data)){
+    const size_t screenHeight=rasterHeight();
+    const NativeFramebuffer target{rgbFramebuffer_,screenWidth,screenHeight,screenWidth,screenWidth*screenHeight*2};
+    // An upload's calling task owns its descriptors through actual EOF and
+    // cache invalidation. No task-owned DMA state survives a display blit.
+    platform::rgb565_dma2d::Context transfer(true);
+    const Status status=transfer.copyIntoNative(target,x,y,view,view.width*view.height*2,0,0,view.width,view.height);
+    const Status released=transfer.end();
+    if(released!=Status::Ok || (status!=Status::Ok && status!=Status::Unsupported)){
+      mipiCopyDma2d_=false;
+      if(copyStats_)++copyStats_->dma2dCopyFailures;
+      return result_=released!=Status::Ok?released:status;
+    }
+    if(status==Status::Ok){
+      if(copyStats_){++copyStats_->dma2dCopyTransfers;copyStats_->dma2dCopyPixels+=view.width*view.height;}
+      copied=dmaCopied=true;
+    }
+  }
+#endif
 #endif
 #if SOC_PPA_SUPPORTED && (defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32P4))
   if(!copied)copied=dmaCopied=copyWithPpa(x,y,view);
@@ -2342,21 +2422,18 @@ Status Esp32Mipi::begin() {
   }
   if (config_.panel.bits_per_pixel != bits) return fail(Status::InvalidArgument);
   if(config_.frameAtomic){
-#if !defined(CONFIG_IDF_TARGET_ESP32P4) || ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5,5,5)
     // Older refresh/VSYNC callbacks do not provide the required DMA ownership
     // semantics. An atomic request must never fall back to the visible buffer.
-    return fail(Status::Unsupported);
-#else
+    if (!MipiConfig::supportsFrameAtomic()) return fail(Status::Unsupported);
     if(bits!=16||config_.panel.rgb_ele_order!=LCD_RGB_ELEMENT_ORDER_RGB)
       return fail(Status::Unsupported);
 #if NICE_GFX_P4_NATIVE_PRESENTATION_AVAILABLE
     const bool triple=config_.dpi.video_timing.h_size%32==0&&
       xPortGetCoreID()==1&&xTaskGetCoreID(nullptr)==1;
-    config_.dpi.num_fbs=triple?3:2;
+    config_.dpi.num_fbs=ownsTripleScanout()||triple?3:2;
     config_.useFramebuffer=true;
 #else
-    config_.dpi.num_fbs=2;config_.useFramebuffer=true;
-#endif
+    config_.dpi.num_fbs=ownsTripleScanout()?3:2;config_.useFramebuffer=true;
 #endif
   }
   if (!(profile->mipiBitsMask & (1UL << bits))) return fail(Status::Unsupported);
@@ -2391,7 +2468,7 @@ Status Esp32Mipi::begin() {
   error = esp_lcd_new_panel_dpi(bus, &config_.dpi, &created);
 #if NICE_GFX_P4_NATIVE_PRESENTATION_AVAILABLE
   // Only constructor NoMemory can retry. No DPI init or user callback has run.
-  if(error==ESP_ERR_NO_MEM&&config_.dpi.num_fbs==3){
+  if(error==ESP_ERR_NO_MEM&&config_.dpi.num_fbs==3&&!ownsTripleScanout()){
     config_.dpi.num_fbs=2;created=nullptr;
     error=esp_lcd_new_panel_dpi(bus,&config_.dpi,&created);
   }
@@ -2447,12 +2524,19 @@ Status Esp32Mipi::begin() {
   }
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
   if(initialized==Status::Ok&&rgbFramebuffer_){
+#if NICE_GFX_DETAIL_RGB565_DMA2D && NICE_GFX_P4_DMA2D_COPY
+    if(config_.useDma2d&&config_.useGdma&&config_.usePpa&&!mipiAtomic_&&config_.dpi.num_fbs<=1){
+      esp_chip_info_t chip;
+      esp_chip_info(&chip);
+      mipiCopyDma2d_=chip.revision==103; // P4 ECO 1.3, validated with IDF 5.5.5.
+    }
+#endif
 #if NICE_GFX_P4_MIPI_NO_PPA_FULL_INHERIT
     mipiPpaConfigured_=config_.usePpa;
 #endif
     if(esp_cache_get_alignment(MALLOC_CAP_SPIRAM,&ppaCacheLine_)!=ESP_OK)ppaCacheLine_=0;
 #if NICE_GFX_P4_NATIVE_PRESENTATION_AVAILABLE
-    if(config_.frameAtomic&&mipiSdkFramebufferCount_==3){
+    if(config_.frameAtomic&&mipiSdkFramebufferCount_==3&&!ownsTripleScanout()){
       const size_t bytes=rasterWidth()*rasterHeight()*2;
       for(auto*frame:mipiFrames_){const uintptr_t address=reinterpret_cast<uintptr_t>(frame);
         if(!frame||!bytes||address%64||address>UINTPTR_MAX-(bytes-1)||!esp_ptr_external_ram(frame)||
@@ -2463,7 +2547,8 @@ Status Esp32Mipi::begin() {
       mipiPresentationTask_=xTaskGetCurrentTaskHandle();mipiPresentationBound_=true;
     }
 #endif
-    if(config_.batchWrites){
+    deferAtomicWriteback_ = config_.batchWrites && mipiAtomic_;
+    if(config_.batchWrites && !mipiAtomic_){
       mipiDirty_=static_cast<MipiDirtySpan*>(heap_caps_malloc(rasterHeight()*sizeof(MipiDirtySpan),MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
       if(mipiDirty_)for(size_t row=0;row<rasterHeight();++row)mipiDirty_[row]={uint16_t(rasterWidth()),0};
       mipiDirtyTop_=rasterHeight();mipiDirtyBottom_=0;

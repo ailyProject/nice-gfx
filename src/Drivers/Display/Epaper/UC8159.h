@@ -4,7 +4,7 @@
 namespace nice_gfx { namespace native_epaper {
 
 // Original implementation of the two exact panel specifications' factory-flash
-// flow diagrams. See docs/epaper-uc-sources.md. No host waveform is included.
+// flow diagrams. No host waveform is included.
 // The backend owns hardware reset, recovery time and active-low BUSY waits.
 inline bool uc8159Valid(const NativeEpaperProfile &p) {
   return p.controller==NativeEpaperController::UC8159 &&

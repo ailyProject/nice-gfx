@@ -184,11 +184,12 @@ bool prepareTranslatedSystemPanelGeometry(const PageDesc &p,const RetainedVector
   if(root>=values.size()||visual.root!=root||visual.kind!=BehaviorKind::Modal||visual.motion!=DialogMotion::Spring||visual.reveal!=1024||
      !std::binary_search(systemPanelRoots.begin(),systemPanelRoots.end(),p.nodes[root].id))return false;
   const auto &value=values[root];const auto &node=p.nodes[root];const auto &oldRoot=geometryMemoCache.nodes[root];
+  const Rect authored=authoredRect(p,root);
   const Rect screen{0,0,p.width,p.height};const auto &style=styleFor(p,values,root);
   if(value.parent!=0||node.parent!=0||node.kind!=Kind::Container||value.kind!=Kind::Container||value.dynamic||
      (value.flags&(Hidden|Disabled|Transparent))||!(value.flags&Clip)||value.opacity!=255||value.animationX||node.motion||
      node.animation.effect!=AnimationEffect::None||node.exitAnimation||style.radius||style.gradient||style.borderWidth||
-     node.rect.x||node.rect.y||node.rect.width!=p.width||node.rect.height!=p.height||
+     authored.x||authored.y||authored.width!=p.width||authored.height!=p.height||
      visual.full.x||visual.full.y||visual.full.width!=p.width||visual.full.height!=p.height||
      visual.visual.x||visual.visual.y!=value.animationY||visual.visual.width!=p.width||visual.visual.height!=p.height||
      value.animationY>0||value.animationY<-int32_t(p.height)||geometryMemoKey[root].animationY>0||geometryMemoKey[root].animationY<-int32_t(p.height)||

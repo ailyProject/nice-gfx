@@ -62,20 +62,5 @@ ZCOOL XiaoWei and KuaiLe were evaluated but contain only 6,763 and 6,766 BMP
 Han glyphs respectively. They are not bundled as substitutes for a 9,000-glyph
 font; the three chosen outline styles each have over 27,000 source Han glyphs.
 
-The original new TTF/OTF files are retained in [tools/font-sources/cjk](../../../tools/font-sources/cjk/README.md).
-Official revisions and SHA-256 hashes are pinned in [cjk-sources.json](../../../sources/Fonts/Mono/cjk-sources.json);
-pixel BDF source hashes are pinned in [font source manifest](../../../nice_gfx_editor/scripts/font-sources/sources.json).
-Offline rasterization uses Pillow 12.3.0 / FreeType 2.14.3 / fontTools 4.64.0.
-Run the following commands from the workspace root.
-
-```sh
-python -m pip install -r tools/font-requirements.txt
-python tools/generate_cjk_fonts.py tools/font-sources/cjk --font GfxKaiCN16 --font GfxKaiCN24 --font GfxSansBoldCN24 --font GfxSerifHeavyCN24
-node tools/generate_editor_fonts.mjs
-python tools/preview_fonts.py
-```
-
-To generate a small custom Kai subset instead, use `--font GfxKaiCN24 --text
-ui-text.txt --name ProjectKai --output /path/to/sketch`. This writes a separate
-`.h`/`.cpp` plus licenses and a notice. Normal firmware builds and editor use
-require no Python, fonts installed in the OS, or network access.
+The firmware builds from the committed bitmap data. For a smaller character
+set, see the [font subset workflow](README.md#按界面文本生成中文子集).

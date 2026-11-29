@@ -100,14 +100,26 @@ struct VideoSpiConfig {
 #if SOC_LCD_RGB_SUPPORTED
 class VideoScanStats {
   std::atomic<uint32_t> frames_{0}, period_{0};
+  static constexpr uint32_t historySize=8;
+  std::atomic<uint32_t> edges_[historySize]{};
  public:
   void reset(){frames_.store(0,std::memory_order_relaxed);period_.store(0,std::memory_order_relaxed);}
-  void IRAM_ATTR record(uint32_t delta){
-    frames_.fetch_add(1,std::memory_order_relaxed);
+  void IRAM_ATTR record(uint32_t delta,uint32_t micros=0){
+    // A single scan IRQ publishes this timestamp before its sequence number.
+    const uint32_t sequence=frames_.load(std::memory_order_relaxed)+1;
+    edges_[sequence%historySize].store(micros,std::memory_order_relaxed);
     if(delta>=1000&&delta<500000){const uint32_t old=period_.load(std::memory_order_relaxed);period_.store(old?(old*7+delta)/8:delta,std::memory_order_relaxed);}
+    frames_.store(sequence,std::memory_order_release);
   }
-  uint32_t frames() const{return frames_.load(std::memory_order_relaxed);}
+  uint32_t frames() const{return frames_.load(std::memory_order_acquire);}
   uint32_t periodMicros() const{return period_.load(std::memory_order_relaxed);}
+  // Caller supplies a sequence observed since reset. Exclude the oldest
+  // slot because the IRQ may already be overwriting it for the next edge.
+  bool timestamp(uint32_t sequence,uint32_t &micros) const{
+    if(frames()-sequence>=historySize-1)return false;
+    micros=edges_[sequence%historySize].load(std::memory_order_relaxed);
+    return frames()-sequence<historySize-1;
+  }
 };
 #define NICE_GFX_P4_MIPI_REPAINT_INHERIT_STATS_VERSION 1
 struct VideoCopyStats {
@@ -171,6 +183,8 @@ struct VideoCopyStats {
     presentationTimestampReader(presentationContext,sequence,micros);}
   // Selection counts are not successful transfers; use existing GDMA counters.
   uint32_t noPpaFullInheritSelections=0,noPpaFullInheritIneligible=0;
+  uint64_t dma2dCopyPixels=0;
+  uint32_t dma2dCopyTransfers=0,dma2dCopyFailures=0;
 };
 struct RgbConfig {
   VideoController controller = VideoController::ST7262;
@@ -206,7 +220,34 @@ struct RgbConfig {
 #endif
 
 #if SOC_MIPI_DSI_SUPPORTED
+namespace detail {
+// Some IDF branches expose only a scan notification. It cannot release a
+// framebuffer. Newer headers distinguish scan cadence from DMA ownership.
+template<class Events, class = void> struct DpiFrameEvents {
+  static constexpr bool hasFrameFence = false;
+  static void configure(Events &events, esp_lcd_dpi_panel_general_cb_t scan,
+                        esp_lcd_dpi_panel_general_cb_t) {
+    events.on_refresh_done = scan;
+  }
+};
+template<class Events>
+struct DpiFrameEvents<Events, decltype(void(&Events::on_vsync), void(&Events::on_frame_buf_complete))> {
+  static constexpr bool hasFrameFence = true;
+  static void configure(Events &events, esp_lcd_dpi_panel_general_cb_t scan,
+                        esp_lcd_dpi_panel_general_cb_t frameDone) {
+    events.on_vsync = scan;
+    events.on_frame_buf_complete = frameDone;
+  }
+};
+}
 struct MipiConfig {
+  static constexpr bool supportsFrameAtomic() {
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    return detail::DpiFrameEvents<esp_lcd_dpi_panel_event_callbacks_t>::hasFrameFence;
+#else
+    return false;
+#endif
+  }
   VideoController controller = VideoController::ILI9881C;
   int reset = -1;
   VideoPanelConfig panel;
@@ -221,7 +262,7 @@ struct MipiConfig {
   // and other output formats retain the ordinary SDK copy path.
   bool useFramebuffer = true;
   // P4 RGB565: render into the other SDK framebuffer and publish one complete
-  // frame. Requires IDF >= 5.5.5 frame-buffer-complete ownership callbacks.
+  // frame. supportsFrameAtomic() checks the SDK's frame-complete callback.
   // False preserves the existing single-buffer/copy paths and their timings.
   bool frameAtomic = false;
   // P4 hardware fill/copy/byte-swap, with exact CPU fallback. Small operations
@@ -243,6 +284,9 @@ struct MipiConfig {
   // Coalesce CPU cache writeback within startWrite()/endWrite() and explicit
   // frames. Allocation failure keeps immediate writeback. This is not a flip.
   bool batchWrites = true;
+  // Qualified P4 single-buffer MIPI path for large packed PSRAM uploads.
+  // The JC4880 preset enables this alongside useGdma and usePpa.
+  bool useDma2d = false;
 #if SOC_LCD_RGB_SUPPORTED
   VideoCopyStats *copyStats = nullptr;
   VideoScanStats *scanStats = nullptr;
@@ -401,6 +445,8 @@ class VideoTransport : public FramebufferTransport {
   MipiDirtySpan *mipiDirty_ = nullptr;
   size_t mipiDirtyTop_=0,mipiDirtyBottom_=0,ppaCacheLine_=0;
   bool mipiBatch_=false,mipiFrame_=false;
+  bool mipiCopyDma2d_=false;
+  bool deferAtomicWriteback_=false;
   Status flushMipiDirty();
   // P4 MIPI owns exactly two SDK allocations. Only mipiFrames_[front^1] may
   // be mapped or written; the previous front stays borrowed until the fence.
@@ -463,7 +509,6 @@ class VideoTransport : public FramebufferTransport {
   Status commitMipiAtomicFrame();
   Status waitMipiAtomicFlip();
   Status failMipiAtomic(Status status);
-  void clearMipiDirty();
   async_memcpy_handle_t mipiGdma_=nullptr;
   SemaphoreHandle_t mipiGdmaDone_=nullptr;
   bool mipiGdmaVerified_=false;
@@ -542,7 +587,7 @@ class VideoTransport : public FramebufferTransport {
                                esp_lcd_dpi_panel_event_data_t *, void *context);
   static bool IRAM_ATTR dpiVsync(esp_lcd_panel_handle_t,
                                 esp_lcd_dpi_panel_event_data_t *, void *context);
-#if defined(CONFIG_IDF_TARGET_ESP32P4) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5,5,5)
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
   static bool IRAM_ATTR dpiFrameDone(esp_lcd_panel_handle_t,
                                     esp_lcd_dpi_panel_event_data_t *, void *context);
 #endif
@@ -576,6 +621,10 @@ class Esp32Mipi : public VideoTransport {
   explicit Esp32Mipi(const MipiConfig &config) : VideoTransport(VideoInterface::MIPI), config_(config) {}
   Status begin() override;
   TransportInfo info() const override;
+ protected:
+  // A derived presenter selecting this mode owns all three SDK buffers and
+  // their reuse fences. Its atomic operations must never use the base queue.
+  virtual bool ownsTripleScanout() const { return false; }
  private:
   MipiConfig config_;
 };

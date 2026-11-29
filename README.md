@@ -8,7 +8,7 @@
 
 NICE_GFX is an Arduino / ESP-IDF graphics library for color displays, monochrome displays, and e-paper. Display objects receive pins and configuration through their constructors and provide drawing primitives, UTF-8 text, off-screen Sprites, touch input, and partial updates. Selected platforms accelerate transfers with DMA or PIO.
 
-The companion NICE GFX Studio compiles HTML/CSS interfaces into native C++ resources in `ui.h`. The runtime handles components, input, animation, routing, and tiled rendering; application code manages data, callbacks, and hardware operations.
+The companion NICE GFX Studio compiles a supported subset of HTML/CSS into native C++ resources in `ui.h`. The runtime handles components, input, animation, routing, and tiled rendering. Application code manages data, callbacks, and hardware operations.
 
 - [Quick start](#quick-start)
 - [Displays and platforms](#displays-and-platforms)
@@ -16,7 +16,7 @@ The companion NICE GFX Studio compiles HTML/CSS interfaces into native C++ resou
 - [Designer UIs](#designer-uis)
 - [Resource requirements](#resource-requirements)
 - [Documentation and examples](#documentation-and-examples)
-- [Source layout and checks](#source-layout-and-checks)
+- [Source layout](#source-layout)
 - [License and attribution](#license-and-attribution)
 
 ## Quick start
@@ -52,9 +52,17 @@ Use `gfx.displayInfo()` to query the controller, dimensions, pins, and bus, and 
 
 ### ESP-IDF
 
-Add this library under your project's `components/nice_gfx/` directory, or point `EXTRA_COMPONENT_DIRS` at the library directory. Use a C++ source file with an `extern "C" void app_main()` entry point. The [component CMake file](CMakeLists.txt) selects the native ESP32 backend and C++17, using IDF drivers, GPIO, timing, and memory interfaces directly.
+Add this library under your project's `components/nice_gfx/` directory, or point `EXTRA_COMPONENT_DIRS` at the library directory. Use a C++ source file with an `extern "C" void app_main()` entry point and declare the library component in the app component's `REQUIRES` list. The [component CMake file](CMakeLists.txt) selects the native ESP32 backend and C++17. See the [ESP-IDF example projects](https://github.com/ailyProject/nice-gfx-idf-examples) for SDK versions, target selection, wiring, and build commands.
 
-The default `full` build profile includes graphics, bundled fonts, and UI. `NICE_GFX_BUILD_PROFILE` also accepts `graphics` and `minimal`; font and UI source selection is configured in the same CMake file.
+Set `NICE_GFX_BUILD_PROFILE` in the CMake project or pass it to `idf.py` using `-D`.
+
+| Profile | Default sources |
+| --- | --- |
+| `full` (default) | Graphics, bundled fonts, and compiled UI |
+| `graphics` | Graphics and bundled fonts |
+| `minimal` | Graphics |
+
+Use `NICE_GFX_ENABLE_UI` or `NICE_GFX_ENABLE_FONTS` to override a profile's defaults. With bundled fonts enabled, `NICE_GFX_FONT_SOURCES` accepts a CMake list of names from [Builtin.h](src/Fonts/Builtin.h). Set it to `NONE` to omit all bundled font sources.
 
 ## Displays and platforms
 
@@ -170,12 +178,9 @@ UI rendering uses tiles and configurable caches. Use `runtimeStats()`, `memorySt
 | [DynamicImageDemo](examples/07_UI/DynamicImageDemo/README.md) | Runtime image updates and ownership |
 | [MonochromeMenu](examples/07_UI/MonochromeMenu/README.md) | Monochrome drawing and key-driven menus |
 | [EpaperRefresh](examples/09_Diagnostics/EpaperRefresh/README.md) | E-paper initialization and refresh scheduling |
-| [Waveshare4B](examples/07_UI/Waveshare4B/README.md) | ST7701, GT911, and TCA9554 board configuration |
-| [WioFieldLab](examples/08_Applications/WioFieldLab/README.md) | Wio Terminal sensors, SD, infrared, and Wi-Fi application |
-| [MosaicoCameraDemo](examples/08_Applications/MosaicoCameraDemo/README.md) | ESP-Mosaico live camera preview and overlays |
 | [Graphics_Benchmark](examples/10_Performance/Graphics_Benchmark/README.md) | Drawing and transfer benchmarks |
 
-## Source layout and checks
+## Source layout
 
 | Path | Responsibility |
 | --- | --- |
@@ -186,17 +191,9 @@ UI rendering uses tiles and configurable caches. Use `runtimeStats()`, `memorySt
 | `src/Platform/` | Arduino and target-specific bus implementations |
 | `src/Fonts/` | Font declarations, decoding, glyph data, and licenses |
 | `src/UI/` | Compiled resources, View, components, input, routing, and rendering |
-| `examples/`, `tests/` | Arduino sketches and host checks |
+| `examples/` | Arduino sketches and board-specific instructions |
 
 Arduino sketches should include `<NICE_GFX.h>` before generated headers so the build tools can discover the installed library. C++ and ESP-IDF projects can include module headers such as `<Graphics/Gfx.h>`, `<Graphics/Sprite.h>`, `<Fonts/Builtin.h>`, and `<UI/View.h>` directly.
-
-Run the native e-paper host checks from the library root:
-
-```powershell
-npm run test:epaper
-```
-
-The [test guide](tests/epaper/README.md) describes Node.js and compiler requirements, protocol coverage, and test output. Validate colors, coordinates, input, and sustained refreshes on the actual hardware.
 
 ## License and attribution
 

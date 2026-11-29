@@ -171,15 +171,21 @@ int16_t NICE_GFX::drawChar(uint16_t uniCode, int32_t x, int32_t y)
   if (!_monoFont) return 0;
   const nice_gfx::MonoFont *mono = _monoFont;
   if (const nice_gfx::MonoFont *fallback = nice_gfx::detail::monoFallback(*mono, uniCode)) {
-    // Nearest-neighbor resampling to the primary font's square em keeps CJK
-    // text the same height at every integer scale, including small fonts.
+    // A fitted fallback matches the primary CJK cell and keeps its line height.
+    const int32_t cell = nice_gfx::detail::monoFallbackCell(*mono);
+    const int32_t width = cell * textsize, lineHeight = mono->height * textsize;
+    const int32_t top = ((mono->height - cell) / 2) * textsize;
+    if (y > INT32_MAX - lineHeight) return width;
+    const bool opaque = textcolor != textbgcolor;
+    if (opaque && top) fillRect(x, y, width, top, textbgcolor);
+    const int32_t bottom = lineHeight - width - top;
+    if (opaque && bottom) fillRect(x, y + top + width, width, bottom, textbgcolor);
     const uint8_t *data = nice_gfx::detail::monoGlyphExact(*fallback, uniCode);
     const nice_gfx::TextGlyph image = {data, fallback->width, fallback->height,
       nice_gfx::detail::monoStride(*fallback), fallback->bitsPerPixel == 4 ?
       nice_gfx::TextEncoding::Coverage4 : nice_gfx::TextEncoding::Rows};
-    renderTextGlyph(image, x, y, textcolor, textbgcolor, textsize, textcolor != textbgcolor,
-                    mono->height, mono->height);
-    return mono->height * textsize;
+    renderTextGlyph(image, x, y + top, textcolor, textbgcolor, textsize, opaque, cell, cell);
+    return width;
   }
   const uint8_t *data = nice_gfx::detail::monoGlyph(*mono, uniCode);
   if (!data) return 0;

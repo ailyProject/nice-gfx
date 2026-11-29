@@ -1,10 +1,10 @@
 # 编译型 HTML/CSS 触摸界面
 
-示例位于 NICE_GFX 库的标准 `examples/` 目录。使用 Arduino CLI 时，从工作区根目录运行 `arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32S3 --library nice_gfx nice_gfx/examples/07_UI/GfxTouchDemo`；在 Arduino IDE 中安装 NICE_GFX 后从示例菜单打开本例。
+在 Arduino IDE 中安装 NICE_GFX 后从示例菜单打开本例。使用 Arduino CLI 时，从 NICE_GFX 仓库根目录运行 `arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32S3 --library . examples/07_UI/GfxTouchDemo`。
 
 本例使用 XIAO ESP32S3 + Round Display（GC9A01 240×240、CHSC6X），接线来自库内已有示例。安装 NICE_GFX，Arduino IDE 选择 XIAO_ESP32S3，打开 `GfxTouchDemo.ino` 编译。
 
-当前 `ui.h` 由统一编译器生成，适配 NICE_GFX 1.0.0 / UI ABI 15。
+`ui.h` 由 NICE GFX Studio 的编译器生成，并检查当前库的 [UI 资源版本](../../../src/UI/Compiled.h)。
 
 界面包含中文文本、亮度滑块、双页滑动分页、设置路由、复选框与返回按钮；设置页可从空白左边缘右滑返回。
 
@@ -31,4 +31,4 @@ void on_brightnessChanged(void *context, nice_gfx::htmlui::Event &event) {
 
 本例使用安装到 Arduino IDE 的 NICE_GFX 库；设计器完整 ZIP 则自带 `src/nice_gfx` 运行库，两种方式使用同一份 `ui.h`。头文件采用 C++11 兼容的单例资源与硬件对象，可由多个业务 `.cpp` 引入。
 
-维护本仓库示例时，在工作区根目录运行 `node tools/generate_html_example.mjs`，它从本例的 `data/project.gfx.json` 重新生成四份源码，并恢复上述示范业务逻辑。该脚本会覆盖本仓库示例的主程序，不应用来更新你的业务工程。
+用相容版本的 Studio 导入 `data/project.gfx.json`，导出 `ui.h` 后放回示例目录。命令行也可使用 `@nice-gfx/html-ui` 的 `gfx-ui build data/project.gfx.json --out generated`，然后将 `generated/ui.h` 复制到示例目录。

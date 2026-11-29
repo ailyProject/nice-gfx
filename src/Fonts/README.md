@@ -1,6 +1,6 @@
 # 内置等宽点阵字体
 
-只需 `#include <NICE_GFX.h>`，用 `setFont()` 选择字体。主头文件包含二十二套点阵字体和四套灰度平滑字体的声明，字模在各自独立的 `.cpp` 中定义一次。没有字体启用宏、全局注册表或注册构造函数；屏幕与 Sprite 各自保存所选字体的指针，多个源文件共享同一份数据。平滑字体的选择、背景混合与空间优化见 [字体调用方法](../../docs/font.md)。像素字体来源与生成方式见 [像素字体说明](EditorFonts.md)；楷体、粗黑体、重宋体及扩展像素字库见 [扩展设备字体](ExtendedDeviceFonts.md)，包含完整许可、源码锁定和离线生成方式。
+包含 `<NICE_GFX.h>` 后用 `setFont()` 选择字体。完整声明见 [Builtin.h](Builtin.h)，下面列出常用等宽点阵字体。各字体的字模在独立的 `.cpp` 中定义，屏幕与 Sprite 各自保存所选字体的指针。灰度字模和背景混合见[文字示例](../../examples/03_Text/README.md)，字模来源及许可证见[像素字体说明](EditorFonts.md)和[扩展设备字体](ExtendedDeviceFonts.md)。
 
 | 字体对象（位于 `nice_gfx::fonts`） | 字符格 | 字形及索引字节 | 字符范围 |
 | --- | --- | ---: | --- |
@@ -31,9 +31,7 @@
 
 思源派生字体名称中的 12/16/24 是原始栅格化字号，实际字符格和 `fontHeight()` 如表所示。保留统一基线及上下伸笔画，宋体额外保留横向衬线空间，不将原字形硬裁为正方形。24px 更适合中文标题和正文；16px 黑体适合紧凑界面，复杂汉字建议选 24px。这些仍是 1 位点阵，并非运行时矢量或抗锯齿字体。
 
-![基础字体的实际点阵对比](../../docs/assets/fonts/preview.png)
-
-`GfxSansCN12` 从锁定的思源黑体轮廓字体按 12px 实际栅格化，字形保留在 12×16 字符格中，供 160×128 小屏正文使用。包含 7,540 字形、6,763 汉字，完整资源 256,360 B；导出可按界面文字取子集。原生字模和编辑器预览共用同一位图，来源哈希、OFL 声明见 [许可说明](licenses/GfxSansCN12-NOTICE.txt)。预览资源位于 `docs/assets/fonts/`，正常构建使用已提交的字模。
+`GfxSansCN12` 从锁定的思源黑体轮廓字体按 12px 实际栅格化，字形保留在 12×16 字符格中，供 160×128 小屏正文使用。包含 7,540 字形、6,763 汉字，完整资源 256,360 B；导出可按界面文字取子集。原生字模和编辑器预览共用同一位图，来源哈希、OFL 声明见 [许可说明](licenses/GfxSansCN12-NOTICE.txt)。
 
 `GfxSansLatin16/24` 从本地思源黑体字模提取 ASCII 并调整字符格，适合英文标题、计时、百分比和读数，避免直接使用中文全宽格造成数字间距过大。它们仍是等宽 1 位点阵；中文请使用对应的 `GfxSansCN` 字体。两套完整字模共 10,260 B，不改变渲染 API 或资源 ABI。源字模哈希记录在生成文件中，使用 SIL OFL 1.1；字模来源与哈希记录在字体头文件和许可声明中。
 
@@ -92,9 +90,9 @@ gfx.drawString("READY 100%", 8, 88);
 
 ## 未用字体如何裁剪
 
-编译器使用 `-ffunction-sections -fdata-sections`，链接器使用 `-Wl,--gc-sections`。Arduino 的已验证 AVR / ESP32 core 提供对应配置；自定义构建系统须启用等价的段裁剪。MSVC 主机测试使用 `/Gy /Gw /OPT:REF`。LTO 不是这个设计的必要条件。
+Arduino 的已验证 AVR / ESP32 core 用 `-ffunction-sections -fdata-sections` 和 `-Wl,--gc-sections` 移除未引用的段。自定义构建系统可启用等价的段裁剪。
 
-所有字体实现位于 `src/Fonts/Mono/GFX_Font_*.cpp`，最终 Flash 只保留可达的字体数据。Arduino、ESP-IDF 和自包含导出都直接编译这些字体文件；`npm run check` 核对库与发布目录。手动维护源文件列表时须添加所需字体实现。全部字体图样与调用方法见 [字体指南](../../docs/font.md)。
+字模编译单元位于 `src/Fonts/` 及其 `Mono/` 子目录，最终 Flash 只保留可达的字体数据。手动维护源文件列表时须加入所需字体的实现。ESP-IDF 可通过 [CMake 配置](../../CMakeLists.txt) 在编译前进一步裁剪内置字体。
 
 不要创建包含所有字体地址的可达全局表、自动注册函数，或用链接脚本 `KEEP` 保留全部字库。运行时可能被菜单选中的字体属于已引用字体，即使某次运行未选择它，也需要保留。字体级裁剪不会自动删除已选字库内没用过的汉字。
 
@@ -112,7 +110,7 @@ gfx.drawString("READY 100%", 8, 88);
 gfx.setFont(nice_gfx::fonts::ProjectCN);
 ```
 
-不引用 `UnifontCN16`，完整中文字库就不会进入固件。生成器自动保留 ASCII、去重、排序；每个字符占 34 字节（32 字节点阵 + 2 字节索引）。例如 95 个 ASCII 加 14 个汉字共 3,706 字节。增加界面文字后重新生成；源字体不存在的码点会报错。不同子集可使用不同 `--name`，在同一程序中共存。
+不引用 `UnifontCN16`，完整中文字库就不会进入固件。生成器自动保留 ASCII、去重、排序；每个字符占 34 字节（32 字节点阵 + 2 字节索引）。例如 95 个 ASCII 加 14 个汉字共 3,706 字节。增加界面文字后重新生成；源字体不存在的码点会报错。不同子集可用不同的字体对象名称，在同一程序中共存。
 
 分发子集时也须保留下面的 Unifont 授权与作者说明。
 
@@ -120,13 +118,13 @@ gfx.setFont(nice_gfx::fonts::ProjectCN);
 
 中文子集可通过编辑器的字体导出设置生成，生成字体的 `.h/.cpp` 随应用保存。
 
-生成 `ProjectSans.h`、`ProjectSans.cpp` 和 `licenses/`，代码使用 `gfx.setFont(nice_gfx::fonts::ProjectSans)`。`--font` 可换成 `GfxSansCN16` 或 `GfxSerifCN24`。自动保留 ASCII、按 Unicode 去重排序，并复制该字体的完整许可与派生说明；发布时一起保留。字符数据分别占 46、98、130 字节/字符；例如黑体 24px 的 95 个 ASCII 加 14 个中文字符只占 10,682 字节。未覆盖的码点或会被裁切的字形会报错，避免静默生成缺字。自定义名称不能与内置对象、C++ 关键字或上游保留名称 `Source` 冲突。
+以生成 `ProjectSans.h`、`ProjectSans.cpp` 和 `licenses/` 为例，代码使用 `gfx.setFont(nice_gfx::fonts::ProjectSans)`。可选择 `GfxSansCN16`、`GfxSansCN24` 或 `GfxSerifCN24`，每字符数据分别占 46、98、130 字节。黑体 24px 的 95 个 ASCII 加 14 个中文字符共 10,682 字节。分发子集时随附所选字体的完整许可与派生说明。
 
-正常 Arduino 编译无需 Python、Pillow、fontTools 或字体源文件。HTML/CSS 设计器可按组件选择这里的二十二套字库，支持继承，并以相同字模预览。例如 `font-family:GfxSansCN24; font-size:24px` 会生成对应字体引用到 `ui.h`；主程序无需另行选择字体。设计器字号使用所选原生字号的 1～7 倍，其他字号有量化提示。完整 Arduino ZIP 保留全部字库源码和许可证，便于后续只替换 `ui.h` 更换字体；未被引用的字模不会进入最终固件。
+Arduino 编译直接使用生成的 C++ 字模。NICE GFX Studio 可按组件选择字体、使用 CSS 继承，并以同一字模预览。例如 `font-family:GfxSansCN24; font-size:24px` 会在 `ui.h` 中引用对应字体。设计器字号使用所选原生字号的 1～7 倍，其他字号有量化提示。导出后若新增字体或改变子集，请重新导出项目以同步字体源码和许可证。
 
 ## 来源、授权及重现
 
-二十二套均可免费用于商业产品，分发时保留对应字体的版权及许可文件。OFL 字体及派生字模维持 OFL 1.1 许可，不单独出售字体；字体许可不要求使用它的应用程序改用 OFL。派生名称避开上游保留名称。四套扩展中文及两套像素字体的具体来源、字数、许可证和生成命令见 [扩展设备字体](ExtendedDeviceFonts.md)。其余来源如下：
+表中的字体可免费用于商业产品，分发时保留对应字体的版权及许可文件。OFL 字体及派生字模维持 OFL 1.1 许可，不单独出售字体；字体许可不要求使用它的应用程序改用 OFL。派生名称避开上游保留名称。四套扩展中文及两套像素字体的来源、字数和许可证见[扩展设备字体](ExtendedDeviceFonts.md)。其余来源如下：
 
 - Tom Thumb：Brian J. Swetland、Vassilii Khachaturov 原始小字体，Robey Pointer 改进；保留 [BSD 原始声明](licenses/TomThumb.txt)。[作者说明](https://robey.lag.net/2010/01/23/tiny-monospace-font.html)还提供 MIT / CC0 / CC-BY 3.0 授权。
 - ProFont：Carl Osterwald、Stephen C. Gilardi、Andrew Welch，[MIT 许可](licenses/ProFont-MIT.txt)，[上游来源和授权](https://github.com/olikraus/u8g2/wiki/fntgrpprofont)。
@@ -137,7 +135,7 @@ gfx.setFont(nice_gfx::fonts::ProjectCN);
 - GfxSansCN16/24：派生自 Adobe Source Han Sans CN Regular 2.005R，[完整 OFL 1.1 许可和版权](licenses/SourceHanSans-OFL-1.1.txt)，[官方固定版本](https://github.com/adobe-fonts/source-han-sans/tree/6c709ca72d3d7c46ab42ebecc1a26e7d69595a37)。转换为 1bpp 等宽单元格并裁剪字符集。
 - GfxSerifCN24：派生自 Adobe Source Han Serif CN Regular 2.003R，[完整 OFL 1.1 许可和版权](licenses/SourceHanSerif-OFL-1.1.txt)，[官方固定版本](https://github.com/adobe-fonts/source-han-serif/tree/7889f11bf31170b5d092a083b357c8c8130f89e0)。转换方式同上，保留衬线。
 
-字模的来源、版权和固定版本记录在各字体头文件及 [许可目录](licenses) 中。预览图和目录数据位于 [字体文档资源](../../docs/assets/fonts)。正常编译不下载字体，也不依赖原始 BDF/OTF 或字体生成工具。需要更新字模时，应一并更新源码、来源记录、预览与编辑器字体资源。
+字模的来源、版权和版本信息见字体源码及[许可目录](licenses)。常规编译使用已提交的字模。更新字模时同步核对来源记录和 Studio 预览资源。
 
 ## 按用途选择字体
 

@@ -118,6 +118,16 @@ class Panel : public Backend {
     return ready_?bus_.copySurfaceRows(target,y,source):Status::NotInitialized;
   }
   Status cacheFrameSource(const FrameSource &source) override {return ready_?bus_.cacheFrameSource(source):Status::NotInitialized;}
+  bool supportsScaledFrame() const override { return ready_ && bus_.supportsScaledFrame(); }
+  bool scaledFrameCompletions(uint64_t &count) const override {
+    return ready_ && bus_.scaledFrameCompletions(count);
+  }
+  Status composeScaledFrame(const ScaledFrameComposition &composition) override {
+    if (!ready_) return Status::NotInitialized;
+    if (!frameOpen_) return Status::Unsupported;
+    const auto waited = synchronize();
+    return waited == Status::Ok ? bus_.composeScaledFrame(composition) : waited;
+  }
   Status composeOpaqueFrame(const OpaqueFrameComposition &composition) override {
     if(!ready_)return Status::NotInitialized;
     if(!frameOpen_)return Status::Unsupported;

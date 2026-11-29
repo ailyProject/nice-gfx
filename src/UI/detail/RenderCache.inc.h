@@ -363,6 +363,15 @@ void clearSurfaces() {
   std::vector<int>().swap(surfaceWanted);std::vector<int>().swap(surfacePrewarm);surfaceWarmPending=false;
   snapshotSurface=previewSurface=snapshotAnimationSurface=nullptr;snapshotAnimationLayerCount=0;
 }
+PixelOrder surfacePixelOrder(uint16_t width, size_t compressedPixels) const {
+#if NICE_GFX_UI_NATIVE_CACHE_REPAIR && NICE_GFX_UI_NATIVE_SURFACES
+  if (!displayPolicy.monochrome && !compressedPixels && !(width * 2u % 64u)) return PixelOrder::Native;
+#else
+  (void)width;
+  (void)compressedPixels;
+#endif
+  return PixelOrder::Wire;
+}
 bool configureSurfaces(uint16_t *storage,size_t pixels,size_t compressedPixels) {
   if(processing||refresh->busy()||groupMotion.active||transition.active||backAnimation.active)return false;
   if(!storage&&!pixels&&!compressedPixels){clearSurfaces();return true;}
@@ -377,9 +386,7 @@ bool configureSurfaces(uint16_t *storage,size_t pixels,size_t compressedPixels) 
     if(begin<other+capacity*sizeof(uint16_t)&&other<end)return false;
   }
   clearSurfaces();
-#if NICE_GFX_UI_NATIVE_CACHE_REPAIR && NICE_GFX_UI_NATIVE_SURFACES
-  if(!displayPolicy.monochrome&&!compressedPixels&&!(page().width*2u%64u))cacheOrder=PixelOrder::Native;
-#endif
+  cacheOrder=surfacePixelOrder(page().width,compressedPixels);
   const size_t count=std::min<size_t>(project->count,(pixels-compressedPixels)/perPage);
   surfaces.resize(count);surfacePixels=count*perPage+compressedPixels;surfaceStats.capacityPages=count;
   surfaceWanted.reserve(count);surfacePrewarm.reserve(project->count);surfaceWarmPending=true;
@@ -533,6 +540,17 @@ void warmSurfaceTile(uint32_t now,bool allowDirty=false) {
     // already has next-sample damage. Never replace that page's last presented
     // cache underneath its pending ordinary refresh.
     if(allowDirty&&refresh->dirty()&&index==history.back())continue;
+    // An idle surface-cache pass may inspect every tab in a group. Leave
+    // file-backed pages cold until navigation or an explicit prewarm request.
+    if(externalMedia&&index!=history.back()&&std::find(surfacePrewarm.begin(),surfacePrewarm.end(),index)==surfacePrewarm.end()){
+      const auto &p=project->pages[index];
+      bool fileBacked=false;
+      for(uint16_t i=0;i<p.count&&!fileBacked;++i){
+        const auto *m=pages[index].empty()?p.nodes[i].media:media(p.nodes[i],pages[index][i]);
+        fileBacked=m&&mediaExternal(*m);
+      }
+      if(fileBacked)continue;
+    }
     initializePage(uint16_t(index));const PageDesc &p=project->pages[index];auto &state=pages[index];
     if(surfaceReady(index,true)){
       // A normal frame may repair the retained key while its replacement is

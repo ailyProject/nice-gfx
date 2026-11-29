@@ -76,6 +76,17 @@ class RefreshScheduler {
   void invalidateAll() {
     if (panel_) invalidate(DirtyRect(0, 0, panel_->width(), panel_->height()));
   }
+  // Layout transactions run between frames and supersede damage in the old axes.
+  bool rebindDisplay(NICE_GFX &display) {
+    if (busy()) return false;
+    Backend *next = detail::DisplayAccess::panel(display);
+    if (!next || !next->ready()) return false;
+    panel_ = next;
+    work_.clear();
+    pending_.clear();
+    invalidateAll();
+    return true;
+  }
   // Physical output only: rectangular logical pixels remain the default.
   // The round mask includes a two-pixel margin around the nominal panel circle.
   bool configureCircularClip(bool enabled) {

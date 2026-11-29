@@ -1,25 +1,24 @@
 # Wio Field Lab / 随身观察仪
 
-Wio Terminal 的独立完整应用示例。打开 [WioFieldLab.ino](WioFieldLab.ino) 即可编译上传；界面、图片、字体子集和业务代码均已包含，无需安装或运行 nice_gfx_editor。
+Wio Terminal 的独立应用示例。界面、图片、字体子集和业务代码随 [WioFieldLab.ino](WioFieldLab.ino) 提供。
 
 应用包含七页界面、透明绿叶素材、局部动效和首页右对齐布局。单块 320×16 RGB565 绘图缓冲占 10240 字节，无需 PSRAM 或整屏缓存。
 
 ## 安装与运行
 
-1. 将当前 NICE_GFX 库安装到 Arduino 草图目录的 `libraries` 下。
-2. 安装 **Seeed SAMD Boards 1.8.6**，选择 **Seeeduino Wio Terminal**，FQBN 为 `Seeeduino:samd:seeed_wio_terminal`。
-3. 默认启用 SD、Wi-Fi 和 IR，安装 `Seeed Arduino rpcWiFi@1.1.0` 及其依赖，以及 `IRremote@4.4.1`。rpcWiFi 的依赖包括 Seeed Arduino FS、SFUD、rpcUnified 和 mbedtls。
-4. 从 Arduino IDE 的 NICE_GFX 示例菜单打开 `08_Applications → WioFieldLab`，或直接打开本目录的 `WioFieldLab.ino`，编译上传。板载屏幕、传感器、按键和红外无需外接线。
-5. 串口波特率为 **115200**。复制整个 `WioFieldLab` 文件夹到其他草图目录也能编译，仍需安装 NICE_GFX 与启用功能所需的库。
+1. 在 Arduino IDE 中安装本仓库版本的 NICE_GFX。在开发板管理器中安装 **Seeed SAMD Boards 1.8.6**，选择 **Seeeduino Wio Terminal**。
+2. 在库管理器中安装 `Seeed Arduino rpcWiFi@1.1.0`、`IRremote@4.4.1` 及其依赖。已验证的依赖版本为 `Seeed Arduino FS@2.1.5`、`Seeed Arduino SFUD@2.0.2`、`Seeed Arduino rpcUnified@2.1.4` 和 `Seeed_Arduino_mbedtls@3.0.2`。
+3. 打开 [WioFieldLab.ino](WioFieldLab.ino)，点击 **验证**。如需复制示例，复制整个 `WioFieldLab` 文件夹。连接板卡、选择串口，然后点击 **上传**。串口监视器使用 **115200** 波特率。
 
-从工作区根目录使用 Arduino CLI：
+已安装相同库的 Arduino CLI 也可以直接编译。在 `WioFieldLab` 文件夹内运行：
 
-```powershell
-arduino-cli compile --fqbn Seeeduino:samd:seeed_wio_terminal --library nice_gfx nice_gfx/examples/08_Applications/WioFieldLab
-arduino-cli upload --fqbn Seeeduino:samd:seeed_wio_terminal -p COM12 nice_gfx/examples/08_Applications/WioFieldLab
+```sh
+arduino-cli compile --fqbn Seeeduino:samd:seeed_wio_terminal .
 ```
 
-将 COM12 改为设备实际端口。修改 [Config.h](Config.h) 可关闭 `WIO_ENABLE_SD`、`WIO_ENABLE_WIFI`、`WIO_ENABLE_IR`；三个开关均设为 `0` 时，只需 NICE_GFX 和 Seeed SAMD 核心即可编译实时仪表。生成资源需要支持 UI ABI 17 与透明色键的当前 NICE_GFX 库。
+页面、图片和字体已经导出到 [ui.h](ui.h)。[WioUiRuntime.cpp](WioUiRuntime.cpp) 为板载 ILI9341 选择分块绘图，并使用实体按键输入。SD、Wi-Fi 和 IR 默认全部启用，可通过 [Config.h](Config.h) 调整。
+
+使用上述版本及板卡默认编译设置，完整应用的 `.bin` 为 501,904 字节，应用分区为 507,904 字节。
 
 ## 页面与操作
 
@@ -42,6 +41,7 @@ arduino-cli upload --fqbn Seeeduino:samd:seeed_wio_terminal -p COM12 nice_gfx/ex
 | `WioFieldLab.ino` | 标准 Arduino 入口 |
 | `FieldLab.h` | 传感器、记录、红外、无线与界面业务 |
 | `ui.h` | 已编译界面、字体、图标与透明 RGB565 素材 |
+| `WioUi.h` / `WioUiRuntime.cpp` | 将导出的界面接入板载 SPI 屏和实体按键所用的运行库 |
 | `Hardware.h` | 显示预设、旋转、按键与 16 行缓冲 |
 | `ButtonAdapter.h` / `TouchAdapter.h` | 按键去抖、焦点与刷新调度 |
 | `Buzzer.h` | 蜂鸣器初始化保护，避免首次发声前调用 noTone 卡死 |
@@ -67,6 +67,6 @@ Wi-Fi 仅手动请求时异步扫描，期间仍可采样和切页；完成、�
 
 ## 维护与素材
 
-`data/project.gfx-project.json` 可选导入 nice_gfx_editor 编辑；当前固件直接使用本地 `ui.h`，编译和运行均不访问编辑器。编辑器仓库的 `scripts/export-wio-project.mjs` 可重新同步界面，修改时保留业务元素 ID 和回调。
+可将 `data/project.gfx-project.json` 导入 NICE GFX Studio，重新导出 `ui.h` 时保留业务元素 ID、回调和字体子集选项。
 
-叶子/芯片为生成图的透明 RGB565 切图，12544 个像素中有 8470 个透明像素，仅增加两字节共享色键。Seeed 字标来自官方 [品牌素材](https://files.seeedstudio.com/wiki/Seeed_Studio_LOGO.zip)，保留比例和留白；商标属于其所有者，本示例不是 Seeed 官方应用。
+首页叶片使用 85×93 的 RGB565 色键图，7,905 个像素中有 3,831 个透明像素。导出前裁去全透明外边，保留原有位置和动画轨迹，节省 9,278 字节 Flash。Seeed 字标来自官方 [品牌素材](https://files.seeedstudio.com/wiki/Seeed_Studio_LOGO.zip)，保留比例和留白；商标属于其所有者，本示例不是 Seeed 官方应用。

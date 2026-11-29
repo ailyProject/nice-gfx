@@ -9,10 +9,10 @@
 
 该示例不下载文件，不内置 JPEG/PNG 解码器，也不保证实际屏幕达到某个帧率。View 负责图片状态、分块绘制及在途帧所有权；下载/解码由应用实现。
 
-在已安装新版 NICE_GFX 库的 Arduino 环境打开 DynamicImageDemo.ino。工程源保存在 data/project.gfx.json，可导入设计器。复现生成文件：
+在已安装当前 NICE_GFX 库的 Arduino 环境打开 `DynamicImageDemo.ino`。工程源 `data/project.gfx.json` 可导入 NICE GFX Studio。也可以在示例目录用相容版本的 `@nice-gfx/html-ui` 编译器重新生成界面资源。
 
 ```powershell
-node tools/generate_dynamic_image_example.mjs
+gfx-ui build data/project.gfx.json --out generated
 ```
 
-详见 [动态图片 API 与内存契约](../../../docs/DynamicImages.md)。
+将 `generated/ui.h` 复制到示例目录。图片状态和内存所有权参见 [UI 运行库说明](../../../src/UI/README.md#dynamic-and-file-backed-images)。

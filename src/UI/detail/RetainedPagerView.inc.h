@@ -41,7 +41,7 @@ bool pagerCacheOrdinaryNode(const PageDesc &p,const RetainedVector<State> &value
 bool pagerCachePaneTranslation(const PageDesc &p,const RetainedVector<State> &values,int pager,int node) const {
   const auto &dynamic=values[node].dynamic;
   if(!dynamic||dynamic->styleOverride||!dynamic->boundsOverride||
-     dynamic->width!=p.nodes[node].rect.width||dynamic->height!=p.nodes[node].rect.height)return false;
+     dynamic->width!=authoredRect(p,node).width||dynamic->height!=authoredRect(p,node).height)return false;
   int pane=node;
   while(values[pane].parent!=NoParent&&values[pane].parent!=pager)pane=values[pane].parent;
   // The direct pane still has the compiled stride and clip. Dynamic tiles

@@ -1,6 +1,6 @@
 # Graphics_Benchmark：综合绘图与 UI 性能测试
 
-九个场景、统计和 UI 调度共用于原生 [ESP-IDF 对照示例](../../../../nice_gfx_idf_examples/examples/34_graphics_benchmark/README.md)。核心逻辑和测量参数位于 `BenchmarkApp.h`，Arduino 的计时、串口和内存接口由 `BenchmarkPlatformArduino.h` 提供。
+原生 [ESP-IDF 对照示例](https://github.com/ailyProject/nice-gfx-idf-examples/tree/0ccbecdb87f1fa25d7e3e0b86ce40ec1b671b401/examples/34_graphics_benchmark) 共用九个场景、统计和 UI 调度。核心逻辑和测量参数位于 `BenchmarkApp.h`，Arduino 的计时、串口和内存接口由 `BenchmarkPlatformArduino.h` 提供。
 
 从 Arduino IDE 的 **NICE_GFX → 10_Performance → Graphics_Benchmark** 打开。
 示例自动运行九个场景，在屏幕底部显示完成帧 FPS、累计帧数、平均/P95/最大帧间隔、
@@ -24,16 +24,15 @@
   示例中的外接 XPT2046 接法不代表 CH13613 自带该控制器。
   真实触摸可用于 widgets/transitions 场景；自动 pointer input 场景独占指针。
 
-在工作区根目录编译（替换开发板 FQBN）：
+在库仓库根目录运行以下命令，FQBN 按开发板替换。
 
 ```powershell
-arduino-cli compile --fqbn esp32:esp32:esp32s3 --library nice_gfx "nice_gfx/examples/10_Performance/Graphics_Benchmark"
+arduino-cli compile --fqbn esp32:esp32:esp32s3 --library . examples/10_Performance/Graphics_Benchmark
 ```
 
-Wio Terminal 使用 `Seeeduino:samd:seeed_wio_terminal` 编译。
-`tools/wio-terminal-test.ps1 -Mode Benchmark -Rounds 3` 自动烧录、采集三轮并保存串口记录，
-默认旋转 3（320×240），可用 `-Rotation` 修改。SAMD SPI 后端保持同步提交模式；
-底层 Seeed SPI core 可使用同步 DMA，这与公开的异步提交能力是不同指标。
+Wio Terminal 使用 `Seeeduino:samd:seeed_wio_terminal` 编译，可在
+`BenchmarkApp.h` 将 `kRotation` 设为 3（320×240）。SAMD SPI 后端同步提交，
+Seeed SPI core 可在该路径中使用 DMA。
 64 位计数先转为十进制字符串，兼容 Seeed 工具链的 newlib-nano 格式化实现。
 
 上传后以 **115200 baud** 打开串口。单字符命令无需换行：

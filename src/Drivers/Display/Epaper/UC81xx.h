@@ -7,9 +7,9 @@
 namespace nice_gfx {
 namespace uc81xx {
 
-// Original protocol implementation from UltraChip register descriptions; see
-// docs/epaper-uc-sources.md. Only monochrome, OTP-waveform, full updates are
-// supported. The caller owns reset, power sequencing and active-low BUSY_N.
+// Original protocol implementation from UltraChip register descriptions.
+// Only monochrome, OTP-waveform, full updates are supported.
+// The caller owns reset, power sequencing and active-low BUSY_N.
 // Call configuration after hardware reset and the required reset recovery.
 // Transport command()/data() must consume their payload before returning.
 

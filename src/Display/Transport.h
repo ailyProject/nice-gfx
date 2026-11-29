@@ -69,6 +69,19 @@ struct FrameSource {
     :pixels(image),owner(identity),revision(version){}
 };
 
+// Scale the background by factor/divisor, then copy opaque overlay rectangles
+// from their corresponding logical coordinates. Both sources are borrowed
+// until composeScaledFrame returns. An empty targetRegion denotes the display.
+struct ScaledFrameComposition {
+  FrameSource background, overlay;
+  const DirtyRect *areas = nullptr;
+  size_t areaCount = 0;
+  uint8_t factor = 2;
+  DirtyRect targetRegion{};
+  bool paintOverlay = true;
+  uint8_t divisor = 1;
+};
+
 // Optional synchronous full-screen composition from immutable full logical
 // pictures. The foreground ROI is opaque and samples sourceX/sourceY; pixels
 // outside it use background blended against black with backgroundKeep. Color
@@ -229,6 +242,10 @@ class Transport {
 #if NICE_GFX_P4_NATIVE_PRESENTATION_OPAQUE_FILL
   virtual NativeStageTransfer fillNativeDrawing(const NativeDrawingLease &,const NativeFramebuffer &,const DirtyRect &,uint16_t)noexcept{return {};}
 #endif
+  virtual bool supportsScaledFrame() const { return false; }
+  // If supplied, counts completed scaled presentations on the physical scanout.
+  virtual bool scaledFrameCompletions(uint64_t &) const { return false; }
+  virtual Status composeScaledFrame(const ScaledFrameComposition &) { return Status::Unsupported; }
   virtual Status composeOpaqueFrame(const OpaqueFrameComposition &) { return Status::Unsupported; }
   virtual PixelView previousAtomicRgbPixels() const { return {nullptr, 0}; }
   virtual bool copyPreviousAtomicRgb(const DirtyRect &,int32_t,int32_t) { return false; }

@@ -1,4 +1,4 @@
-// Included by GFX_UI.cpp after View::Impl, inside nice_gfx::htmlui.
+// Included by View.cpp after View::Impl, inside nice_gfx::htmlui.
 // These APIs update retained native state; they never parse HTML or CSS.
 namespace {
 #ifndef NICE_GFX_UI_SOLID_TRANSLATION_DAMAGE
@@ -7,10 +7,6 @@ namespace {
 
 bool sameDynamicRect(Rect a,Rect b) {
   return a.x==b.x&&a.y==b.y&&a.width==b.width&&a.height==b.height;
-}
-bool validDynamicRect(Rect r) {
-  return r.width>=0&&r.height>=0&&r.x>=-32768&&r.y>=-32768&&
-    int64_t(r.x)+r.width<=32767&&int64_t(r.y)+r.height<=32767;
 }
 bool sameDynamicStyle(const Style &a,const Style &b) {
   return a.background==b.background&&a.color==b.color&&a.borderColor==b.borderColor&&
@@ -26,7 +22,7 @@ template<class Runtime> bool dynamicDescendant(const Runtime &s,int child,int an
   return false;
 }
 template<class Runtime> bool validDynamicBounds(Runtime &s,int index,Rect r) {
-  if(!validDynamicRect(r))return false;
+  if(!detail::validNodeRect(r))return false;
   const auto &page=s.page();const auto &state=s.state();const Rect old=s.layoutRect(page,state,index);
   // A pager owns an authored page stride. Runtime resizing would also require
   // rebuilding every direct page's geometry, so this API only moves pagers.
@@ -64,7 +60,7 @@ struct TranslationDamage {
 
 #if NICE_GFX_UI_SOLID_TRANSLATION_DAMAGE
 Rect horizontalDamageBounds(Rect bounds,int32_t dx) {
-  const int32_t distance=std::abs(dx);
+  const int32_t distance=(std::abs)(dx);
   return {bounds.x+std::min<int32_t>(0,dx),bounds.y,bounds.width+distance,bounds.height};
 }
 
@@ -117,7 +113,7 @@ template<class Runtime>
 bool planTranslationDamage(Runtime &s,int index,Rect before,Rect after,TranslationDamage &plan) {
   const int32_t dx=after.x-before.x;
   if(!dx||before.y!=after.y||before.width!=after.width||before.height!=after.height||
-     before.width<=0||before.height<=0||std::abs(dx)>before.width/4||
+     before.width<=0||before.height<=0||(std::abs)(dx)>before.width/4||
      s.displayPolicy.monochrome||s.displayPolicy.slowRefresh||s.refresh->busy()||
      s.transition.active||s.groupMotion.active||s.backPrepared||s.backAnimation.active||
      s.softInput.visible||s.keyInput||s.focusStyleCount||s.menuMotionConfigured||
@@ -143,7 +139,7 @@ bool planTranslationDamage(Runtime &s,int index,Rect before,Rect after,Translati
   const Rect clip=s.clip(page,state,index);
   const Rect area=intersect(horizontalDamageBounds(before,dx),clip);
   const Rect common=intersect({std::max(before.x,after.x)+margin,before.y,
-                              before.width-2*margin-std::abs(dx),before.height},area);
+                              before.width-2*margin-(std::abs)(dx),before.height},area);
   if(common.width<=0||common.height<=0)return false;
   plan.count=size_t(raster_occlusion::strips(area,common,plan.areas));
   const size_t firstInk=plan.count;
@@ -216,12 +212,12 @@ Style View::style(Id id) const {
 }
 bool View::setBounds(Id id,Rect rect) {
   auto &s=*impl_;const int index=s.find(id);if(index<0||!validDynamicBounds(s,index,rect))return false;
-  const auto &node=s.page().nodes[index];const Rect current=s.layoutRect(s.page(),s.state(),index);
+  const Rect authored=s.authoredRect(s.page(),index);const Rect current=s.layoutRect(s.page(),s.state(),index);
   if(sameDynamicRect(current,rect))return true;
   auto next=nextDynamicNode(s,index);
   next->offsetX+=(rect.x-current.x);next->offsetY+=(rect.y-current.y);
   next->width=rect.width;next->height=rect.height;
-  next->boundsOverride=next->offsetX||next->offsetY||rect.width!=node.rect.width||rect.height!=node.rect.height;
+  next->boundsOverride=next->offsetX||next->offsetY||rect.width!=authored.width||rect.height!=authored.height;
 #if NICE_GFX_UI_SOLID_TRANSLATION_DAMAGE
   TranslationDamage translation;
   if(planTranslationDamage(s,index,current,rect,translation)){
@@ -256,7 +252,8 @@ bool View::setBounds(Id id,Rect bounds,const BoundsUpdate *children,size_t count
     auto next=nextDynamicNode(s,node);
     next->offsetX+=target.x-previous.x;next->offsetY+=target.y-previous.y;
     next->width=target.width;next->height=target.height;
-    next->boundsOverride=next->offsetX||next->offsetY||target.width!=page.nodes[node].rect.width||target.height!=page.nodes[node].rect.height;
+    const Rect authored=s.authoredRect(page,node);
+    next->boundsOverride=next->offsetX||next->offsetY||target.width!=authored.width||target.height!=authored.height;
     changes[i]=std::move(next);changed=true;
   }
   if(!changed)return true;
@@ -277,7 +274,7 @@ bool View::resetBounds(Id id) {
   auto &s=*impl_;const int index=s.find(id);if(index<0)return false;
   const auto &current=s.state()[index].dynamic;if(!current||!current->boundsOverride)return true;
   Rect restored=s.layoutRect(s.page(),s.state(),index);restored.x-=current->offsetX;restored.y-=current->offsetY;
-  restored.width=s.page().nodes[index].rect.width;restored.height=s.page().nodes[index].rect.height;
+  const Rect authored=s.authoredRect(s.page(),index);restored.width=authored.width;restored.height=authored.height;
   if(!validDynamicBounds(s,index,restored))return false;
   auto next=nextDynamicNode(s,index);next->boundsOverride=false;next->offsetX=next->offsetY=0;
   commitDynamicNode(*this,s,index,next);return true;
@@ -313,7 +310,8 @@ bool View::layoutChildren(Id id,LayoutAxis axis,int32_t gap,bool resizeContainer
     if(!validDynamicBounds(s,i,child))return false;
     if(!sameDynamicRect(child,current)) {
       auto next=nextDynamicNode(s,i);next->offsetX+=child.x-current.x;next->offsetY+=child.y-current.y;next->width=child.width;next->height=child.height;
-      next->boundsOverride=next->offsetX||next->offsetY||child.width!=page.nodes[i].rect.width||child.height!=page.nodes[i].rect.height;
+      const Rect authored=s.authoredRect(page,i);
+      next->boundsOverride=next->offsetX||next->offsetY||child.width!=authored.width||child.height!=authored.height;
       changes.push_back({i,next});
     }
     ++visibleCount;cursor+=(horizontal?child.width:child.height)+int64_t(gap);
@@ -330,7 +328,8 @@ bool View::layoutChildren(Id id,LayoutAxis axis,int32_t gap,bool resizeContainer
   // intermediate layout from starting a render, even inside event callbacks.
   if(resizeContainer&&!sameDynamicRect(parent,resized)) {
     auto next=nextDynamicNode(s,index);next->width=resized.width;next->height=resized.height;
-    next->boundsOverride=next->offsetX||next->offsetY||resized.width!=page.nodes[index].rect.width||resized.height!=page.nodes[index].rect.height;
+    const Rect authored=s.authoredRect(page,index);
+    next->boundsOverride=next->offsetX||next->offsetY||resized.width!=authored.width||resized.height!=authored.height;
     changes.push_back({index,next});
   }
   if(changes.empty())return true;

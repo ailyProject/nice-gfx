@@ -8,7 +8,7 @@
 
 NICE_GFX 是支持彩色屏、单色显示和电子纸的 Arduino / ESP-IDF 图形库。显示对象在构造时接收引脚与配置，提供图元、UTF-8 文字、离屏 Sprite、触摸和局部刷新；部分平台使用 DMA 或 PIO 加速传输。
 
-配套 NICE GFX Studio 将 HTML/CSS 界面编译为原生 C++ 资源 `ui.h`。运行库负责组件、输入、动画、路由和分块绘制，应用代码负责数据、回调与硬件操作。
+配套 NICE GFX Studio 将其支持的 HTML/CSS 子集编译为原生 C++ 资源 `ui.h`。运行库负责组件、输入、动画、路由和分块绘制，应用代码负责数据、回调与硬件操作。
 
 - [快速开始](#快速开始)
 - [显示设备与平台](#显示设备与平台)
@@ -16,14 +16,14 @@ NICE_GFX 是支持彩色屏、单色显示和电子纸的 Arduino / ESP-IDF 图�
 - [设计器界面](#设计器界面)
 - [资源要求](#资源要求)
 - [文档与示例](#文档与示例)
-- [源码布局与检查](#源码布局与检查)
+- [源码布局](#源码布局)
 - [协议与使用声明](#协议与使用声明)
 
 ## 快速开始
 
 ### Arduino
 
-1. 将 `NICE_GFX` 文件夹放入 Arduino 草图目录的 `libraries/`，安装所用开发板的 Arduino core。
+1. 将 `NICE_GFX` 文件夹放入 Arduino 草图簿的 `libraries/`，安装所用开发板的 Arduino core。
 2. 从 IDE 示例菜单打开 [Hello_Display](examples/01_Basics/Hello_Display/Hello_Display.ino)。
 3. 修改草图内的 `Hardware.h`，核对显示类型、引脚、旋转和背光，再编译上传。
 
@@ -52,9 +52,17 @@ void loop() {}
 
 ### ESP-IDF
 
-将本库放入工程的 `components/nice_gfx/`，或通过 `EXTRA_COMPONENT_DIRS` 指向本库目录。使用 C++ 源文件和 `extern "C" void app_main()` 入口。[组件 CMake 文件](CMakeLists.txt) 选择原生 ESP32 后端与 C++17，直接使用 IDF 驱动、GPIO、计时和内存接口。
+将本库放入工程的 `components/nice_gfx/`，或通过 `EXTRA_COMPONENT_DIRS` 指向本库目录。使用 C++ 源文件和 `extern "C" void app_main()` 入口，并在应用组件的 `REQUIRES` 列表中声明本库组件。[组件 CMake 文件](CMakeLists.txt) 选择原生 ESP32 后端与 C++17。SDK 版本、目标芯片、接线和构建命令见 [ESP-IDF 示例工程](https://github.com/ailyProject/nice-gfx-idf-examples)。
 
-默认 `full` 构建配置包含绘图、内置字体和 UI。`NICE_GFX_BUILD_PROFILE` 还可选择 `graphics` 和 `minimal`；字体与 UI 的源文件选择同样在该 CMake 文件中配置。
+可在 CMake 工程中设置 `NICE_GFX_BUILD_PROFILE`，也可通过 `idf.py` 的 `-D` 参数传入。
+
+| 配置 | 默认编译内容 |
+| --- | --- |
+| `full`（默认） | 绘图、内置字体和编译型 UI |
+| `graphics` | 绘图和内置字体 |
+| `minimal` | 绘图 |
+
+可用 `NICE_GFX_ENABLE_UI` 和 `NICE_GFX_ENABLE_FONTS` 覆盖默认值。启用内置字体后，可将 `NICE_GFX_FONT_SOURCES` 设为由 [Builtin.h](src/Fonts/Builtin.h) 中的字体对象名组成的 CMake 列表，或设为 `NONE` 以排除全部内置字模。
 
 ## 显示设备与平台
 
@@ -170,12 +178,9 @@ UI 采用分块绘制和可配置缓存。可通过 `runtimeStats()`、`memorySt
 | [DynamicImageDemo](examples/07_UI/DynamicImageDemo/README.md) | 运行时图片更新与所有权 |
 | [MonochromeMenu](examples/07_UI/MonochromeMenu/README.md) | 单色绘图与按键菜单 |
 | [EpaperRefresh](examples/09_Diagnostics/EpaperRefresh/README.md) | 电子纸初始化与刷新调度 |
-| [Waveshare4B](examples/07_UI/Waveshare4B/README.md) | ST7701、GT911 与 TCA9554 板级配置 |
-| [WioFieldLab](examples/08_Applications/WioFieldLab/README.md) | Wio Terminal 传感器、SD、红外与 Wi-Fi 应用 |
-| [MosaicoCameraDemo](examples/08_Applications/MosaicoCameraDemo/README.md) | ESP-Mosaico 摄像头实时预览与叠加绘制 |
 | [Graphics_Benchmark](examples/10_Performance/Graphics_Benchmark/README.md) | 绘图与传输性能测试 |
 
-## 源码布局与检查
+## 源码布局
 
 | 路径 | 职责 |
 | --- | --- |
@@ -189,7 +194,6 @@ UI 采用分块绘制和可配置缓存。可通过 `runtimeStats()`、`memorySt
 | `examples/` | Arduino 草图 |
 
 Arduino 草图应先包含 `<NICE_GFX.h>`，再包含生成头文件，以便构建工具发现已安装的库。C++ 与 ESP-IDF 工程可直接使用 `<Graphics/Gfx.h>`、`<Graphics/Sprite.h>`、`<Fonts/Builtin.h>`、`<UI/View.h>` 等模块头。
-
 
 ## 协议与使用声明
 

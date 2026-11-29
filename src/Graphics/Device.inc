@@ -6,6 +6,19 @@ NICE_GFX::NICE_GFX(nice_gfx::Backend &panel) : NICE_GFX(panel.width(), panel.hei
 
 NICE_GFX::~NICE_GFX() { if (_panel) _panel->finish(); }
 
+nice_gfx::Status NICE_GFX::selectBackend(nice_gfx::Backend &panel) {
+  using nice_gfx::Status;
+  if (!panel.ready()) return _runtimeStatus = Status::NotInitialized;
+  if (_writeDepth || (_panel && (_panel->busy() || _panel->frameOpen())) ||
+      panel.busy() || panel.frameOpen()) return _runtimeStatus = Status::Busy;
+  _panel = &panel;
+  rotation = panel.rotation();
+  _width = panel.width();
+  _height = panel.height();
+  resetViewport();
+  return _runtimeStatus = Status::Ok;
+}
+
 NICE_GFX::NICE_GFX(int16_t w, int16_t h)
 {
   _init_width  = _width  = w;

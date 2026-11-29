@@ -127,6 +127,10 @@ class Backend {
 #if NICE_GFX_P4_NATIVE_PRESENTATION_OPAQUE_FILL
   virtual NativeStageTransfer fillNativeDrawing(const NativeDrawingLease &,const NativeFramebuffer &,const DirtyRect &,uint16_t)noexcept{return {};}
 #endif
+  virtual bool supportsScaledFrame() const { return false; }
+  // If supplied, counts completed scaled presentations on the physical scanout.
+  virtual bool scaledFrameCompletions(uint64_t &) const { return false; }
+  virtual Status composeScaledFrame(const ScaledFrameComposition &) { return Status::Unsupported; }
   virtual Status composeOpaqueFrame(const OpaqueFrameComposition &) { return Status::Unsupported; }
   // Optional opaque horizontal Pager presentation. Warm an immutable logical
   // source band while no transaction is open. A successful composition

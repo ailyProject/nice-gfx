@@ -55,4 +55,4 @@ MISO 不连接。模块没有 CS 引脚时，把 `Hardware.h` 中 `CI130X_TFT_CS
 
 `FILL` 日志为 `BENCH fillPixels=57600 pixelBytes=115200 us=... status=...`；只计蓝色填充本身，随后恢复静态界面的绘制时间单独排除。115200 B 仅为 RGB565 像素载荷，不包含地址窗口、命令与 CS/DC 切换，也不是整机 RAM 用量。
 
-该示例仅做屏幕显示；没有启用语音、麦克风、Serial1、SD 或其他共用引脚外设。CI130X 通用编译说明见 [CI130X.md](../../../docs/CI130X.md)。
+该示例只启用显示外设。软件 SPI 实现和编译选项见 [CI13XX 平台说明](../../../src/Platform/CI13XX/README.md)。

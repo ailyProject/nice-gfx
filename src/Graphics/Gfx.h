@@ -158,6 +158,8 @@ class NICE_GFX : public nice_gfx::PrintBase { friend class GFX_Sprite; // Sprite
   // After begin(), switch the backlight or set its level (0..255). Off remembers the level.
   nice_gfx::Status setBacklight(bool enabled);
   nice_gfx::Status setBrightness(uint8_t level);
+  // Transient attenuation relative to the user's saved brightness.
+  nice_gfx::Status setBacklightScale(uint8_t scale);
   // Optional device controls report Unsupported on backends without the feature.
   // Call after View::finish(); an in-flight frame is never interrupted.
   nice_gfx::Status setPowerSave(bool enabled) {if(!_panel)return _runtimeStatus=nice_gfx::Status::NotInitialized;if(_panel->busy()||_panel->frameOpen())return _runtimeStatus=nice_gfx::Status::Busy;return _runtimeStatus=_panel->powerSave(enabled);}
@@ -541,6 +543,7 @@ class NICE_GFX : public nice_gfx::PrintBase { friend class GFX_Sprite; // Sprite
     WriteScope &operator=(const WriteScope &) = delete;
   };
   explicit NICE_GFX(nice_gfx::Backend &panel); // Internal facade binding only.
+  nice_gfx::Status selectBackend(nice_gfx::Backend &panel);
   NICE_GFX(int16_t width, int16_t height); // Offscreen renderer, used by Sprite.
 
   // Font decoding is shared; virtual fillRect supplies the memory span target.

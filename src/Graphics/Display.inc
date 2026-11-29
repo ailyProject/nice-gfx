@@ -73,6 +73,10 @@ nice_gfx::Status NICE_GFX::setBrightness(uint8_t level) {
   if (_runtimeStatus == Status::Ok) _brightness = level;
   return _runtimeStatus;
 }
+nice_gfx::Status NICE_GFX::setBacklightScale(uint8_t scale) {
+  if (!backlightReady()) return nice_gfx::Status::NotInitialized;
+  return _backlight.write(_backlightEnabled ? (uint16_t(_brightness) * scale + 127) / 255 : 0);
+}
 nice_gfx::Status NICE_GFX::flush(int32_t x, int32_t y, nice_gfx::PixelView view, bool async) {
   if (!_panel) return _runtimeStatus = nice_gfx::Status::NotInitialized;
   return _runtimeStatus = _panel->flush(x, y, view, async);

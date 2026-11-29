@@ -241,7 +241,7 @@ bool startBehaviorState(BehaviorState &b,int32_t initialProgress=-1) {
     if(!reopening)b.savedFocus=systemChromePanel==node&&systemChromePage==history.back()?systemChromeSavedFocus:(focusNode>=0?page().nodes[focusNode].id:0);
     if(b.desc.kind==BehaviorKind::Editor&&behaviorOwner){
       b.originalValue=behaviorOwner->value(b.desc.target);
-      const char *text=behaviorOwner->text(b.desc.target);b.originalText=text?text:"";
+      const char *text=behaviorOwner->sourceText(b.desc.target);b.originalText=text?text:"";
     }
     if(!reopening)b.full=rect(node);b.open=true;b.closing=false;b.motionElapsed=0;
     if(!reopening)b.motionAxis.snap(behaviorAnimated(b)?std::max<int32_t>(0,initialProgress):1024);
@@ -303,7 +303,7 @@ void resetPageBehaviors() {
   for(auto &b:behaviors){
     if(b.page==behaviorPage){
       if(behaviorPanel(b))for(uint16_t node=0;node<project->pages[b.page].count;++node)if(project->pages[b.page].nodes[node].id==b.desc.id){pages[b.page][node].flags|=Hidden;if(b.desc.motion==DialogMotion::Spring)pages[b.page][node].animationY=0;}
-      if(b.open&&b.running&&b.desc.kind==BehaviorKind::Editor)for(uint16_t node=0;node<project->pages[b.page].count;++node)if(project->pages[b.page].nodes[node].id==b.desc.target){pages[b.page][node].value=b.originalValue;pages[b.page][node].text.set(b.originalText.c_str());}
+      if(b.open&&b.running&&b.desc.kind==BehaviorKind::Editor)for(uint16_t node=0;node<project->pages[b.page].count;++node)if(project->pages[b.page].nodes[node].id==b.desc.target){pages[b.page][node].value=b.originalValue;setLocalizedText(pages[b.page][node],b.originalText.c_str());}
       b.running=b.paused=b.pending=b.open=b.started=b.closing=b.dragging=false;++b.revision;
     }
     if(b.page==next&&!b.started&&(b.desc.flags&BehaviorAutoStart)){b.pending=true;b.running=true;}

@@ -12,6 +12,10 @@
 #include "../../Drivers/Display/ST7789_Square.h"
 #include "../../Drivers/Display/CH13613.h"
 #include "BoardHardware.h"
+#if defined(CONFIG_IDF_TARGET_ESP32S3) && SOC_LCD_RGB_SUPPORTED
+#include "../../Core/I2c.h"
+#include "../../Drivers/Display/Video/ST7701_RGB.h"
+#endif
 namespace nice_gfx {
 // Unsupported presets remain inspectable; constructing one fails at compile time.
 template<BoardPresetId Id>class BoardDisplay {
@@ -19,7 +23,7 @@ template<BoardPresetId Id>class BoardDisplay {
   static constexpr bool available=false;
   static const BoardPresetInfo &preset(){return BoardPresetTraits<Id>::info();}
   template<class Check=void>BoardDisplay(){static_assert(detail::BoardUnavailable<Check>::value,
-    "This board is pending/unsupported or unavailable on the selected target. See preset().notes, .fqbn and docs/BoardPresets.md.");}
+    "This board is pending/unsupported or unavailable on the selected target. See preset().notes and .fqbn.");}
 };
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
 template<>class BoardDisplay<BoardPresetId::CustomSpi>:public detail::FixedBoardDisplay<SpiDisplay<ILI9341>,BoardPresetId::CustomSpi> {
@@ -264,9 +268,10 @@ template<>class BoardDisplay<BoardPresetId::Esp32S31Korvo1>:private detail::RgbD
 };
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32S3) && SOC_LCD_RGB_SUPPORTED
-template<>class BoardDisplay<BoardPresetId::WaveshareTouchLcd4B>:private detail::RgbCommandStorage,public detail::FixedBoardDisplay<RgbDisplay<VideoController::ST7701,480,480>,BoardPresetId::WaveshareTouchLcd4B> {
+template<>class BoardDisplay<BoardPresetId::WaveshareTouchLcd4B>:public detail::FixedBoardDisplay<RgbDisplay<VideoController::ST7701,480,480>,BoardPresetId::WaveshareTouchLcd4B> {
   using Base=detail::FixedBoardDisplay<RgbDisplay<VideoController::ST7701,480,480>,BoardPresetId::WaveshareTouchLcd4B>;
-  static RgbConfig configuration(void *commands) {
+  I2cBus &bus_;
+  static RgbConfig configuration(VideoWrite write,void *context) {
     RgbConfig c;c.createIo=false;c.rgb.data_width=16;c.rgb.flags.fb_in_psram=true;c.rgb.num_fbs=1;
     c.rgb.pclk_gpio_num=static_cast<decltype(c.rgb.pclk_gpio_num)>(9);c.rgb.hsync_gpio_num=static_cast<decltype(c.rgb.hsync_gpio_num)>(46);c.rgb.vsync_gpio_num=static_cast<decltype(c.rgb.vsync_gpio_num)>(3);c.rgb.de_gpio_num=static_cast<decltype(c.rgb.de_gpio_num)>(17);c.rgb.disp_gpio_num=static_cast<decltype(c.rgb.disp_gpio_num)>(-1);
     const int pins[]={40,41,42,2,1,21,8,18,45,38,39,10,11,12,13,14};
@@ -283,16 +288,54 @@ template<>class BoardDisplay<BoardPresetId::WaveshareTouchLcd4B>:private detail:
     c.rgb.timings.flags.de_idle_high=false;
     c.rgb.timings.flags.pclk_active_neg=false;
     c.rgb.bounce_buffer_size_px=480*20;c.frameAtomic=true;c.interruptCore=0;
-    c.commandWrite=Tca9554CommandBus::write;c.commandContext=commands;
+    c.commandWrite=write;c.commandContext=context;
     c.init=VideoInitOverride(video::ST7701_RGB_Type1_Init,sizeof(video::ST7701_RGB_Type1_Init)/sizeof(VideoInitCommand));
     return c;
   }
- public:BoardDisplay():detail::RgbCommandStorage(47,48),Base(configuration(&commands_)){}
+ public:
+  // Initialize the board peripherals before begin(). The application owns the bus and command context.
+  BoardDisplay(I2cBus &bus,VideoWrite write,void *context=nullptr):Base(configuration(write,context)),bus_(bus){}
   I2cBus &i2cBus(){return bus_;}
  protected:
-  Status prepareBoard() override {return prepareCommands();}
   Status finishBoard() override {return this->setPixelClockHz(12000000);}
   bool backlightHigh() const override {return false;}
+};
+#endif
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && SOC_MIPI_DSI_SUPPORTED
+template<>class BoardDisplay<BoardPresetId::Esp32P4XC5FunctionEvBoard>:public detail::FixedBoardDisplay<MipiDisplay<VideoController::EK79007,1024,600>,BoardPresetId::Esp32P4XC5FunctionEvBoard> {
+  using Base=detail::FixedBoardDisplay<MipiDisplay<VideoController::EK79007,1024,600>,BoardPresetId::Esp32P4XC5FunctionEvBoard>;
+ public:
+  // Reuse preset wiring/timings when choosing an alternate public MIPI sink.
+  static MipiConfig configuration(){
+    MipiConfig c;c.reset=27;c.dsi.num_data_lanes=2;c.dsi.lane_bit_rate_mbps=1000;
+    c.dpi.dpi_clock_freq_mhz=48.0f;c.frameAtomic=MipiConfig::supportsFrameAtomic();c.dpi.num_fbs=c.frameAtomic?2:1;
+    c.dpi.video_timing.h_size=1024;c.dpi.video_timing.v_size=600;
+    c.dpi.video_timing.hsync_pulse_width=10;
+    c.dpi.video_timing.hsync_back_porch=120;
+    c.dpi.video_timing.hsync_front_porch=120;
+    c.dpi.video_timing.vsync_pulse_width=1;
+    c.dpi.video_timing.vsync_back_porch=20;
+    c.dpi.video_timing.vsync_front_porch=20;
+    c.acquireLdo=true;c.ldo.chan_id=3;c.ldo.voltage_mv=2500;
+    c.controller=VideoController::EK79007;
+    return c;
+  }
+  explicit BoardDisplay(const MipiConfig &config=configuration())
+      : Base(config),touch_(boardBus_,1024,600,93,touchCalibration_){}
+  // The external I2C bus must outlive the display.
+  explicit BoardDisplay(I2cBus &bus,const MipiConfig &config=configuration())
+      : Base(config),touch_(bus,1024,600,93,touchCalibration_){}
+  Status beginTouch(){
+    const Status status=touch_.begin();
+    if(status==Status::Ok)this->attachTouch(touch_);
+    return status;
+  }
+  I2cBus &i2cBus(){return touch_.i2cBus();}
+  Gt911 &touchController(){return touch_;}
+ private:
+  static constexpr uint16_t touchCalibration_[5]={0,1023,0,599,6};
+  detail::BoardI2c boardBus_{7,8};
+  detail::BoardGt911 touch_;
 };
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32P4) && SOC_MIPI_DSI_SUPPORTED
@@ -324,6 +367,7 @@ template<>class BoardDisplay<BoardPresetId::Jc4880P443CIW>:public detail::FixedB
   // Reuse preset wiring/timings when choosing an alternate public MIPI sink.
   static MipiConfig configuration(){
     MipiConfig c;c.reset=5;c.dsi.num_data_lanes=2;c.dsi.lane_bit_rate_mbps=500;
+    c.useDma2d=NICE_GFX_P4_SYSTEM_MODAL_ACCELERATION_DEFAULT!=0;
     c.dpi.dpi_clock_freq_mhz=34.0f;c.dpi.num_fbs=1;
     c.dpi.video_timing.h_size=480;c.dpi.video_timing.v_size=800;
     c.dpi.video_timing.hsync_pulse_width=12;
@@ -337,6 +381,7 @@ template<>class BoardDisplay<BoardPresetId::Jc4880P443CIW>:public detail::FixedB
     return c;
   }
  public:BoardDisplay():Base(configuration()){}
+  explicit BoardDisplay(const MipiConfig &config):Base(config){}
 };
 #endif
 using AiVoxDisplay=BoardDisplay<BoardPresetId::AiVox>;
@@ -344,6 +389,7 @@ using CubicCoreCarDisplay=BoardDisplay<BoardPresetId::CubicCoreCar>;
 using CustomSpiDisplay=BoardDisplay<BoardPresetId::CustomSpi>;
 using UnihikerK10Display=BoardDisplay<BoardPresetId::UnihikerK10>;
 using EspMosaicoDisplay=BoardDisplay<BoardPresetId::EspMosaico>;
+using Esp32P4XC5FunctionEvBoardDisplay=BoardDisplay<BoardPresetId::Esp32P4XC5FunctionEvBoard>;
 using Esp32S31Korvo1Display=BoardDisplay<BoardPresetId::Esp32S31Korvo1>;
 using Esp32Display=BoardDisplay<BoardPresetId::Esp32>;
 using Esp32S3Ili9341Display=BoardDisplay<BoardPresetId::Esp32S3Ili9341>;
@@ -414,6 +460,7 @@ using CubicCoreCarDisplay=nice_gfx::CubicCoreCarDisplay;
 using CustomSpiDisplay=nice_gfx::CustomSpiDisplay;
 using UnihikerK10Display=nice_gfx::UnihikerK10Display;
 using EspMosaicoDisplay=nice_gfx::EspMosaicoDisplay;
+using Esp32P4XC5FunctionEvBoardDisplay=nice_gfx::Esp32P4XC5FunctionEvBoardDisplay;
 using Esp32S31Korvo1Display=nice_gfx::Esp32S31Korvo1Display;
 using Esp32Display=nice_gfx::Esp32Display;
 using Esp32S3Ili9341Display=nice_gfx::Esp32S3Ili9341Display;

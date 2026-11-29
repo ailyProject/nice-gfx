@@ -390,9 +390,9 @@ const GestureBindingDesc *homeOverlayBottomBinding() const {
 }
 void captureHomeOverlayClose(int32_t dx,int32_t dy) {
   if(drag!=Drag::None||!shownHomeOverlay())return;
-  if(dy<=-8&&int64_t(-dy)*100>int64_t(std::abs(dx))*125){
+  if(dy<=-8&&int64_t(-dy)*100>int64_t((std::abs)(dx))*125){
     if(const auto *binding=homeOverlayBottomBinding()){gesture=binding;homeOverlayGesture=HomeOverlayGesture::Home;}
-  }else if(dx>=8&&int64_t(dx)*100>int64_t(std::abs(dy))*125){
+  }else if(dx>=8&&int64_t(dx)*100>int64_t((std::abs)(dy))*125){
     const auto *binding=swipeBinding(SwipeDirection::Right,true);
     if(binding&&binding->action==RouteAction::Back){gesture=binding;homeOverlayGesture=HomeOverlayGesture::Back;}
   }

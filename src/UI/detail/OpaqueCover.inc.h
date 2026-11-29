@@ -33,7 +33,7 @@ void requestJpegAhead(const MediaDesc &source,uint16_t frame)const{
 }
 int planDirectJpegFrame(detail::JpegMediaCache::FramebufferPlan &plan) {
   plannedJpegMedia=nullptr;
-#if NICE_GFX_UI_JPEG_FRAMEBUFFER_DIRECT
+#if NICE_GFX_UI_BACKEND_FRAME_COMPOSITION && NICE_GFX_UI_JPEG_FRAMEBUFFER_DIRECT
   if(renderBudget.maxPixelsPerTick||buildingSurface||snapshotTransition||rasterFrame.preview.page||
      snapshotKeyboard.visible||snapshotInput||circularKeyboard||
      (!animationsRunning()&&mediaTweens.empty()))return -1;

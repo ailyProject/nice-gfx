@@ -10,31 +10,32 @@ struct RgbDiagnosticsStorage {
 };
 } }
 #endif
-#if defined(CONFIG_IDF_TARGET_ESP32S3) && SOC_LCD_RGB_SUPPORTED
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && SOC_MIPI_DSI_SUPPORTED
+#include "../../Drivers/Touch/GT911.h"
 #include "../../Platform/ESP32/BoardI2c.h"
-#include "../../Drivers/IO/TCA9554.h"
-#include "../../Drivers/Display/Video/ST7701_RGB.h"
 namespace nice_gfx { namespace detail {
-// Constructed before the RGB display so commandContext stays valid through shutdown.
-struct RgbCommandStorage {
-  BoardI2c bus_;
-  Tca9554CommandBus commands_;
-  RgbCommandStorage(int sda,int scl):bus_(sda,scl),commands_(bus_,0x20,0,1,2){}
-  Status prepareCommands() {
-    Status s=commands_.begin();if(s!=Status::Ok)return s;
-    if((s=commands_.level(0x80,true))!=Status::Ok ||
-       (s=commands_.direction(0x80,false))!=Status::Ok ||
-       (s=commands_.level(0x80,false))!=Status::Ok)return s;
-    platform::delayMs(20);
-    if((s=commands_.level(0x80,true))!=Status::Ok)return s;
-    platform::delayMs(200);
-    if((s=commands_.level(0x60,false))!=Status::Ok ||
-       (s=commands_.direction(0x60,false))!=Status::Ok)return s;
-    platform::delayMs(200);
-    if((s=commands_.level(0x20,true))!=Status::Ok)return s;
-    platform::delayMs(200);
-    return commands_.direction(0x40,true);
+class BoardGt911 : public Gt911 {
+ public:
+  BoardGt911(I2cBus &bus, uint16_t width, uint16_t height, uint8_t address, const uint16_t *calibration)
+      : Gt911(bus, width, height, address), preferredAddress_(address) {
+    setCalibration(calibration);
   }
+  I2cBus &i2cBus() { return bus_; }
+  Status begin() override {
+    // Without reset/interrupt GPIOs, the board sets the GT911 address.
+    const uint8_t addresses[] = {preferredAddress_, uint8_t(preferredAddress_ == 0x5D ? 0x14 : 0x5D)};
+    for (uint8_t address : addresses) {
+      address_ = address;
+      uint8_t product[3];
+      if (Gt911::begin() == Status::Ok && reg16(0x8140, product, sizeof(product)) &&
+          product[0] == '9' && product[1] == '1' && product[2] == '1')
+        return Status::Ok;
+    }
+    ready_ = false;
+    return status_ = Status::IoError;
+  }
+ private:
+  uint8_t preferredAddress_;
 };
 } } // namespace nice_gfx::detail
 #endif

@@ -33,6 +33,7 @@
       while(bytes--)if((static_cast<unsigned char>(s[i++])&0xc0)!=0x80)return false;
     }return true;
   }
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
   static InputFieldDesc spinInputConfig(const NodeDesc &n) {
     InputFieldDesc d{};d.type=InputFieldType::Number;d.label=n.text;d.unit=n.instrument?n.instrument->unit:"";d.maxBytes=64;d.maxLength=32;d.decimals=n.instrument?n.instrument->decimals:0;d.min=n.minimum;d.max=n.maximum;d.hasMin=d.hasMax=d.required=true;d.enterAction=InputEnterAction::Auto;return d;
   }
@@ -68,6 +69,7 @@
 #endif
     setFocus(i);inertia.active=animation.active=false;buildKeyboard(softInput);++inputEpoch;refresh->invalidateAll();return true;
   }
+#endif
   bool inputDraftAllowed(InputTextView s,const InputFieldDesc &d) const {
     if(s.size()>(d.maxBytes?d.maxBytes:256)||inputCharacters(s)>(d.maxLength?d.maxLength:64)||!inputUtf8(s))return false;
     if(d.type==InputFieldType::Text||d.type==InputFieldType::Password)return true;
@@ -108,6 +110,7 @@
       if(node&&node->kind==Kind::Spinbox&&node->step>0&&(int64_t(numeric)-node->minimum)%node->step)return "不符合步长";
     }return "";
   }
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
   bool setInputText(int i,const char *text) {
     const auto *d=inputDescriptor(i);if(!d)return false;text=text?text:"";
     if(strlen(text)>(d->maxBytes?d->maxBytes:256))return false;
@@ -428,7 +431,8 @@
   bool buildKeyboard(SoftInput &k,bool preserveBackspace=false) {
     if(k.node<0||!k.visible)return false;const auto &d=*inputDescriptor(k.node);
     bool same=k.keys&&k.builtNode==k.node&&k.builtMode==k.mode&&k.builtGroup==k.group&&k.builtShift==k.shift&&
-      k.builtRound==circularKeyboard&&k.builtMore==k.more&&k.builtActionsRevision==keyboardActionsRevision;
+      k.builtRound==circularKeyboard&&k.builtMore==k.more&&k.builtActionsRevision==keyboardActionsRevision&&
+      k.rect.width==page().width&&k.rect.y+k.rect.height==page().height;
 #if NICE_GFX_ENABLE_PINYIN
     same=same&&k.builtPinyin==k.pinyin;
 #endif
@@ -775,7 +779,7 @@
 #if NICE_GFX_ENABLE_PINYIN
     else if(!k.composition.empty())frame.title=k.composition.c_str();
 #endif
-    else {frame.title=d.label?d.label:n.text?n.text:"";if(d.unit&&*d.unit){frame.title+=" (";frame.title+=d.unit;frame.title+=")";}}
+    else {frame.title=localizedText(d.label?d.label:n.text);if(d.unit&&*d.unit){frame.title+=" (";frame.title+=localizedText(d.unit);frame.title+=")";}}
     Style style=styleFor(*rasterFrame.current.page,rasterFrame.current.values,k.node);if(d.keyboardFont)style.font=d.keyboardFont;
     if(style.font){
       // Prepare title fitting once, so DMA tiles share the same typography and
@@ -864,7 +868,7 @@
   }
   void paintInputField(const NodeDesc &n,const State &v,const Style &style,Rect r) {
     const InputTextView text(v.text.c_str());
-    if(text.empty()&&n.inputField&&n.inputField->placeholder){inputDrawLine(n.inputField->placeholder,style,r);return;}
+    if(text.empty()&&n.inputField&&n.inputField->placeholder){inputDrawLine(localizedText(n.inputField->placeholder),style,r);return;}
     const bool masked=n.inputField&&(n.inputField->type==InputFieldType::Password||n.inputField->type==InputFieldType::Pin);
     inputDrawLine(text,style,r,false,SIZE_MAX,false,SIZE_MAX,masked);
   }
@@ -930,7 +934,7 @@
 #else
       constexpr bool previewComposition=false;
 #endif
-      if(!previewComposition&&k.draft.empty()&&d.placeholder&&*d.placeholder){Style hintStyle=fieldStyle;hintStyle.color=placeholder;inputDrawLine(d.placeholder,hintStyle,field,false,SIZE_MAX,true);}
+      if(!previewComposition&&k.draft.empty()&&d.placeholder&&*d.placeholder){Style hintStyle=fieldStyle;hintStyle.color=placeholder;inputDrawLine(localizedText(d.placeholder),hintStyle,field,false,SIZE_MAX,true);}
       inputDrawLine(keyboardTextFrame.draft,fieldStyle,field,false,keyboardTextFrame.cursor,true,0,false,&fieldClip);
     }
     const size_t keyCount=k.keyCount();
@@ -952,3 +956,17 @@
     }
     if(!k.pressed.empty())for(size_t i=0;i<keyCount;++i){const auto &key=k.keyAt(i);if(key.id==k.pressed){const Rect bubble=keyboardBubble(k,key),clip=intersect(bubble,tile);if(clip.width>0&&clip.height>0){canvas.setViewport(clip.x,clip.y,clip.width,clip.height,false);Style bubbleStyle=style;bubbleStyle.radius=6;if(style.font&&style.font->height<=16)bubbleStyle.fontSize=2;rounded(bubble,fieldBackground,style.fillColor,bubbleStyle);inputDrawLine(key.label,bubbleStyle,bubble,true);}break;}}
   }
+#else
+  // Shared navigation, focus and modal paths also run without a keyboard.
+  void releaseKeyboardPointer() {}
+  void suspendSystemInput(int) {}
+  void restoreSystemInput(int) {}
+  void ensureInputAvailable() {}
+  bool softHide() { return false; }
+  bool softCancel() { return false; }
+  bool buildKeyboard(SoftInput &) { return false; }
+  void invalidateKeyboardKey(int) {}
+  void invalidateKeyboardKeys() {}
+  void paintKeyboard(Rect) {}
+  void repeatKeyboardBackspace(uint32_t) {}
+#endif

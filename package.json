@@ -3,10 +3,6 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "scripts": {
-    "epaper:check": "node tests/epaper/run.mjs",
-    "test:epaper": "node tests/epaper/run.mjs"
-  },
   "engines": {
     "node": ">=20.11"
   }

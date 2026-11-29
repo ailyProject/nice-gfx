@@ -1,10 +1,14 @@
 #pragma once
+#include "../../Core/Rgb565Blend.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #include "Rle565.h"
 
 namespace nice_gfx { namespace htmlui { namespace rgb565_blend {
+
+using nice_gfx::rgb565::color;
+using nice_gfx::rgb565::divide255;
 
 #if defined(__GNUC__)
 #define NICE_GFX_BLEND_INLINE inline __attribute__((always_inline))
@@ -24,21 +28,6 @@ NICE_GFX_BLEND_INLINE uint16_t toWire(uint16_t color) {
   uint8_t *bytes=reinterpret_cast<uint8_t *>(&stored);
   bytes[0]=uint8_t(color>>8);bytes[1]=uint8_t(color);
   return stored;
-}
-
-// For the 5/6-bit channels the rounded numerator is at most 63*255+127.
-// This identity is exactly /255 over that range and uses only 32-bit adds
-// and shifts, including on MCUs without divide or high-half multiply.
-NICE_GFX_BLEND_INLINE uint32_t divide255(uint32_t numerator) {
-  return (numerator+1u+(numerator>>8))>>8;
-}
-// Match the renderer's original independent 5/6/5-channel rounding exactly.
-NICE_GFX_BLEND_INLINE uint16_t color(uint16_t foreground,uint16_t background,uint8_t alpha) {
-  const uint32_t inverse=255u-alpha;
-  const uint32_t r=divide255((foreground>>11)*alpha+(background>>11)*inverse+127u);
-  const uint32_t g=divide255(((foreground>>5)&63u)*alpha+((background>>5)&63u)*inverse+127u);
-  const uint32_t b=divide255((foreground&31u)*alpha+(background&31u)*inverse+127u);
-  return uint16_t((r<<11)|(g<<5)|b);
 }
 
 // Exact channel-separable blend against one real constant background. Tables

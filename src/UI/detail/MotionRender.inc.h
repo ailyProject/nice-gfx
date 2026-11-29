@@ -1113,14 +1113,18 @@ void paintTransformedNodeWire(int i,Rect clipped,const DirtyRect &area,uint16_t 
   const MediaDesc *source=n.kind==Kind::Media?media(n,v):nullptr;
   MediaDesc decodedMedia{};Image::Impl decodedImage(ImageView(),nullptr,nullptr,0);bool jpeg=false;
   const Image::Impl *image=source&&v.imageOverride?v.image.impl_:nullptr;
-  if(source&&mediaJpeg(*source)){
-    JpegDecodeTarget target;if(!decodeJpeg(*source,v.mediaFrame,target,n.id))return;
-    decodedMedia={reinterpret_cast<const uint8_t *>(target.pixels),target.width,target.height,1,1,2};
-    decodedImage.source=ImageView(target.pixels,target.width,target.height,target.capacityBytes,ImageFormat::RGB565,PixelOrder::Native,target.strideBytes);
+  JpegDecodeTarget decodedJpeg{};
+  uint16_t frameIndex=v.mediaFrame;
+  const bool fileBacked=source&&mediaExternal(*source);
+  if(fileBacked&&!resolveFileFrame(source,frameIndex,decodedImage,image))return;
+  if(source&&mediaEncodedJpeg(*source)){
+    if(!decodeJpeg(*source,frameIndex,decodedJpeg,n.id,!fileBacked))return;
+    decodedMedia={reinterpret_cast<const uint8_t *>(decodedJpeg.pixels),decodedJpeg.width,decodedJpeg.height,1,1,2};
+    decodedImage.source=ImageView(decodedJpeg.pixels,decodedJpeg.width,decodedJpeg.height,decodedJpeg.capacityBytes,ImageFormat::RGB565,PixelOrder::Native,decodedJpeg.strideBytes);
     decodedImage.media=decodedMedia;source=&decodedMedia;image=&decodedImage;jpeg=true;
   }
   size_t sourceStride=source?(image?image->source.strideBytes:mediaStrideBytes(*source)):0;
-  const uint8_t *frame=source?mediaPixels(*source)+(jpeg?0:size_t(v.mediaFrame)*mediaFrameBytes(*source,sourceStride)):nullptr;
+  const uint8_t *frame=source?mediaPixels(*source)+(jpeg?0:size_t(frameIndex)*mediaFrameBytes(*source,sourceStride)):nullptr;
 #if NICE_GFX_UI_AXIS_MEDIA_CACHE
   const void *immutableFrameIdentity=nullptr;
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
@@ -1242,7 +1246,7 @@ void paintTransformedNodeWire(int i,Rect clipped,const DirtyRect &area,uint16_t 
     v0=(pivotV-int64_t(content.y)*100)*65536*source->height/(int64_t(content.height)*100);
   }
   const bool opaquePlainMedia=plainMedia&&!transparent&&!keyed&&!mediaMasked(*source)&&!radius;
-  if(plainMedia&&!mediaPacked(*source)&&!roundedMedia&&(transparent||opaquePlainMedia)&&!border&&!gradient){
+  if(plainMedia&&!decodedJpeg.alpha&&!mediaPacked(*source)&&!roundedMedia&&(transparent||opaquePlainMedia)&&!border&&!gradient){
     if(mask.width<=0||mask.height<=0)return;
     int64_t localX,localY;inverse.point(box,clipped.x,clipped.y,localX,localY);
     int64_t dx,dy;inverse.offset100(box,clipped.x,clipped.y,dx,dy);
@@ -1323,7 +1327,7 @@ void paintTransformedNodeWire(int i,Rect clipped,const DirtyRect &area,uint16_t 
          localX>=int64_t(mask.x+mask.width)*65536||localY>=int64_t(mask.y+mask.height)*65536)continue;
       const int32_t lx=int32_t(localX>>16),ly=int32_t(localY>>16);
       const bool insideMedia=!roundedMedia||mediaClip.containsFixed(localX,localY);
-      if(plainMedia&&(transparent||(!mediaMasked(*source)&&!keyed))&&insideMedia&&textureX>=0&&textureY>=0&&textureX<int64_t(source->width)*65536&&textureY<int64_t(source->height)*65536){
+      if(plainMedia&&!decodedJpeg.alpha&&(transparent||(!mediaMasked(*source)&&!keyed))&&insideMedia&&textureX>=0&&textureY>=0&&textureX<int64_t(source->width)*65536&&textureY<int64_t(source->height)*65536){
         uint16_t color;
         if(!detail::sampleMediaPixel(*source,frame,sourceStride,size_t(textureX>>16),size_t(textureY>>16),ram,order,color))continue;
         const auto blended=alpha==255?color:rgb565_blend::color(color,nativeOutput?*target:rgb565_blend::fromWire(*target),alpha);
@@ -1340,7 +1344,11 @@ void paintTransformedNodeWire(int i,Rect clipped,const DirtyRect &area,uint16_t 
       if(source&&insideMedia&&content.width>0&&content.height>0&&lx>=content.x&&ly>=content.y&&lx<content.x+content.width&&ly<content.y+content.height&&
          textureX>=0&&textureY>=0&&textureX<int64_t(source->width)*65536&&textureY<int64_t(source->height)*65536){
         uint16_t sample;
-        if(detail::sampleMediaPixel(*source,frame,sourceStride,size_t(textureX>>16),size_t(textureY>>16),ram,order,sample)){color=sample;painted=true;}
+        const size_t sx=size_t(textureX>>16),sy=size_t(textureY>>16);
+        const uint8_t coverage=decodedJpeg.alpha?decodedJpeg.alpha[sy*decodedJpeg.alphaStrideBytes+sx]:255;
+        if(coverage&&detail::sampleMediaPixel(*source,frame,sourceStride,sx,sy,ram,order,sample)){
+          color=coverage==255?sample:rgb565_blend::color(sample,color,coverage);painted=true;
+        }
       }else if(n.kind==Kind::Icon&&n.icon){
         const int32_t ix=lx-content.x,iy=ly-content.y;const MonoIcon &icon=*n.icon;
         if(ix>=0&&iy>=0&&ix<icon.width&&iy<icon.height){const bool gray=icon.bitsPerPixel==4;const size_t row=gray?(icon.width+1)/2:(icon.width+7)/8;
@@ -1408,7 +1416,7 @@ void paintTransformedNode(int i,Rect clipped,const DirtyRect &area,uint16_t *pix
        !style.paddingTop&&!style.paddingRight&&!style.paddingBottom&&!style.paddingLeft&&!n.instrument&&!v.instrument){
       const auto *source=media(n,v);const Rect box=poseRect(*rasterFrame.current.page,rasterFrame.current.values,i);
       const auto &pose=motionPose(*rasterFrame.current.page,rasterFrame.current.values,i);
-      if(source&&!mediaPacked(*source)&&!mediaMasked(*source)&&(source->bytesPerPixel==1||source->bytesPerPixel==2||mediaColorKeyed(*source)||mediaJpeg(*source))&&
+      if(source&&!mediaPacked(*source)&&!mediaMasked(*source)&&(source->bytesPerPixel==1||source->bytesPerPixel==2||mediaColorKeyed(*source)||mediaEncodedJpeg(*source))&&
          (uint64_t(source->width)*8192>=uint64_t(std::max<int32_t>(0,box.width))*pose.scale||uint64_t(source->height)*8192>=uint64_t(std::max<int32_t>(0,box.height))*pose.scale)){
         ++stats.nativeAffineMediaBlits;paintTransformedNodeWire(i,clipped,area,pixels,stride,alpha,false,true);return;
       }

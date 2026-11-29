@@ -46,7 +46,6 @@ Status VideoTransport::beginNativeDrawing(const DirtyRect *regions,size_t count,
     if(synced!=Status::Ok)return failMipiAtomic(synced);
   }
   if(copyStats_)copyStats_->inheritMicros+=uint64_t(esp_timer_get_time()-started);
-  clearMipiDirty();
   return Status::Ok;
 #else
   (void)regions;
@@ -210,7 +209,6 @@ Status VideoTransport::abortNativeDrawing(const NativeDrawingLease &lease)noexce
   mipiDrawingLease_=mipiReadyLease_={};
   mipiTypedDrawing_=mipiTypedReady_=false;
   mipiAtomicOpen_=mipiAtomicExplicit_=mipiFrame_=mipiBatch_=false;
-  clearMipiDirty();
   if(copyStats_)++copyStats_->frameAborts;
   return Status::Ok;
 #else
@@ -257,7 +255,6 @@ NativePresentationTransfer VideoTransport::submitNativePresentation(const Native
   mipiTypedPending_=mipiTypedReady_;
   mipiTypedReady_=false;
   mipiAtomicPending_=true;
-  clearMipiDirty();
   const int pinnedCore=xTaskGetCoreID(nullptr);
   const int interruptCore=mipiInterruptCore_.load(std::memory_order_acquire);
   const esp_err_t submitted=esp_lcd_panel_draw_bitmap(panel_,0,0,int(rasterWidth()),int(rasterHeight()),rgbFramebuffer_);

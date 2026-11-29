@@ -1,9 +1,7 @@
 #pragma once
 #include "ButtonAdapter.h"
 #include "Hardware.h"
-#include "UI/Input.h"
-
-using nice_gfx::htmlui::TouchSample;
+using wio_ui::TouchSample;
 
 inline bool beginTouch() { return true; }
 // Custom touch drivers can replace this function. Return Error on lost input;
@@ -28,8 +26,8 @@ inline bool beginDisplayHardware() {
 
 // One view per sketch. Brief release gaps retain the contact. Errors cancel it
 // and suppress the remaining finger movement until a stable release.
-inline bool pollUi(nice_gfx::htmlui::View &ui, uint32_t now, uint32_t *inputMicros = nullptr) {
-  static nice_gfx::htmlui::TouchInput touchInput(30);
+inline bool pollUi(wio_ui::View &ui, uint32_t now, uint32_t *inputMicros = nullptr) {
+  static wio_ui::TouchInput touchInput(30);
   static uint32_t lastSample = 0;
   const uint32_t inputAt = inputMicros ? micros() : 0;
   if (now - lastSample >= 5) {

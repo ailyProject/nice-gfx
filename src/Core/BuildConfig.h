@@ -1,5 +1,18 @@
 #pragma once
 
+// Set to 0 across the firmware build for pages without editable text controls.
+#ifndef NICE_GFX_UI_ENABLE_TEXT_INPUT
+#define NICE_GFX_UI_ENABLE_TEXT_INPUT 1
+#endif
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT != 0 && NICE_GFX_UI_ENABLE_TEXT_INPUT != 1
+#error NICE_GFX_UI_ENABLE_TEXT_INPUT must be 0 or 1
+#endif
+
+// SPI displays without a mappable framebuffer use the ordinary tiled renderer.
+#ifndef NICE_GFX_UI_BACKEND_FRAME_COMPOSITION
+#define NICE_GFX_UI_BACKEND_FRAME_COMPOSITION 1
+#endif
+
 // ESP-IDF projects select the native path without defining Arduino board flags.
 // Arduino-as-an-IDF-component retains its existing public APIs and transports.
 #ifndef NICE_GFX_NATIVE_IDF

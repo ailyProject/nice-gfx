@@ -1,6 +1,6 @@
 #pragma once
 #include "Hardware.h"
-#include "ui.h"
+#include "WioUi.h"
 #include "TouchAdapter.h"
 #include "Config.h"
 #include "Buzzer.h"
@@ -23,7 +23,7 @@
 #endif
 
 namespace fieldlab {
-using namespace nice_gfx::htmlui;
+using namespace wio_ui;
 constexpr char kUiRevision[]="seeed-modern-v4.1-ir-fix";
 #ifdef WIO_FIELDLAB_TILE_LINES
 constexpr size_t kAppTilePixels=320*WIO_FIELDLAB_TILE_LINES;

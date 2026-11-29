@@ -7,35 +7,39 @@
 #define NICE_GFX_FONTS_HEADER <Fonts/Builtin.h>
 #endif
 #include NICE_GFX_UI_HEADER
-#if !defined(NICE_GFX_UI_DYNAMIC_IMAGE_VERSION) || NICE_GFX_UI_DYNAMIC_IMAGE_VERSION < 1
-#error "Dynamic image components require the updated NICE_GFX runtime; export the complete Arduino project."
-#endif
+#include NICE_GFX_FONTS_HEADER
+#include <cstring>
 #if !defined(NICE_GFX_ANTIALIASING_VERSION) || NICE_GFX_ANTIALIASING_VERSION < 1
 #error "Font and icon antialiasing requires the updated NICE_GFX runtime; export the complete Arduino project."
 #endif
-#include <cstring>
-#include NICE_GFX_FONTS_HEADER
+#if !defined(NICE_GFX_UI_INTERACTION_VERSION) || NICE_GFX_UI_INTERACTION_VERSION < 1
+#error "Interaction policies require the updated NICE_GFX runtime; export the complete project."
+#endif
+#if !defined(NICE_GFX_UI_MEDIA_PLAYBACK_VERSION) || NICE_GFX_UI_MEDIA_PLAYBACK_VERSION < 1
+#error "Media playback controls require the updated NICE_GFX runtime; export the complete Arduino project."
+#endif
+#if !defined(NICE_GFX_UI_DYNAMIC_IMAGE_VERSION) || NICE_GFX_UI_DYNAMIC_IMAGE_VERSION < 1
+#error "Dynamic image components require the updated NICE_GFX runtime; export the complete Arduino project."
+#endif
 
 namespace ui_config {
 using nice_gfx::htmlui::Id;
 using nice_gfx::htmlui::View;
 using nice_gfx::htmlui::EventHandler;
-
 namespace detail {
 constexpr Id hashId(const char *text, Id hash) {
   return *text ? hashId(text + 1, (hash ^ static_cast<unsigned char>(*text)) * 16777619u) : hash;
 }
 }
-// UTF-8 byte FNV-1a, identical to compiler elementId(). Null maps to no element.
+// UTF-8 byte FNV-1a; null maps to no element.
 constexpr Id id(const char *text) { return text ? detail::hashId(text, 2166136261u) : 0u; }
 constexpr bool edgeBack = false;
 constexpr bool swipeHome = false;
 
-// Immutable compiled media; all imported project assets are available for runtime switching.
-inline const nice_gfx::htmlui::MediaDesc *media(const char *assetId) {
-  using namespace nice_gfx::htmlui;
-  if (!assetId) return nullptr;
 
+// Immutable compiled media, available for runtime switching.
+inline const nice_gfx::htmlui::MediaDesc *media(const char *assetId) {
+  if (!assetId) return nullptr;
 
   return nullptr;
 }
@@ -45,10 +49,10 @@ inline nice_gfx::Status setMedia(View &view, Id element, const char *assetId) {
   return resource ? view.setMediaResource(element, *resource) : nice_gfx::Status::InvalidArgument;
 }
 
-// C++11 inline-function local statics are one shared instance across all TUs.
+// C++11 inline-function local statics are shared across translation units.
 inline const nice_gfx::htmlui::ProjectDesc &project() {
   using namespace nice_gfx::htmlui;
-  static_assert(ResourceVersion == 15, "UI compiler/runtime resource mismatch");
+  static_assert(ResourceVersion == 19, "UI compiler/runtime resource mismatch");
   #if !defined(NICE_GFX_MONO_FALLBACK_VERSION) || NICE_GFX_MONO_FALLBACK_VERSION < 1
   #error "Font fallback requires the updated NICE_GFX runtime; export the complete Arduino project."
   #endif
@@ -58,27 +62,27 @@ inline const nice_gfx::htmlui::ProjectDesc &project() {
   static const ShapeDesc shape_1 = {ShapeType::Rect,0,22386,2,2,0,100,100,nullptr};
   static const ShapeDesc shape_2 = {ShapeType::Rect,0,21855,2,2,0,100,100,nullptr};
   static const ShapeDesc shape_3 = {ShapeType::Rect,0,65293,2,2,0,100,100,nullptr};
-  static const NodeDesc page_0_nodes[] = {
-    { NoParent, 2343899447u, Kind::Container, {0, 0, 480, 480}, {63423, 4358, 52924, 52924, 8989, 65535, 63423, 63423, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr}, "", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 0, 3536372366u, Kind::Container, {0, 0, 480, 480}, {4292, 61375, 52924, 52924, 8989, 65535, 4292, 4292, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr}, "", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 2556802313u, Kind::Text, {24, 18, 432, 32}, {0, 61375, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTermBold8x16, nullptr}, "MOSAICO CAMERA", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 3125508079u, Kind::Text, {24, 62, 328, 16}, {0, 40344, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr}, "Waiting for camera...", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 3184741032u, Kind::Text, {360, 62, 96, 16}, {0, 32447, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr}, "0 FPS", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 331770079u, Kind::Container, {76, 92, 328, 248}, {8584, 61375, 52924, 52924, 8989, 65535, 8584, 8584, 0, 4, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr}, "", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 1257924439u, Kind::Media, {80, 96, 320, 240}, {33, 61375, 52924, 52924, 8989, 65535, 33, 33, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr}, "", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 2323143974u, Kind::Shape, {96, 112, 48, 40}, {0, 61375, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr}, "", 0, 0, 100, 1, 6161, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, &shape_0, nullptr, nullptr, nullptr },
-    { 1, 4242175927u, Kind::Text, {96, 96, 80, 16}, {4292, 64205, 52924, 52924, 8989, 65535, 4292, 4292, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr}, "RED", 0, 0, 100, 1, 1, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 2339921593u, Kind::Shape, {176, 112, 48, 40}, {0, 61375, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr}, "", 0, 0, 100, 1, 6161, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, &shape_1, nullptr, nullptr, nullptr },
-    { 1, 4225398308u, Kind::Text, {176, 96, 80, 16}, {4292, 22386, 52924, 52924, 8989, 65535, 4292, 4292, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr}, "GREEN", 0, 0, 100, 1, 1, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 2289588736u, Kind::Shape, {256, 112, 48, 40}, {0, 61375, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr}, "", 0, 0, 100, 1, 6161, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, &shape_2, nullptr, nullptr, nullptr },
-    { 1, 4275731165u, Kind::Text, {256, 96, 80, 16}, {4292, 21855, 52924, 52924, 8989, 65535, 4292, 4292, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr}, "BLUE", 0, 0, 100, 1, 1, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 2306366355u, Kind::Shape, {336, 112, 48, 40}, {0, 61375, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr}, "", 0, 0, 100, 1, 6161, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, &shape_3, nullptr, nullptr, nullptr },
-    { 1, 4258953546u, Kind::Text, {320, 96, 80, 16}, {4292, 65293, 52924, 52924, 8989, 65535, 4292, 4292, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr}, "YELLOW", 0, 0, 100, 1, 1, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 2616089245u, Kind::Container, {24, 360, 432, 56}, {6471, 61375, 52924, 52924, 8989, 65535, 6471, 6471, 0, 12, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr}, "", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 1015559169u, Kind::Label, {40, 380, 288, 16}, {0, 61375, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr}, "COLOR DETECTION", 0, 0, 100, 1, 6160, "", RouteAction::None, 8884370u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 8884370u, Kind::Switch, {376, 372, 64, 32}, {0, 61375, 52924, 21295, 9550, 65535, 0, 0, 0, 16, 1, 0, 0, 0, 0, 0, 32, 28, 28, 14, nullptr, nullptr}, "", 1, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 34929764u, Kind::Text, {24, 432, 432, 16}, {0, 50876, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr}, "RED / GREEN / BLUE / YELLOW", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 946971642u, Kind::Text, {24, 456, 432, 16}, {0, 33973, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr}, "Live RGB565 + color bounding boxes", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+  alignas(64) static constexpr NodeDesc page_0_nodes[] = {
+    { NoParent, 2343899447u, Kind::Container, {0, 0, 480, 480}, {63423, 4358, 52924, 52924, 8989, 65535, 63423, 63423, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr, 65535}, "", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 0, 3536372366u, Kind::Container, {0, 0, 480, 480}, {4292, 61375, 52924, 52924, 8989, 65535, 4292, 4292, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr, 65535}, "", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 2556802313u, Kind::Text, {24, 18, 432, 32}, {0, 61375, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTermBold8x16, nullptr, 65535}, "MOSAICO CAMERA", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 3125508079u, Kind::Text, {24, 62, 328, 16}, {0, 40344, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr, 65535}, "Waiting for camera...", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 3184741032u, Kind::Text, {360, 62, 96, 16}, {0, 32447, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr, 65535}, "0 FPS", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 331770079u, Kind::Container, {76, 92, 328, 248}, {8584, 61375, 52924, 52924, 8989, 65535, 8584, 8584, 0, 4, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr, 65535}, "", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 1257924439u, Kind::Media, {80, 96, 320, 240}, {33, 61375, 52924, 52924, 8989, 65535, 33, 33, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr, 65535}, "", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 2323143974u, Kind::Shape, {96, 112, 48, 40}, {0, 61375, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr, 65535}, "", 0, 0, 100, 1, 6161, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, &shape_0, nullptr, nullptr, nullptr },
+    { 1, 4242175927u, Kind::Text, {96, 96, 80, 16}, {4292, 64205, 52924, 52924, 8989, 65535, 4292, 4292, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr, 65535}, "RED", 0, 0, 100, 1, 1, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 2339921593u, Kind::Shape, {176, 112, 48, 40}, {0, 61375, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr, 65535}, "", 0, 0, 100, 1, 6161, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, &shape_1, nullptr, nullptr, nullptr },
+    { 1, 4225398308u, Kind::Text, {176, 96, 80, 16}, {4292, 22386, 52924, 52924, 8989, 65535, 4292, 4292, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr, 65535}, "GREEN", 0, 0, 100, 1, 1, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 2289588736u, Kind::Shape, {256, 112, 48, 40}, {0, 61375, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr, 65535}, "", 0, 0, 100, 1, 6161, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, &shape_2, nullptr, nullptr, nullptr },
+    { 1, 4275731165u, Kind::Text, {256, 96, 80, 16}, {4292, 21855, 52924, 52924, 8989, 65535, 4292, 4292, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr, 65535}, "BLUE", 0, 0, 100, 1, 1, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 2306366355u, Kind::Shape, {336, 112, 48, 40}, {0, 61375, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr, 65535}, "", 0, 0, 100, 1, 6161, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, &shape_3, nullptr, nullptr, nullptr },
+    { 1, 4258953546u, Kind::Text, {320, 96, 80, 16}, {4292, 65293, 52924, 52924, 8989, 65535, 4292, 4292, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr, 65535}, "YELLOW", 0, 0, 100, 1, 1, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 2616089245u, Kind::Container, {24, 360, 432, 56}, {6471, 61375, 52924, 52924, 8989, 65535, 6471, 6471, 0, 12, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr, 65535}, "", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 1015559169u, Kind::Label, {40, 380, 288, 16}, {0, 61375, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr, 65535}, "COLOR DETECTION", 0, 0, 100, 1, 6160, "", RouteAction::None, 8884370u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 8884370u, Kind::Switch, {376, 372, 64, 32}, {0, 61375, 52924, 21295, 9550, 65535, 0, 0, 0, 16, 1, 0, 0, 0, 0, 0, 32, 28, 28, 14, nullptr, nullptr, 65535}, "", 1, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 34929764u, Kind::Text, {24, 432, 432, 16}, {0, 50876, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr, 65535}, "RED / GREEN / BLUE / YELLOW", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 946971642u, Kind::Text, {24, 456, 432, 16}, {0, 33973, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 6, 20, 20, 10, &font_fallback_GfxTerm8x16, nullptr, 65535}, "Live RGB565 + color bounding boxes", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
   };
   static const PageDesc pages[] = {
     { "/home", page_0_nodes, 20, 480, 480, 63423, nullptr, nullptr },
@@ -87,21 +91,32 @@ inline const nice_gfx::htmlui::ProjectDesc &project() {
   return resource;
 }
 
-inline nice_gfx::Status load(View &view) {
-  const nice_gfx::Status status = view.mount(project());
-  if (status == nice_gfx::Status::Ok) { view.setEdgeBackEnabled(edgeBack); view.setSwipeHomeEnabled(swipeHome); }
-  if (status == nice_gfx::Status::Ok && !view.configureNavigation(nullptr)) return nice_gfx::Status::InvalidArgument;
-  return status;
+inline bool configureInteraction(View &view) {
+  using namespace nice_gfx::htmlui;
+  return view.configureInteraction(InteractionVersion::Legacy, nullptr, 0);
 }
 
-// Bind each action once per View. Registration is additive, including after load().
-// A null callback returns false without adding listeners; callbacks/context stay user-owned.
-// A false result does not roll back any earlier successful registration.
+inline bool configureMediaPlayback(View &view) {
+  using nice_gfx::htmlui::MediaPlaybackDesc;
+  static const MediaPlaybackDesc playback[] = {
+    {1257924439u, 0u, false, true},
+  };
+  return view.configureMediaPlayback(playback, 1u);
+}
+
+// Registration is additive; a false result does not roll back earlier bindings.
 inline bool bind_detectChanged(View &view, EventHandler callback, void *context = nullptr) {
   if (!callback) return false;
   bool ok = true;
   ok = view.on(8884370u, nice_gfx::htmlui::EventType::Change, callback, context) && ok;
   return ok;
+}
+
+inline nice_gfx::Status load(View &view) {
+  const nice_gfx::Status status = view.mount(project());
+  if (status == nice_gfx::Status::Ok) { if (!configureInteraction(view)) return nice_gfx::Status::InvalidArgument; view.setEdgeBackEnabled(false); view.setSwipeHomeEnabled(false); if (!configureMediaPlayback(view)) return nice_gfx::Status::InvalidArgument; }
+  if (status == nice_gfx::Status::Ok && !view.configureNavigation(nullptr)) return nice_gfx::Status::InvalidArgument;
+  return status;
 }
 
 } // namespace ui_config

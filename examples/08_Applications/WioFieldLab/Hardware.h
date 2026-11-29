@@ -1,11 +1,4 @@
 #pragma once
-#ifndef NICE_GFX_UI_HEADER
-#define NICE_GFX_UI_HEADER "UI/View.h"
-#endif
-#ifndef NICE_GFX_FONTS_HEADER
-#define NICE_GFX_FONTS_HEADER "Fonts/Builtin.h"
-#endif
-#include NICE_GFX_UI_HEADER
 #include "Display/Presets/All.h"
 // Display wiring and board startup are owned by the bundled NICE_GFX preset.
 inline nice_gfx::WioTerminalDisplay &displayInstance() {

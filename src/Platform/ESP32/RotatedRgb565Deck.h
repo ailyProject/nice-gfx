@@ -1,7 +1,7 @@
 #pragma once
 
+#include "../../Core/Rgb565Blend.h"
 #include "../../Display/Transport.h"
-#include "../../UI/detail/Rgb565Blend.h"
 #include "RotatedRgb565Composition.h"
 #include <algorithm>
 #include <cstring>
@@ -19,7 +19,7 @@ inline DirtyRect clipDeckRect(const DirtyRect &inside, const DirtyRect &other) {
 
 inline void blendDeckPixel(uint16_t &destination, uint16_t source, uint8_t alpha) {
   if (alpha == 255) destination = source;
-  else if (alpha) destination = htmlui::rgb565_blend::color(source, destination, alpha);
+  else if (alpha) destination = rgb565::color(source, destination, alpha);
 }
 
 inline void composeDeckDirectRow(uint16_t *output, const uint16_t *pixels, const uint8_t *alpha, size_t count) {

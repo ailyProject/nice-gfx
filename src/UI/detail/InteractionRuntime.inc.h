@@ -22,7 +22,7 @@ void recognizeCoordinated(int32_t dx,int32_t dy,uint32_t now,bool wasPressed) {
     // diagonal motion is intentional; ordinary axis-only contacts still reject.
     if(pointerClaim>=0&&pointerClaimAxis==GestureAxis::Both&&allowX&&allowY&&
        policy(pointerClaim).axis==GestureAxis::Both&&policy(pointerClaim).ownership!=GestureOwnership::Parent){
-      const bool horizontal=std::abs(dx)>=std::abs(dy);
+      const bool horizontal=(std::abs)(dx)>=(std::abs)(dy);
       const SwipeDirection direction=horizontal?(dx<0?SwipeDirection::Left:SwipeDirection::Right):(dy<0?SwipeDirection::Up:SwipeDirection::Down);
       const auto *edge=contactModal<0?swipeBinding(direction,true):nullptr;
       if(edge&&edge->overrideControls)claimGesture(edge,now);else acquireOwner(pointerClaim,Drag::Custom);

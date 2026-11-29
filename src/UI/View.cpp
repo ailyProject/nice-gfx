@@ -27,6 +27,7 @@
 #include "detail/MenuMotion.h"
 #include "../Graphics/MonoConvert.h"
 #include "detail/RangeGeometry.h"
+#include "detail/ResourceGeometry.h"
 #include "detail/MonochromeControls.h"
 #include "MotionGeometry.h"
 #include "Transition.h"
@@ -53,7 +54,9 @@
 #if NICE_GFX_UI_RETAINED_PAGER
 #include "detail/RetainedPager.h"
 #endif
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
 #include "detail/KeyboardIcons.h"
+#endif
 #include <vector>
 #include <string>
 #include <memory>
@@ -76,6 +79,8 @@
 #include "detail/ImageStorage.h"
 #include "detail/MediaPixel.h"
 #include "detail/JpegMedia.h"
+#include "detail/ExternalMedia.h"
+#include "detail/PjpgRaster.h"
 #include "detail/JpegPrefetch.h"
 #include "../Platform/ESP32/Rgb565NativeCopy.h"
 #ifndef NICE_GFX_UI_JPEG_PREFETCH_COPY
@@ -310,6 +315,8 @@
 
 namespace nice_gfx { namespace htmlui {
 namespace {
+using detail::contentBox;
+using detail::validGradient;
 uint64_t nextRetainedChartOwner(){static std::atomic<uint64_t> owner{1};uint64_t current=owner.load(std::memory_order_relaxed);
   while(current&&current<UINT64_MAX){if(owner.compare_exchange_weak(current,current+1,std::memory_order_relaxed))return current;}return 0;}
 uint64_t nextFrameSourceOwner(){static std::atomic<uint32_t> owner{0};return uint64_t(owner.fetch_add(1,std::memory_order_relaxed))+1;}
@@ -344,6 +351,8 @@ class OwnedUiTile {
 };
 
 bool validMedia(const MediaDesc &m) {
+  if(mediaExternal(m))return detail::validExternalMedia(m);
+  if(mediaPjpg(m))return detail::validPjpgMedia(m);
   if(mediaJpeg(m))return detail::validJpegMedia(m);
   if(!m.pixels||!m.width||!m.height||m.width>4096||m.height>4096||!m.frames||m.frames>300||
      !m.fps||m.fps>30||(m.bytesPerPixel!=1&&m.bytesPerPixel!=2&&!mediaColorKeyed(m)&&!mediaPacked(m)))return false;
@@ -382,24 +391,6 @@ bool validFont(const MonoFont &font) {
     previous=cp;
   }
   return fallback;
-}
-bool validGradient(const GradientDesc *g,Rect r) {
-  if(!g)return true;
-  if(!g->colors||g->dither>1||reinterpret_cast<uintptr_t>(g->colors)%alignof(uint16_t))return false;
-  // Generated coordinates span approximately 0..255 in Q16. Reject malicious
-  // resources before the 32-bit hot loops; allow half a palette bin at edges.
-  const int64_t limit=255LL<<16;
-  if(g->stepX < -limit || g->stepX > limit || g->stepY < -limit || g->stepY > limit)return false;
-  const int64_t x=int64_t(std::max<int32_t>(0,r.width-1))*g->stepX;
-  const int64_t y=int64_t(std::max<int32_t>(0,r.height-1))*g->stepY;
-  const int64_t corners[]={g->origin,g->origin+x,g->origin+y,g->origin+x+y};
-  for(int64_t q:corners)if(q < -65536 || q > limit+65536)return false;
-  return true;
-}
-Rect contentBox(Rect r,const Style &s) {
-  const int32_t left=int32_t(s.paddingLeft)+s.borderWidth,right=int32_t(s.paddingRight)+s.borderWidth;
-  const int32_t top=int32_t(s.paddingTop)+s.borderWidth,bottom=int32_t(s.paddingBottom)+s.borderWidth;
-  r.x+=left;r.y+=top;r.width=std::max<int32_t>(0,r.width-left-right);r.height=std::max<int32_t>(0,r.height-top-bottom);return r;
 }
 // Images follow the content edge of the authored border radius, independently
 // of overflow. Subtract each side's border/padding on its own axis. Preserve
@@ -493,20 +484,44 @@ struct View::Impl {
   static void operator delete(void *memory)noexcept{heap_caps_free(memory);}
   static void operator delete(void *memory,const std::nothrow_t &)noexcept{heap_caps_free(memory);}
 #endif
+  static const char *translateProjectText(const ProjectLocaleDesc *locale, const char *source) {
+    if (!source) return "";
+    if (!locale || !*source) return source;
+    size_t first = 0, last = locale->count;
+    while (first < last) {
+      const size_t middle = first + (last - first) / 2;
+      if (std::strcmp(locale->strings[middle].source, source) < 0) first = middle + 1;
+      else last = middle;
+    }
+    return first < locale->count && std::strcmp(locale->strings[first].source, source) == 0
+        ? locale->strings[first].translation : source;
+  }
   struct TextValue {
     const char *compiled="";
     std::shared_ptr<std::string> owned;
     uint64_t revision=0; // Exact mutation identity; retained raster keys need no old string owner.
-    const char *c_str() const { return owned?owned->c_str():compiled; }
-    void init(const char *s) { compiled=s?s:"";owned.reset();++revision; }
-    bool set(const char *s) { s=s?s:"";if(!strcmp(c_str(),s))return false;if(owned&&owned.use_count()==1)owned->assign(s);else owned=std::make_shared<std::string>(s);++revision;return true; }
+    const char *translated=nullptr;
+    const char *raw() const { return owned?owned->c_str():compiled; }
+    const char *c_str() const { return translated?translated:raw(); }
+    void init(const char *s) { compiled=s?s:"";owned.reset();translated=nullptr;++revision; }
+    bool set(const char *s) { s=s?s:"";if(!strcmp(raw(),s))return false;if(owned&&owned.use_count()==1)owned->assign(s);else owned=std::make_shared<std::string>(s);translated=nullptr;++revision;return true; }
+    bool localize(const ProjectLocaleDesc *locale) {
+      const char *source=raw(),*next=translateProjectText(locale,source);
+      if(source==next)next=nullptr;
+      if(translated==next)return false;
+      translated=next;++revision;return true;
+    }
   };
   // Immutable traversal metadata fits existing State padding; no node-table copy.
   struct State { uint16_t mediaFrame=0, parent=NoParent; uint32_t mediaAt=0; bool mediaPending=true,mediaPaused=false; Kind kind=Kind::Container; TextValue text; int32_t value=0, scrollX=0, scrollY=0; uint16_t flags=0, styleIndex=NoParent; int32_t animationX=0, animationY=0; uint32_t animationAt=0; uint8_t opacity=255; bool animating=false, animationPending=false;
     Image image;
     bool imageOverride=false;
     int8_t focusOverride=-1;
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
     std::shared_ptr<const InputFieldDesc> implicitInput;
+#else
+    static constexpr const InputFieldDesc *implicitInput=nullptr;
+#endif
     std::shared_ptr<InstrumentState> instrument;
     std::shared_ptr<const DynamicNode> dynamic;
     uint32_t switchAt=0; uint16_t switchPosition=0,switchFrom=0,switchTo=0; bool switchPending=false;
@@ -572,6 +587,15 @@ struct View::Impl {
   size_t tileCount=2;
   const ProjectDesc *project=nullptr;
   const ProjectDesc *pendingPalette=nullptr;
+  const ProjectLocaleDesc *projectLocale=nullptr,*pendingProjectLocale=nullptr;
+  bool projectLocalePending=false;
+  View::ProjectLocaleLoader projectLocaleLoader=nullptr;
+  void *projectLocaleLoaderContext=nullptr;
+  bool setLocalizedText(State &value,const char *text) {
+    const bool changed=value.text.set(text);
+    return value.text.localize(value.kind==Kind::InputField?nullptr:projectLocale)||changed;
+  }
+  const char *localizedText(const char *source) const { return translateProjectText(projectLocale,source); }
   View::PaletteSetup pendingPaletteSetup=nullptr;
   std::vector<RetainedVector<State>> pages;
   std::vector<uint16_t> history;
@@ -631,6 +655,7 @@ struct View::Impl {
   mutable std::vector<int32_t> componentNodes;
   std::vector<uint16_t> underlay; // Allocated only when an animation uses opacity.
   mutable detail::JpegMediaCache jpegCache;
+  std::unique_ptr<detail::ExternalMediaCache> externalMedia;
   mutable detail::JpegPrefetch jpegPrefetch;
   // Painters finish their source reads synchronously. Keep the exact borrowed
   // JPEG output alive until the next decode, and release it before its worker.
@@ -870,6 +895,7 @@ struct View::Impl {
   bool keyInput=false, snapshotKeyInput=false;
   bool snapshotInput=false;uint16_t snapshotFocusColor=0;uint8_t snapshotFocusWidth=0;
   int32_t editValue=0;
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
   struct SoftKey { std::string id,label,value,action;Rect rect; };
   using SoftKeyList = std::vector<SoftKey>;
   struct InputKeyboardActions {
@@ -944,6 +970,21 @@ struct View::Impl {
   std::string keyboardPressed;
   bool keyboardBackspaceRepeat=false,keyboardBackspacePaused=false;
   uint32_t keyboardBackspaceStarted=0,keyboardBackspaceAt=0,keyboardBackspaceDelay=400,keyboardBackspaceEpoch=0;
+#else
+  bool circularKeyboard=false;
+  struct SoftInput {
+    static constexpr bool visible=false;
+    static constexpr int node=-1,keyFocus=0;
+    Rect rect{};
+  } softInput;
+  struct KeyboardSnapshot {
+    bool visible=false;
+    static constexpr bool fullscreen=false;
+    static constexpr int node=-1;
+    Rect rect{};
+  } snapshotKeyboard;
+  static constexpr bool keyboardPointer=false,suspendedSystemInput=false;
+#endif
   uint32_t inputEpoch=0;
   uint32_t inputLayoutEpoch=0;
   RouteGuard guard=nullptr;
@@ -998,8 +1039,13 @@ struct View::Impl {
   const PageDesc &page() const { return project->pages[history.back()]; }
   size_t resourceCacheBudget=0,resourceReserve=65536;
   const ProjectDesc *resourceSource=nullptr;ProjectDesc resourceProject{};
+  const LayoutVariantDesc *layoutVariant=nullptr,*preparedLayout=nullptr;
+  const LayoutVariantDesc *validatedLayout=nullptr;
+  const ProjectDesc *validatedLayoutSource=nullptr;
+  bool layoutPrepared=false;
   struct ResourcePageFree {void operator()(PageDesc *p) const {platform::freeUiMemory(p);}};
   std::unique_ptr<PageDesc[],ResourcePageFree> resourcePages;size_t resourcePageCount=0;
+  std::unique_ptr<PageDesc[],ResourcePageFree> preparedLayoutPages;
   struct ResourceSlot {
     NodeDesc *nodes=nullptr;size_t capacity=0;uint16_t page=NoParent;uint32_t age=0;
     ~ResourceSlot(){platform::freeUiMemory(nodes);}
@@ -1019,7 +1065,7 @@ struct View::Impl {
     resourceProject.pages=storage;project=&resourceProject;
   }
   void cacheResourcePage(uint16_t index) {
-    if(!resourcePages||index>=resourcePageCount)return;
+    if(!resourceCacheBudget||!resourcePages||index>=resourcePageCount)return;
     for(auto &slot:resourceSlots)if(slot.page==index){slot.age=++resourceAge;return;}
     const auto &source=resourceSource->pages[index];const size_t bytes=size_t(source.count)*sizeof(NodeDesc);
     ResourceSlot *chosen=nullptr;
@@ -1050,16 +1096,31 @@ struct View::Impl {
   const MediaDesc *media(const NodeDesc &node,const State &value) const {
     return value.imageOverride?(value.image.impl_?&value.image.impl_->media:nullptr):node.media;
   }
+  bool canReadMedia(const MediaDesc &m) const {
+    if(const auto *file=externalResource(m))
+      return externalMedia&&((file->format!=MediaJpeg&&file->format!=MediaPjpg)||jpegCache.available());
+    return !mediaEncodedJpeg(m)||jpegCache.available(m);
+  }
+  bool resolveFileFrame(const MediaDesc *&source,uint16_t &frame,Image::Impl &ram,const Image::Impl *&image) {
+    const auto result=externalMedia->resolve(*source,frame,source,jpegCache);
+    if(result!=Status::Ok){if(mediaDecodeStatus==Status::Ok)mediaDecodeStatus=result;return false;}
+    frame=0;
+    if(!mediaEncodedJpeg(*source)){
+      ram.source.order=PixelOrder::Wire;ram.source.strideBytes=mediaStrideBytes(*source);
+      ram.media=*source;image=&ram;
+    }
+    return true;
+  }
   uint64_t jpegInstance(Id node) const {
     uint16_t index=history.empty()?0:history.back();const PageDesc *drawing=rasterFrame.current.page;
     if(project&&drawing)for(uint16_t p=0;p<project->count;++p)if(&project->pages[p]==drawing||!strcmp(project->pages[p].path,drawing->path)){index=p;break;}
     for(const auto &entry:sharedMediaPolicies)if(entry.desc.pageIndex==index&&entry.desc.nodeId==node)return (uint64_t(entry.desc.groupId)<<1)|1;
     return ((uint64_t(index)<<32)|node)<<1;
   }
-  bool decodeJpeg(const MediaDesc &resource,uint16_t frame,JpegDecodeTarget &target,Id node) const {
+  bool decodeJpeg(const MediaDesc &resource,uint16_t frame,JpegDecodeTarget &target,Id node,bool immutableInput=true) const {
 #if NICE_GFX_UI_HAS_JPEG_PREFETCH
     detail::JpegMediaCache::FramebufferPlan plan;
-    const bool canPrefetch=jpegCache.planFramebuffer(resource,frame,plan);
+    const bool canPrefetch=immutableInput&&jpegCache.planFramebuffer(resource,frame,plan);
     if(canPrefetch){detail::JpegPrefetch::Lease next;
       if(jpegPrefetch.acquire(plan,next)){
         jpegPaintLease=std::move(next);
@@ -1067,6 +1128,8 @@ struct View::Impl {
         requestJpegAhead(resource,frame);return true;
       }
     }
+#else
+    (void)immutableInput;
 #endif
     const Status status=jpegCache.resolve(resource,frame,target,jpegInstance(node));
 #if NICE_GFX_UI_HAS_JPEG_PREFETCH
@@ -1105,7 +1168,8 @@ struct View::Impl {
     const auto barBottom=[&](const char *path)->int32_t{const int index=routeIndex(path);if(index<0||systemBarRoots.empty())return 0;const auto &p=project->pages[index];
       for(uint16_t i=0;i<p.count;++i)if(std::binary_search(systemBarRoots.begin(),systemBarRoots.end(),p.nodes[i].id)){
         const auto &node=p.nodes[i];const bool hidden=pages[index].empty()?(node.flags&Hidden)!=0:(pages[index][i].flags&Hidden)!=0;
-        if(!hidden&&node.rect.y<=0&&node.rect.x<=0&&node.rect.width>=p.width)return node.rect.y+node.rect.height;
+        const Rect box=authoredRect(p,i);
+        if(!hidden&&box.y<=0&&box.x<=0&&box.width>=p.width)return box.y+box.height;
       }return 0;};
     const int32_t sourceBar=barBottom(from),targetBar=to?barBottom(to):sourceBar;
     if(sourceBar>0&&targetBar>0){const int32_t bottom=viewport.y+viewport.height;viewport.y=std::min(bottom,std::max(viewport.y,std::max(sourceBar,targetBar)));viewport.height=bottom-viewport.y;}
@@ -1343,7 +1407,7 @@ struct View::Impl {
     const auto *link=componentFor(index);if(!link||link->value!=index||!link->desc->valueFormat||link->text<0)return;
     const char *format=link->desc->valueFormat,*placeholder=strstr(format,"{value}");if(!placeholder)return;
     char text[160];snprintf(text,sizeof(text),"%.*s%ld%s",int(placeholder-format),format,long(state()[index].value),placeholder+7);
-    if(state()[link->text].text.set(text))invalidate(link->text);
+    if(setLocalizedText(state()[link->text],text))invalidate(link->text);
   }
   void revealComponentSelection(const PageDesc &p,RetainedVector<State> &values,const ComponentDesc &component) {
     if((component.kind!=ComponentKind::Choice&&component.kind!=ComponentKind::Tabs)||values.size()!=p.count)return;
@@ -1373,7 +1437,7 @@ struct View::Impl {
       for(uint8_t option=0;option<link.desc->optionCount;++option)invalidate(find(link.desc->options[option].id));
       revealComponentSelection(page(),state(),*link.desc);}
     const int selected=find(link.desc->options[index].id);
-    if(link.text>=0&&state()[link.text].text.set(state()[selected].text.c_str()))invalidate(link.text);
+    if(link.text>=0&&setLocalizedText(state()[link.text],state()[selected].text.raw()))invalidate(link.text);
     return true;
   }
   int focusTarget(Id id,InputAction action=InputAction::Focus) const {
@@ -1474,8 +1538,23 @@ struct View::Impl {
     if(!systemBarRoots.empty())viewportOverlayLevels=std::max<uint16_t>(viewportOverlayLevels,2*componentOverlayLevels+1);
     if(!systemPanelRoots.empty())viewportOverlayLevels=std::max<uint16_t>(viewportOverlayLevels,3*componentOverlayLevels+2);
   }
+  Rect authoredRect(const PageDesc &p,int i) const {
+    if (!layoutVariant) return p.nodes[i].rect;
+    // Mounted pages, including borrowed render snapshots, always refer to
+    // this View's page table. The compact table has the same page/node order.
+    return layoutVariant->pages[&p-project->pages].rects[i].expanded();
+  }
+  bool layoutIdle() {
+    if (processing || updateDepth || down || keyboardPointer || systemChromeDragging ||
+        pendingNavigation || transition.active || groupMotion.active || backPrepared ||
+        backAnimation.active || refresh->busy() || display.displayRefreshing()) return false;
+#if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
+    if (!nativePipelineConfigurationReady()) return false;
+#endif
+    return true;
+  }
   Rect baseRect(const PageDesc &p,const RetainedVector<State> &s,int i) const {
-    Rect r=p.nodes[i].rect;const auto &d=s[i].dynamic;
+    Rect r=authoredRect(p,i);const auto &d=s[i].dynamic;
     if(d&&d->boundsOverride){r.x+=d->offsetX;r.y+=d->offsetY;r.width=d->width;r.height=d->height;}return r;
   }
   Rect layoutRect(const PageDesc &p,const RetainedVector<State> &s,int i) const {
@@ -1499,7 +1578,18 @@ struct View::Impl {
 #endif
     state().resize(page().count);
     initializeMotionPage(history.back());
-    for(uint16_t i=0;i<page().count;++i){const auto &n=page().nodes[i];auto &v=state()[i];v.text.init(n.kind==Kind::InputField&&n.inputField?n.inputField->value:n.text);v.value=n.value;if(n.kind==Kind::InputField&&n.inputField&&n.inputField->type==InputFieldType::Number){v.value=0;parseInputNumber(v.text.c_str(),n.inputField->decimals,v.value);}if(n.kind==Kind::Spinbox&&!n.inputField)v.implicitInput=std::make_shared<const InputFieldDesc>(spinInputConfig(n));v.flags=n.flags;v.parent=n.parent;v.kind=n.kind;v.styleIndex=cacheCompiledStyle(n.style);if(n.instrument){v.instrument=std::make_shared<InstrumentState>();v.instrument->init(n);}}
+    for(uint16_t i=0;i<page().count;++i){
+      const auto &n=page().nodes[i];auto &v=state()[i];
+      v.text.init(n.kind==Kind::InputField&&n.inputField?n.inputField->value:n.text);
+      if(n.kind!=Kind::InputField)v.text.localize(projectLocale);
+      v.value=n.value;
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
+      if(n.kind==Kind::InputField&&n.inputField&&n.inputField->type==InputFieldType::Number){v.value=0;parseInputNumber(v.text.c_str(),n.inputField->decimals,v.value);}
+      if(n.kind==Kind::Spinbox&&!n.inputField)v.implicitInput=std::make_shared<const InputFieldDesc>(spinInputConfig(n));
+#endif
+      v.flags=n.flags;v.parent=n.parent;v.kind=n.kind;v.styleIndex=cacheCompiledStyle(n.style);
+      if(n.instrument){v.instrument=std::make_shared<InstrumentState>();v.instrument->init(n);}
+    }
     for(uint16_t i=0;i<page().count;++i){if(page().nodes[i].kind==Kind::Pager)setPage(i,state()[i].value,false);else state()[i].value=normalized(i,state()[i].value);auto &v=state()[i];v.switchPosition=v.switchFrom=v.switchTo=v.value?1000:0;}
     for(const auto &entry:pageTextOverrides)if(entry.page==history.back())state()[entry.node].text=entry.text;
     for(const auto &entry:pageProgressOverrides)if(entry.page==history.back())state()[entry.node].value=entry.value;
@@ -1951,9 +2041,13 @@ struct View::Impl {
       const bool next=action==InputAction::Next||action==InputAction::Down||action==InputAction::Right;
       if(previous||next){const bool horizontal=(state()[focusNode].flags&Horizontal)!=0;const int32_t delta=scrollReadingStep(focusNode,horizontal)*(previous?-1:1);return scroll(focusNode,state()[focusNode].scrollX+(horizontal?delta:0),state()[focusNode].scrollY+(horizontal?0:delta));}
     }
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
     if(action==InputAction::Back&&softInput.visible&&portraitKeyboardDock())return softKeyAction(action);
+#endif
     if(action==InputAction::Back&&dismissBehaviorModal())return true;
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
     if(softInput.visible)return softKeyAction(action);
+#endif
     const int modal=modalRoot();
     if(modal>=0){
       if(page().nodes[modal].id==homeOverlayRoot&&(action==InputAction::Back||action==InputAction::Home))
@@ -1984,7 +2078,11 @@ struct View::Impl {
     if(!focusable(i,false)) { if(targetId)return false;const auto &items=focusTargets();if(items.empty())return false;setFocus(items.front());i=focusNode; }
     const Kind kind=page().nodes[i].kind;
     if(action==InputAction::Confirm||action==InputAction::Activate) {
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
       if(kind==Kind::Spinbox)return softBegin(i);
+#else
+      if(kind==Kind::Spinbox&&page().nodes[i].inputField)return false; // Explicit read-only text descriptor.
+#endif
       if(kind==Kind::Range||kind==Kind::Spinbox) { if(editNode==i){editNode=-1;if(state()[i].value!=editValue)dispatch(i,EventType::Change);}else{editNode=i;editValue=state()[i].value;}refresh->invalidateAll();return true; }
       if(scrolling(kind)) { focusScope=i;const auto &items=focusTargets();if(items.empty()){
         if(kind==Kind::Scroll){int32_t mx,my;extent(i,mx,my);if((state()[i].flags&Horizontal)?mx>0:my>0){invalidate(i);return true;}}
@@ -2035,10 +2133,12 @@ struct View::Impl {
     struct DepthGuard {size_t &depth;~DepthGuard(){--depth;}} depthGuard{eventDepth};
     Event event{type,EventPhase::Target,page().nodes[index].id,page().nodes[index].id,x,y,state()[index].value};
     if(type==EventType::AnimationEnd)event.value=animationEndValue;
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
     if(type==EventType::Input||type==EventType::Change||type==EventType::Submit) {
       const auto *field=inputDescriptor(index);
       if(field&&field->minBytes)event.value=int32_t(softInput.node==index?softInput.draft.size():strlen(state()[index].text.c_str()));
     }
+#endif
     if(const auto *link=componentFor(index,true)){event.component=link->desc->id;event.optionIndex=componentOption(*link,index);if(index==link->root&&(link->desc->kind==ComponentKind::Select||link->desc->kind==ComponentKind::Choice)&&(type==EventType::Input||type==EventType::Change))event.optionIndex=state()[index].value;if(type==EventType::Input)updateReadout(index);}
     event.bubbles=type!=EventType::Scroll;
     event.cancelable=type==EventType::Click||type==EventType::PointerDown||type==EventType::PointerMove||type==EventType::PointerUp;
@@ -2437,10 +2537,12 @@ struct View::Impl {
     animated=animated&&!displayPolicy.slowRefresh;
     if(i<0) return false;
     if(page().nodes[i].kind==Kind::Pager) return setPage(i,v,true);
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
     if(page().nodes[i].kind==Kind::InputField){
       const auto *d=inputDescriptor(i);if(!d||d->type!=InputFieldType::Number)return false;
       const std::string formatted=inputNumberText(v,d->decimals);return setInputText(i,formatted.c_str());
     }
+#endif
     v=normalized(i,v);if(state()[i].value==v){if(!animated)snapSwitch(i);updateReadout(i);return true;}
     state()[i].value=v;if(page().nodes[i].instrument){
       auto &a=instrument(i);
@@ -2867,8 +2969,20 @@ struct View::Impl {
       }
     }
       const int activation=nearestControl(clickedIndex);
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
       if(activation>=0&&page().nodes[activation].kind==Kind::InputField){if(dispatch(clickedIndex,EventType::Click)&&(!pointer||down))softBegin(activation);return;}
-      if(activation>=0&&page().nodes[activation].kind==Kind::Spinbox){if(dispatch(clickedIndex,EventType::Click)&&(!pointer||down)&&visible(page(),state(),clickedIndex,true)&&visible(page(),state(),activation,true)){const Rect r=contentBox(rect(activation),styleFor(page(),state(),activation));const auto g=spinboxGeometry(r,*page().nodes[activation].instrument);if(!pointer||(x>=g.textX&&x<g.textX+g.textWidth))softBegin(activation);else spinbox(activation,x,pointer);}return;}
+#endif
+      if(activation>=0&&page().nodes[activation].kind==Kind::Spinbox){
+        if(dispatch(clickedIndex,EventType::Click)&&(!pointer||down)&&visible(page(),state(),clickedIndex,true)&&visible(page(),state(),activation,true)){
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
+          const Rect r=contentBox(rect(activation),styleFor(page(),state(),activation));
+          const auto g=spinboxGeometry(r,*page().nodes[activation].instrument);
+          if(!pointer||(x>=g.textX&&x<g.textX+g.textWidth)){softBegin(activation);return;}
+#endif
+          if(pointer)spinbox(activation,x,true);
+        }
+        return;
+      }
       const bool toggle=activation>=0&&(page().nodes[activation].kind==Kind::Checkbox||page().nodes[activation].kind==Kind::Switch);
       const int32_t previous=toggle?state()[activation].value:0;
       if(toggle)state()[activation].value=!previous; // HTML checkbox pre-activation precedes click listeners.
@@ -3055,7 +3169,7 @@ struct View::Impl {
     auto &g=cache.nodes[i];const auto &n=p.nodes[i];const auto &v=s[i];
       if(countChildren&&v.kind==Kind::Media){if(cache.mediaFirst==NoParent)cache.mediaFirst=i;cache.mediaEnd=uint16_t(i+1);}
       g.rect=baseRect(p,s,i);g.rect.x+=v.animationX;g.rect.y+=v.animationY;g.clip={0,0,p.width,p.height};g.visible=!(v.flags&Hidden);g.inputVisible=g.visible&&!(v.flags&Disabled);
-      if(v.parent!=NoParent){auto &a=cache.nodes[v.parent];if(countChildren)++a.children;const Rect b=p.nodes[v.parent].rect;
+      if(v.parent!=NoParent){auto &a=cache.nodes[v.parent];if(countChildren)++a.children;const Rect b=authoredRect(p,v.parent);
         if(!viewportOverlayRoot(p,i)){
           g.rect.x+=a.rect.x-b.x-s[v.parent].scrollX;g.rect.y+=a.rect.y-b.y-s[v.parent].scrollY;
           g.clip=a.clip;if((s[v.parent].flags&Clip)||scrolling(s[v.parent].kind))g.clip=intersect(g.clip,childBox(p,s,v.parent,a.rect));
@@ -3093,7 +3207,7 @@ struct View::Impl {
 #else
       if(v.kind==Kind::Media){if(cache.mediaFirst==NoParent)cache.mediaFirst=i;cache.mediaEnd=uint16_t(i+1);}
       g.rect=baseRect(p,s,i);g.rect.x+=v.animationX;g.rect.y+=v.animationY;g.clip={0,0,p.width,p.height};g.visible=!(v.flags&Hidden);g.inputVisible=g.visible&&!(v.flags&Disabled);
-      if(v.parent!=NoParent){auto &a=cache.nodes[v.parent];++a.children;const Rect b=p.nodes[v.parent].rect;
+      if(v.parent!=NoParent){auto &a=cache.nodes[v.parent];++a.children;const Rect b=authoredRect(p,v.parent);
         if(!viewportOverlayRoot(p,i)){
           g.rect.x+=a.rect.x-b.x-s[v.parent].scrollX;g.rect.y+=a.rect.y-b.y-s[v.parent].scrollY;
           g.clip=a.clip;if((s[v.parent].flags&Clip)||scrolling(s[v.parent].kind))g.clip=intersect(g.clip,childBox(p,s,v.parent,a.rect));
@@ -3298,6 +3412,55 @@ struct View::Impl {
   }
   ComponentPaint componentPaint(const PageDesc &p,const RetainedVector<State> &values,Id id) const {
     return componentCount?prepareComponentPaint(p).paint(id,values):ComponentPaint{};
+  }
+  void paintAlphaMedia(const JpegDecodeTarget &image, Rect box, Rect clipped, const MediaRoundClip &corners) {
+    const Rect area=intersect(box,clipped);
+    if(area.width<=0||area.height<=0)return;
+    PixelOrder order=PixelOrder::Native;
+    size_t destStride=0;
+    uint16_t *dest=canvas.mapRasterArea(area.x,area.y,area.width,area.height,destStride,order);
+    const int32_t step=image.width/box.width, remainder=image.width%box.width;
+    unsigned group=dest?detail::pjpgScaleGroup(image.width,box.width):0;
+#if defined(NICE_GFX_PJPG_REDRAW_AB) && NICE_GFX_PJPG_REDRAW_AB
+    if(!detail::pjpgScaledEnabled)group=0;
+#endif
+    const bool rounded=corners.rounded();
+    for(int32_t y=area.y;y<area.y+area.height;++y){
+      int32_t first=area.x,end=area.x+area.width;
+      if(rounded)corners.span(y,first,end);
+      if(first>=end)continue;
+      const size_t row=image.height==box.height?size_t(y-box.y):size_t(int64_t(y-box.y)*image.height/box.height);
+      const uint16_t *colors=image.pixels+row*(image.strideBytes/2);
+      const uint8_t *alpha=image.alpha+row*image.alphaStrideBytes;
+      uint16_t *output=dest?dest+size_t(y-area.y)*destStride+size_t(first-area.x):nullptr;
+      if(output&&image.width==box.width){
+        const size_t offset=size_t(first-box.x),count=size_t(end-first);
+        if(order==PixelOrder::Native)detail::compositePjpgRow<false>(output,colors+offset,alpha+offset,count);
+        else detail::compositePjpgRow<true>(output,colors+offset,alpha+offset,count);
+        continue;
+      }
+      if(group){
+        const uint32_t start=uint32_t(first-box.x),stop=uint32_t(end-box.x);
+        if(order==PixelOrder::Native)detail::compositePjpgUpscaledRow<false>(output,colors,alpha,group,start,stop);
+        else detail::compositePjpgUpscaledRow<true>(output,colors,alpha,group,start,stop);
+        continue;
+      }
+      const int64_t origin=int64_t(first-box.x)*image.width;
+      int32_t sx=int32_t(origin/box.width),error=int32_t(origin%box.width);
+      for(int32_t x=first;x<end;++x){
+        const uint8_t coverage=alpha[sx];
+        if(output){
+          if(order==PixelOrder::Native)detail::storePjpgPixel<false>(*output,colors[sx],coverage);
+          else detail::storePjpgPixel<true>(*output,colors[sx],coverage);
+          ++output;
+        }else if(coverage){
+          const uint16_t color=coverage==255?colors[sx]:rgb565_blend::color(colors[sx],canvas.readPixel(x,y),coverage);
+          canvas.drawPixel(x,y,color);
+        }
+        sx+=step;error+=remainder;
+        if(error>=box.width){error-=box.width;++sx;}
+      }
+    }
   }
   void paintRoundedMedia(const MediaDesc &m,const Image::Impl *image,const uint8_t *frame,size_t stride,
                          Rect r,Rect clipped,const MediaRoundClip &clip) {
@@ -3854,6 +4017,34 @@ struct View::Impl {
     // geometry, inherited alpha and child paints remain independent.
     return (flags&(disabled?DisabledTransparent:i==snapshotPressed?ActiveTransparent:Transparent))!=0;
   }
+  void paintScrollbar(int i,Rect box,Rect clipped,const Style &style) {
+    const PageDesc &p=*rasterFrame.current.page;
+    const auto &values=rasterFrame.current.values;
+    const bool horizontal=(values[i].flags&Horizontal)!=0;
+    const int32_t length=horizontal?box.width:box.height;
+    const int32_t crossSize=horizontal?box.height:box.width;
+    if(length<=12||crossSize<=1)return;
+    const int32_t thickness=std::min<int32_t>(p.nodes[i].pager.indicatorHeight,crossSize-1);
+    const int32_t trackLength=length-12;
+    const Rect track=horizontal?Rect{box.x+6,box.y+box.height-thickness-1,trackLength,thickness}:
+                                Rect{box.x+box.width-thickness-1,box.y+6,thickness,trackLength};
+    const Rect damage=intersect(track,clipped);
+    if(damage.width<=0||damage.height<=0)return;
+
+    int32_t maxX,maxY;
+    extent(p,values,i,maxX,maxY);
+    const int32_t maximum=horizontal?maxX:maxY;
+    if(maximum<=0)return;
+    const int32_t offset=clamp32(horizontal?values[i].scrollX:values[i].scrollY,0,maximum);
+    const int32_t thumbLength=std::max<int32_t>(std::min<int32_t>(24,trackLength),
+        int32_t(int64_t(trackLength)*length/(int64_t(length)+maximum)));
+    const int32_t thumbOffset=int32_t(int64_t(trackLength-thumbLength)*offset/maximum);
+    const Rect thumb=horizontal?Rect{track.x+thumbOffset,track.y,thumbLength,thickness}:
+                                Rect{track.x,track.y+thumbOffset,thickness,thumbLength};
+    canvas.fillRoundRect(track.x,track.y,track.width,track.height,std::min(thickness,trackLength)/2,style.borderColor);
+    canvas.fillRoundRect(thumb.x,thumb.y,thumb.width,thumb.height,std::min(thickness,thumbLength)/2,style.color);
+  }
+
   void paintNode(int i,Rect clipped,Status *nativeBackgroundStatus=nullptr) {
     (void)nativeBackgroundStatus;
     const NodeDesc &n=rasterFrame.current.page->nodes[i];const State &v=rasterFrame.current.values[i];Style s=styleFor(*rasterFrame.current.page,rasterFrame.current.values,i);
@@ -3980,7 +4171,9 @@ struct View::Impl {
     }
     const Rect borderBox=r;
     r=contentBox(r,s);
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
     if(v.kind==Kind::InputField){paintInputField(n,v,*contentStyle,r);return;}
+#endif
     if(v.kind==Kind::Shape&&n.shape&&r.width>0&&r.height>0){markShapePaintPath(ShapePaintPath::PlainRenderShape);ShapeDesc shape=*n.shape;applyFocusShape(focusedStyle,shape);renderShape(canvas,shape,r,clipped,s.radius);return;}
     if(n.instrument&&r.width>0&&r.height>0){NodeDesc styled=n;styled.style=*contentStyle;styled.flags=v.flags|(displayPolicy.monochrome?NoAntialias:0);const uint64_t columnBatches=canvas.chartColumnBatches(),columnPixels=canvas.chartColumnPixels(),gridBatches=canvas.chartGridBatches(),gridPixels=canvas.chartGridPixels();
 #if NICE_GFX_UI_CHART_NODE_PROFILE
@@ -4004,22 +4197,24 @@ struct View::Impl {
       stats.chartColumnBatches+=canvas.chartColumnBatches()-columnBatches;stats.chartColumnPixels+=canvas.chartColumnPixels()-columnPixels;stats.chartGridBatches+=canvas.chartGridBatches()-gridBatches;stats.chartGridPixels+=canvas.chartGridPixels()-gridPixels;return;}
     const MediaDesc *source=v.kind==Kind::Media?media(n,v):nullptr;
     if(source&&r.width>0&&r.height>0) {
+      // A damaged padding or border strip does not sample the media content.
+      const Rect area=intersect(r,clipped);
+      if(area.width<=0||area.height<=0)return;
       MediaDesc decodedMedia{};Image::Impl decodedImage(ImageView(),nullptr,nullptr,0);
       const Image::Impl *image=v.imageOverride?v.image.impl_:nullptr;bool jpeg=false;
-      if(mediaJpeg(*source)){
-        JpegDecodeTarget target;if(!decodeJpeg(*source,v.mediaFrame,target,n.id))return;
+      uint16_t frameIndex=v.mediaFrame;
+      const bool fileBacked=mediaExternal(*source);
+      if(fileBacked&&!resolveFileFrame(source,frameIndex,decodedImage,image))return;
+      if(mediaEncodedJpeg(*source)){
+        JpegDecodeTarget target;if(!decodeJpeg(*source,frameIndex,target,n.id,!fileBacked))return;
+        if(target.alpha){paintAlphaMedia(target,r,clipped,MediaRoundClip(borderBox,s));return;}
         decodedMedia={reinterpret_cast<const uint8_t *>(target.pixels),target.width,target.height,1,1,2};
         decodedImage.source=ImageView(target.pixels,target.width,target.height,target.capacityBytes,ImageFormat::RGB565,PixelOrder::Native,target.strideBytes);
         decodedImage.media=decodedMedia;source=&decodedMedia;image=&decodedImage;jpeg=true;
       }
       const MediaDesc &m=*source;
       const size_t stride=image?image->source.strideBytes:mediaStrideBytes(m);
-      // Public viewport getters describe the coordinate datum, which stays
-      // full-screen for setViewport(..., false). Use the renderer's real tile
-      // intersection so a 16-row refresh never samples the entire image.
-      const Rect area=intersect(r,clipped);
-      if(area.width<=0||area.height<=0)return;
-      const uint8_t *frame=mediaPixels(m)+(jpeg?0:size_t(v.mediaFrame)*mediaFrameBytes(m,stride));
+      const uint8_t *frame=mediaPixels(m)+(jpeg?0:size_t(frameIndex)*mediaFrameBytes(m,stride));
       if(mediaPacked(m)){paintPackedMedia(m,image,frame,stride,r,clipped,borderBox,s);return;}
       if(mediaColorKeyed(m)){
         const MediaRoundClip clip(borderBox,s);paintKeyedMedia(m,frame,stride,r,clipped,s.radius&&clip.rounded()?&clip:nullptr);return;
@@ -4096,6 +4291,8 @@ struct View::Impl {
       }
     } else if(v.kind==Kind::Icon&&n.icon) {
       canvas.drawIcon(r.x,r.y,*n.icon,contentStyle->color);
+    } else if(v.kind==Kind::Scroll&&n.pager.indicatorHeight) {
+      paintScrollbar(i,contentBox(r,s),clipped,*contentStyle);
     } else if(v.kind==Kind::Pager&&n.pager.indicatorHeight) {
       const int count=paintCache->nodes[i].children;
       const int size=n.pager.dotSize,step=size+n.pager.dotGap;
@@ -4879,42 +5076,14 @@ struct View::Impl {
 #if (NICE_GFX_P4_NATIVE_PRESENTATION_OPAQUE_FILL && NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE) || (defined(CONFIG_IDF_TARGET_ESP32S31) && NICE_GFX_S31_PPA_BLEND_AVAILABLE)
     if(self.nativeOpaqueFillFailure!=Status::Ok){self.canvas.detach();return self.nativeOpaqueFillFailure;}
 #endif
-    self.canvas.detach();return Status::Ok;
+    self.canvas.detach();return self.mediaDecodeStatus;
   }
-#if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
-  Status start(bool pipeline=false) {
-    rgb565_ppa::Context::CpuOnlyNativePaint pipelineCpuPaint(ppaFade,pipeline);
-    if(nativePipelineFatal)return Status::IoError;
-#else
-  Status start() {
+  // Xtensa loads literals from a limited backwards range. Keep each frame
+  // preparation phase out of the start() literal pool on that architecture.
+#if defined(__XTENSA__)
+  __attribute__((noinline))
 #endif
-    if(!project)return Status::NotInitialized;
-    if(nativeStageFailureStatus()!=Status::Ok)return Status::IoError;
-    if(processing)return Status::Busy;
-    if(display.width()!=page().width||display.height()!=page().height)return Status::InvalidArgument;
-    #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
-    if((refresh->busy()&&!pipeline)||!refresh->dirty()||updateDepth)return Status::Ok;
-#else
-    if(refresh->busy()||!refresh->dirty()||updateDepth)return Status::Ok;
-#endif
-    repaintDiscardFrame=false;
-    ProfileTimer snapshotTimer(*this,&RuntimeStats::snapshotMicros);
-    snapshotMonochromeEffects=monochromeEffects;
-    snapshotBehaviors();
-    seedSurface=nullptr;seedPixels=seedExpectedPixels=0;
-    surfaceWarmPending=!surfaces.empty();++surfaceMutationEpoch;
-    ensureInputAvailable();
-    if(input&&focusNode>=0&&!focusable(focusNode,false)){
-      processing=true;invalidate(focusNode);focusNode=-1;moveFocus(InputAction::Next);endProcessing();
-      // Focus callbacks can batch mutations or queue navigation. Recheck gates
-      // before publishing a frame; callbacks cannot recursively start snapshots.
-      if(display.width()!=page().width||display.height()!=page().height)return Status::InvalidArgument;
-      #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
-    if((refresh->busy()&&!pipeline)||!refresh->dirty()||updateDepth)return Status::Ok;
-#else
-    if(refresh->busy()||!refresh->dirty()||updateDepth)return Status::Ok;
-#endif
-    }
+  void captureFrameSnapshot() {
     // Sketch-global Views precede display initialization and rotation. Sync the
     // virtual raster bounds only when starting a validated, idle refresh.
     if(canvas.width()!=page().width||canvas.height()!=page().height)canvas.resize(page().width,page().height);
@@ -4926,8 +5095,10 @@ struct View::Impl {
     cacheResourcePage(history.back());
     rasterFrame.current.page=&page();rasterFrame.current.values=state();rasterFrame.current.motions=pageMotions[history.back()];snapshotPressed=down&&!canceled&&activeControl>=0&&nodeContains(activeControl,x,y)?activeControl:-1;
     nativeStageCaptureSnapshot();
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
     if(buildKeyboard(softInput))invalidateKeyboardKeys();snapshotKeyboard=softInput;snapshotKeyboard.pressed=keyboardPressed;
     prepareKeyboardText();
+#endif
     snapshotGroupIndex=-1;if(const auto *g=navigationGroup(page().path,&snapshotGroupIndex))snapshotGroup=*g;
     rasterFrame.preview.page=nullptr;snapshotBackOffset=backOffset;snapshotTransition=transition.active&&transition.phase!=TransitionPhase::Components;transitionFrame=transition.sample;
     snapshotNativeZoom=false;
@@ -4965,13 +5136,14 @@ struct View::Impl {
     }
     snapshotSurface=previewSurface=nullptr;snapshotAnimationSurface=nullptr;snapshotAnimationLayerCount=0;
     prepareSystemModalBaseFrame();
-    snapshotTimer.stop();
-    ProfileTimer framePrepareTimer(*this,&RuntimeStats::framePrepareMicros);
-    directJpegCover=-1;directJpegTarget=nullptr;
-    struct DirectJpegMarkerGuard {Impl &self;~DirectJpegMarkerGuard(){self.directJpegCover=-1;self.directJpegTarget=nullptr;}} directJpegMarkerGuard{*this};
-    detail::JpegMediaCache::FramebufferPlan directJpegPlan;
-    const int directJpegIndex=planDirectJpegFrame(directJpegPlan);
-    const bool directJpegPlanned=directJpegIndex>=0;
+  }
+  struct FrameSurfacePreparation {
+    bool keyboardCovers,plainFocus,zoomTransition,zoomMotion,geometryPrepared,transitionRepairAttempted;
+  };
+#if defined(__XTENSA__)
+  __attribute__((noinline))
+#endif
+  FrameSurfacePreparation prepareFrameSurfaces(bool directJpegPlanned) {
     // Hydrate a retained terminal key before exact-match and animation-atlas
     // checks. The other page remains protected throughout a paired snapshot.
     // CPU RGB fades can merge exact cold run streams without decoding two
@@ -4995,7 +5167,7 @@ struct View::Impl {
     const bool zoomMotion=zoomTransition&&(transition.zoomClosing?transitionFrame.active:transitionFrame.opacity!=255);
     if(!zoomMotion&&!systemModalBaseHasFrame()&&!directJpegPlanned&&!snapshotSurface&&!renderBudget.maxPixelsPerTick)findAnimationSurface();
     // A direct JPEG plan has already sampled this immutable frame's geometry.
-    bool geometryPrepared=directJpegPlanned,previewGeometryPrepared=false,transitionRepairAttempted=false;
+    bool geometryPrepared=directJpegPlanned,transitionRepairAttempted=false;
     // Prefer a bounded retained repair during page motion. Native rendering
     // remains first for ordinary live maps, while changed route labels must
     // not force a static page to rerasterize at every slide sample.
@@ -5024,6 +5196,56 @@ struct View::Impl {
       }
     }
     prepareHomeOverlayUnderlay(geometryPrepared);
+    return {keyboardCovers,plainFocus,zoomTransition,zoomMotion,geometryPrepared,transitionRepairAttempted};
+  }
+#if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
+  Status start(bool pipeline=false) {
+    rgb565_ppa::Context::CpuOnlyNativePaint pipelineCpuPaint(ppaFade,pipeline);
+    if(nativePipelineFatal)return Status::IoError;
+#else
+  Status start() {
+#endif
+    if(!project)return Status::NotInitialized;
+    if(nativeStageFailureStatus()!=Status::Ok)return Status::IoError;
+    if(processing)return Status::Busy;
+    if(display.width()!=page().width||display.height()!=page().height)return Status::InvalidArgument;
+    #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
+    if((refresh->busy()&&!pipeline)||!refresh->dirty()||updateDepth)return Status::Ok;
+#else
+    if(refresh->busy()||!refresh->dirty()||updateDepth)return Status::Ok;
+#endif
+    repaintDiscardFrame=false;
+    if(externalMedia)externalMedia->beginFrame(jpegCache);
+    ProfileTimer snapshotTimer(*this,&RuntimeStats::snapshotMicros);
+    snapshotMonochromeEffects=monochromeEffects;
+    snapshotBehaviors();
+    seedSurface=nullptr;seedPixels=seedExpectedPixels=0;
+    surfaceWarmPending=!surfaces.empty();++surfaceMutationEpoch;
+    ensureInputAvailable();
+    if(input&&focusNode>=0&&!focusable(focusNode,false)){
+      processing=true;invalidate(focusNode);focusNode=-1;moveFocus(InputAction::Next);endProcessing();
+      // Focus callbacks can batch mutations or queue navigation. Recheck gates
+      // before publishing a frame; callbacks cannot recursively start snapshots.
+      if(display.width()!=page().width||display.height()!=page().height)return Status::InvalidArgument;
+      #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
+    if((refresh->busy()&&!pipeline)||!refresh->dirty()||updateDepth)return Status::Ok;
+#else
+    if(refresh->busy()||!refresh->dirty()||updateDepth)return Status::Ok;
+#endif
+    }
+    captureFrameSnapshot();
+    snapshotTimer.stop();
+    ProfileTimer framePrepareTimer(*this,&RuntimeStats::framePrepareMicros);
+    directJpegCover=-1;directJpegTarget=nullptr;
+    struct DirectJpegMarkerGuard {Impl &self;~DirectJpegMarkerGuard(){self.directJpegCover=-1;self.directJpegTarget=nullptr;}} directJpegMarkerGuard{*this};
+    detail::JpegMediaCache::FramebufferPlan directJpegPlan;
+    const int directJpegIndex=planDirectJpegFrame(directJpegPlan);
+    const bool directJpegPlanned=directJpegIndex>=0;
+    const auto surfacePreparation=prepareFrameSurfaces(directJpegPlanned);
+    const bool keyboardCovers=surfacePreparation.keyboardCovers,plainFocus=surfacePreparation.plainFocus;
+    const bool zoomTransition=surfacePreparation.zoomTransition,zoomMotion=surfacePreparation.zoomMotion;
+    bool geometryPrepared=surfacePreparation.geometryPrepared,previewGeometryPrepared=false;
+    const bool transitionRepairAttempted=surfacePreparation.transitionRepairAttempted;
     // Native/PPA composition can write before Refresh::start. Keep those
     // writes in the same whole-frame transaction as the eventual refresh;
     // only the scheduler may publish after every region has completed.
@@ -5082,7 +5304,7 @@ struct View::Impl {
 #endif
     // Plan every stripe and allocate owned memory before opening a frame.
 #if NICE_GFX_UI_NATIVE_STAGE && NICE_GFX_UI_RETAINED_CHART_CPU_CONTEXT
-    NativeStagePlan stagePlan;const bool stagePlanned=planNativeStage(*framePanel,frameDamage,frameDamageCount,stagePlan);
+    NativeStagePlan stagePlan;const bool stagePlanned=NICE_GFX_UI_BACKEND_FRAME_COMPOSITION&&planNativeStage(*framePanel,frameDamage,frameDamageCount,stagePlan);
 #else
     constexpr bool stagePlanned=false;
 #endif
@@ -5098,7 +5320,7 @@ struct View::Impl {
 #else
     Status frameStarted=stagePlanned?framePanel->beginRepaintFrame(frameDamage,frameDamageCount):Status::Unsupported;
 #endif
-#if NICE_GFX_UI_RETAINED_CHART_INK
+#if NICE_GFX_UI_RETAINED_CHART_INK && NICE_GFX_UI_BACKEND_FRAME_COMPOSITION
     if(frameStarted==Status::Unsupported&&!rawNativeDamageFull&&!directJpegPlanned)frameStarted=retainedBegin(*framePanel,frameDamage,frameDamageCount);
 #endif
 #if NICE_GFX_FRAME_REPAINT_INHERIT
@@ -5133,6 +5355,7 @@ struct View::Impl {
       ~SnapshotFrameGuard(){if(panel){owner.nativeStageAbortedFrame();panel->abortFrame();discard=false;}}
     } frameGuard{framePanel,repaintDiscardFrame,*this};
 #endif
+#if NICE_GFX_UI_BACKEND_FRAME_COMPOSITION
     if(!stagePlanned&&!retainedActive&&!directJpegPlanned
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
        &&!pipeline
@@ -5229,13 +5452,15 @@ struct View::Impl {
       }
     }
 #endif
-#if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
+#endif // NICE_GFX_UI_BACKEND_FRAME_COMPOSITION
     NativeRenderFrame nativeFrame;
+#if NICE_GFX_UI_BACKEND_FRAME_COMPOSITION || NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
+#if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
     const Status nativeStatus=pipeline?prepareNativePipelineRender(nativeFrame):
       (renderBudget.maxPixelsPerTick?Status::Unsupported:prepareNativeRender(nativeFrame));
     if(pipeline&&nativeStatus!=Status::Ok)return nativeStatus;
 #else
-    NativeRenderFrame nativeFrame;const Status nativeStatus=renderBudget.maxPixelsPerTick?Status::Unsupported:prepareNativeRender(nativeFrame);
+    const Status nativeStatus=renderBudget.maxPixelsPerTick?Status::Unsupported:prepareNativeRender(nativeFrame);
 #endif
     if(nativeStatus!=Status::Ok&&nativeStatus!=Status::Unsupported)return nativeStatus;
     bool nativeReady=nativeStatus==Status::Ok;
@@ -5246,6 +5471,9 @@ struct View::Impl {
       nativeFrame=NativeRenderFrame{};const auto remapped=prepareNativeRender(nativeFrame);
       if(remapped!=Status::Ok&&remapped!=Status::Unsupported)return remapped;nativeReady=remapped==Status::Ok;
     }
+#else
+    constexpr bool nativeReady=false;
+#endif
     if(!nativeReady)invalidateSystemModalPanelLive();
     repairSystemModalBaseFrame(nativeReady?&nativeFrame.frame:nullptr);
     ++stats.frames;
@@ -5329,6 +5557,7 @@ struct View::Impl {
     const int32_t w=rasterFrame.current.page->width,h=rasterFrame.current.page->height;
     const Rect viewport=snapshotMotionRect;
     const auto &t=transitionFrame;
+#if NICE_GFX_UI_BACKEND_FRAME_COMPOSITION
     if(!renderBudget.maxPixelsPerTick&&zoomMotion
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
        &&!pipeline
@@ -5395,6 +5624,7 @@ struct View::Impl {
         }
       }
     }
+#endif
     if(!count)count=prepareRetainedPairedSlide(pieces);
     if(!renderBudget.maxPixelsPerTick&&!direct&&!count&&snapshotTransition&&!rasterFrame.preview.page&&
        snapshotSurface&&snapshotSurface->ready&&snapshotSurface->pixels&&snapshotSurface->page==rasterFrame.current.page&&
@@ -5448,6 +5678,7 @@ struct View::Impl {
           visible.width,visible.height,w,cacheOrder);
       }
     }
+#if NICE_GFX_UI_BACKEND_FRAME_COMPOSITION
     if(!renderBudget.maxPixelsPerTick&&!direct&&!count){
       const Status coldFade=prepareColdFade(surface);
       if(coldFade==Status::Ok)direct=true;
@@ -5473,6 +5704,7 @@ struct View::Impl {
         }
       }
     }
+#endif
     if(!direct&&!count&&nativeReady){
 #if NICE_GFX_UI_NATIVE_STAGE && NICE_GFX_UI_RETAINED_CHART_CPU_CONTEXT
       const Status painted=stagePlanned&&canPaintStagedNative(*framePanel,nativeFrame,stagePlan)?paintStagedNativeRender(*framePanel,nativeFrame,stagePlan):paintNativeRender(nativeFrame);if(painted!=Status::Ok)return painted;
@@ -5579,6 +5811,8 @@ struct View::Impl {
 
 #include "detail/Dynamic.inc.h"
 #include "detail/ProjectPalette.inc.h"
+#include "detail/ProjectLayout.inc.h"
+#include "detail/ProjectLocale.inc.h"
 #include "detail/BehaviorApi.inc.h"
 
 View::View(NICE_GFX &d,size_t n):impl_(new Impl(d,n)) {}
@@ -5596,6 +5830,14 @@ View::~View(){
 bool View::configureResourceCache(size_t bytes,size_t reserve){
   auto &s=*impl_;if(s.project||s.refresh->busy())return false;
   s.resourceCacheBudget=bytes;s.resourceReserve=reserve;return true;
+}
+bool View::configureExternalMedia(ExternalMediaRead read,void *context,size_t budget) {
+  auto &s=*impl_;
+  if(s.project||s.refresh->busy()||(read&&!budget))return false;
+  if(!read){s.externalMedia.reset();return true;}
+  std::unique_ptr<detail::ExternalMediaCache> cache(new(std::nothrow) detail::ExternalMediaCache(read,context,budget));
+  if(!cache)return false;
+  s.externalMedia=std::move(cache);return true;
 }
 Status View::create(NICE_GFX &d,View *&output,size_t n) noexcept {
 #if NICE_GFX_UI_MONOCHROME_ONLY
@@ -5661,6 +5903,9 @@ Status View::mount(const ProjectDesc &p) {
     for(uint16_t i=0;i<page.count;++i) {
       const NodeDesc &n=page.nodes[i];
       if(uint8_t(n.kind)>uint8_t(Kind::InputField)||!validShape(n))return Status::InvalidArgument;
+#if !NICE_GFX_UI_ENABLE_TEXT_INPUT
+      if(n.kind==Kind::InputField||(n.kind==Kind::Spinbox&&n.inputField&&!n.inputField->readOnly))return Status::Unsupported;
+#endif
       if(n.kind==Kind::InputField||(n.kind==Kind::Spinbox&&n.inputField)){const auto *d=n.inputField;if(!d||uint8_t(d->type)>uint8_t(InputFieldType::Tel)||uint8_t(d->enterAction)>uint8_t(InputEnterAction::Search)||uint8_t(d->keyboardTheme)>uint8_t(KeyboardTheme::Dark)||d->decimals>6||d->pinLength>32||d->maxBytes>512||d->maxLength>512||(d->hasMin&&d->hasMax&&d->min>d->max)||d->min<INT32_MIN||d->min>INT32_MAX||d->max<INT32_MIN||d->max>INT32_MAX||(n.kind==Kind::Spinbox&&d->type!=InputFieldType::Number))return Status::InvalidArgument;
 #if NICE_GFX_ENABLE_PINYIN
         constexpr uint8_t pinyinOptions=PinyinDefaultChinese|PinyinChinesePunctuation|PinyinNumericShortcuts;
@@ -5688,7 +5933,7 @@ Status View::mount(const ProjectDesc &p) {
         break;
       }}
       if(n.exitAnimation&&!validExitAnimation(*n.exitAnimation))return Status::InvalidArgument;
-      if(!n.id||(n.parent!=NoParent&&n.parent>=i)||n.rect.width<0||n.rect.height<0||n.rect.x<-32768||n.rect.y<-32768||int64_t(n.rect.x)+n.rect.width>32767||int64_t(n.rect.y)+n.rect.height>32767||n.style.fontSize>7)return Status::InvalidArgument;
+      if(!n.id||(n.parent!=NoParent&&n.parent>=i)||!detail::validNodeRect(n.rect)||n.style.fontSize>7)return Status::InvalidArgument;
       if(!validGradient(n.style.gradient,n.rect))return Status::InvalidArgument;
       if(hasText(n.kind)&&(!n.style.font||!n.style.fontSize))return Status::InvalidArgument;
       if(n.style.font&&std::find(validatedFonts.begin(),validatedFonts.end(),n.style.font)==validatedFonts.end()) {
@@ -5700,14 +5945,13 @@ Status View::mount(const ProjectDesc &p) {
         validatedFonts.push_back(n.style.font);
       }
       if((n.kind==Kind::Range||n.kind==Kind::Progress)&&(n.maximum<=n.minimum||n.step<=0))return Status::InvalidArgument;
-      if(n.kind==Kind::Media&&n.media){if(!validMedia(*n.media))return Status::InvalidArgument;if(mediaJpeg(*n.media)&&!s.jpegCache.available())return Status::Unsupported;}
+      if(n.kind==Kind::Media&&n.media){if(!validMedia(*n.media))return Status::InvalidArgument;if(!s.canReadMedia(*n.media))return Status::Unsupported;}
       if(n.kind==Kind::Icon && !(n.flags&Hidden) && (!n.icon || !n.icon->bitmap || !n.icon->width || !n.icon->height || n.icon->width>128 || n.icon->height>128 || (n.icon->bitsPerPixel!=0&&n.icon->bitsPerPixel!=1&&n.icon->bitsPerPixel!=4) || n.icon->bytes!=(n.icon->bitsPerPixel==4?(n.icon->width+1)/2:(n.icon->width+7)/8)*n.icon->height))return Status::InvalidArgument;
-      if(n.kind==Kind::Pager&&contentBox(n.rect,n.style).width<=0)return Status::InvalidArgument;
-      if(n.pager.indicatorHeight) {
+      if(n.kind==Kind::Pager&&!detail::pagerFits(page,i,n.rect))return Status::InvalidArgument;
+      if(n.kind==Kind::Scroll&&n.pager.indicatorHeight) {
+        if(n.pager.indicatorHeight>16||n.pager.dotSize||n.pager.dotGap)return Status::InvalidArgument;
+      }else if(n.pager.indicatorHeight) {
         if(n.kind!=Kind::Pager||n.pager.indicatorHeight<6||n.pager.dotSize>n.pager.indicatorHeight||n.pager.indicatorHeight>80||n.pager.dotSize<2||n.pager.dotSize>12||n.pager.dotGap<2||n.pager.dotGap>20)return Status::InvalidArgument;
-        const Rect area=contentBox(n.rect,n.style);int count=0;
-        for(uint16_t k=0;k<page.count;++k)if(page.nodes[k].parent==i)++count;
-        if(!count||area.height<=n.pager.indicatorHeight||count*n.pager.dotSize+(count-1)*n.pager.dotGap>area.width)return Status::InvalidArgument;
       }
     }
     validatedIds.resize(page.count);for(uint16_t i=0;i<page.count;++i)validatedIds[i]=page.nodes[i].id;
@@ -5740,7 +5984,11 @@ Status View::mount(const ProjectDesc &p) {
       next.components=nullptr;next.componentCount=0;next.componentsPage=nullptr;next.lookupPage=nullptr;
     }
   }
-  next.jpegCache.configure(s.jpegCache.handler(),s.jpegCache.context());
+  next.jpegCache.configure(s.jpegCache.handler(),s.jpegCache.context(),s.jpegCache.alphaHandler());
+  if(s.externalMedia){
+    next.externalMedia.reset(new(std::nothrow) detail::ExternalMediaCache(s.externalMedia->read,s.externalMedia->context,s.externalMedia->budget));
+    if(!next.externalMedia)return Status::NoMemory;
+  }
   next.resourceCacheBudget=s.resourceCacheBudget;next.resourceReserve=s.resourceReserve;
   next.attachResourceProject(p);next.pages.resize(p.count);next.pageMotions.resize(p.count);
   next.history.assign(1,p.initial);next.pageFocus.assign(p.count,0);
@@ -5775,8 +6023,10 @@ Status View::mount(const ProjectDesc &p) {
   mounted.listeners=s.listeners;mounted.guard=s.guard;mounted.guardContext=s.guardContext;
   mounted.edgeBack=s.edgeBack;mounted.swipeHome=s.swipeHome;
   mounted.circularKeyboard=s.circularKeyboard;mounted.refresh->configureCircularClip(s.circularKeyboard);
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
   mounted.keyboardThemeOverride=s.keyboardThemeOverride;
   mounted.keyboardActions=std::move(s.keyboardActions);
+#endif
   mounted.profilingClock=s.profilingClock;mounted.refresh->setProfilingClock(s.profilingClock);
   mounted.stats=s.stats;mounted.inputEpoch=s.inputEpoch+1;mounted.inputLayoutEpoch=s.inputLayoutEpoch;
   mounted.renderBudget=s.renderBudget;
@@ -5813,7 +6063,12 @@ bool View::onDefault(Id id,EventType type,EventHandler cb,void *context){
   impl_->addListener({id,type,cb,context,false,true,true});return true;
 }
 bool View::configureInteraction(InteractionVersion version,const InteractionDesc *policies,size_t count){
-  auto &s=*impl_;if(!s.project||s.processing||s.down||count>4096||(count&&!policies)||(version!=InteractionVersion::Legacy&&version!=InteractionVersion::Coordinated))return false;
+  auto &s=*impl_;if(!s.project||s.processing||s.down||(count&&!policies)||(version!=InteractionVersion::Legacy&&version!=InteractionVersion::Coordinated))return false;
+  // Each policy identifies a node of the mounted project. Large projects may
+  // need one even for noninteractive artwork so hits can pass through it.
+  size_t projectNodes=0;
+  for(uint16_t p=0;p<s.project->count;++p)projectNodes+=s.project->pages[p].count;
+  if(count>projectNodes)return false;
   std::vector<InteractionDesc> prepared;if(count)prepared.assign(policies,policies+count);
   std::sort(prepared.begin(),prepared.end(),[](const InteractionDesc &a,const InteractionDesc &b){return a.id<b.id;});
   for(size_t i=0;i<count;++i){const auto &d=prepared[i];const auto &p=d.policy;
@@ -6364,14 +6619,20 @@ bool View::back(){return impl_->navigate(nullptr,RouteAction::Back);}
 bool View::home(){return impl_->navigate(nullptr,RouteAction::Home);}
 const char *View::path()const{return impl_->project?impl_->page().path:"";}
 size_t View::historySize()const{return impl_->history.size();}
-bool View::setText(Id id,const char *text){int i=impl_->textTarget(id);if(i<0)return false;auto &s=*impl_;if(s.page().nodes[i].kind==Kind::InputField)return s.setInputText(i,text);if(s.state()[i].text.set(text))s.invalidate(i);return true;}
+bool View::setText(Id id,const char *text){
+  int i=impl_->textTarget(id);if(i<0)return false;auto &s=*impl_;
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
+  if(s.page().nodes[i].kind==Kind::InputField)return s.setInputText(i,text);
+#endif
+  if(s.setLocalizedText(s.state()[i],text))s.invalidate(i);return true;
+}
 bool View::setPageText(const char *path,Id id,const char *text){
   auto &s=*impl_;const int pageIndex=s.routeIndex(path);if(pageIndex<0)return false;const auto &page=s.project->pages[pageIndex];int node=-1;
   for(uint16_t i=0;i<page.count;++i)if(page.nodes[i].id==id){node=i;break;}
   if(node<0||(page.nodes[node].kind!=Kind::Text&&page.nodes[node].kind!=Kind::Label&&page.nodes[node].kind!=Kind::Button))return false;
   Impl::PageTextOverride *entry=nullptr;for(auto &item:s.pageTextOverrides)if(item.page==pageIndex&&item.node==node){entry=&item;break;}
   if(!entry){Impl::PageTextOverride item;item.page=uint16_t(pageIndex);item.node=uint16_t(node);item.text.init(page.nodes[node].text);s.pageTextOverrides.push_back(std::move(item));entry=&s.pageTextOverrides.back();}
-  const bool changed=entry->text.set(text);if(!s.pages[pageIndex].empty()){const bool liveChanged=strcmp(s.pages[pageIndex][node].text.c_str(),entry->text.c_str())!=0;s.pages[pageIndex][node].text=entry->text;if(liveChanged&&pageIndex==s.history.back())s.invalidate(node);}
+  const bool updated=entry->text.set(text);const bool changed=entry->text.localize(s.projectLocale)||updated;if(!s.pages[pageIndex].empty()){const bool liveChanged=strcmp(s.pages[pageIndex][node].text.c_str(),entry->text.c_str())!=0;s.pages[pageIndex][node].text=entry->text;if(liveChanged&&pageIndex==s.history.back())s.invalidate(node);}
   if(changed&&pageIndex!=s.history.back()){s.surfaceWarmPending=!s.surfaces.empty();++s.surfaceMutationEpoch;}return true;
 }
 bool View::setPageProgress(const char *path,Id id,int32_t value){
@@ -6386,6 +6647,8 @@ bool View::setPageProgress(const char *path,Id id,int32_t value){
   if((storedChanged||liveChanged)&&pageIndex!=s.history.back()){s.surfaceWarmPending=!s.surfaces.empty();++s.surfaceMutationEpoch;}return true;
 }
 const char *View::text(Id id)const{int i=impl_->textTarget(id);return i<0?"":impl_->state()[i].text.c_str();}
+const char *View::sourceText(Id id)const{int i=impl_->textTarget(id);return i<0?"":impl_->state()[i].text.raw();}
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
 bool View::beginTextInput(Id id){auto &s=*impl_;if(!s.project||s.processing||s.transition.active)return false;s.processing=true;s.cancel();const bool result=s.softBegin(s.find(id));s.endProcessing();return result;}
 const char *View::inputDraft()const{return impl_->softInput.draft.c_str();}
 bool View::inputComposing()const{
@@ -6467,6 +6730,30 @@ void View::setKeyboardActions(Id inputId, const KeyboardAction &primary,
 void View::setKeyboardTheme(KeyboardTheme theme){auto &s=*impl_;if(uint8_t(theme)>uint8_t(KeyboardTheme::Dark))return;s.keyboardThemeOverride=int(theme);if(s.softInput.theme==theme)return;s.softInput.theme=theme;if(s.softInput.visible){const Rect r=s.softInput.rect;s.refresh->invalidate(DirtyRect(r.x,r.y,r.width,r.height));}}
 void View::resetKeyboardTheme(){auto &s=*impl_;s.keyboardThemeOverride=-1;const KeyboardTheme theme=s.softInput.node<0?KeyboardTheme::Light:s.softInput.descriptor.keyboardTheme;if(s.softInput.theme==theme)return;s.softInput.theme=theme;if(s.softInput.visible){const Rect r=s.softInput.rect;s.refresh->invalidate(DirtyRect(r.x,r.y,r.width,r.height));}}
 KeyboardTheme View::keyboardTheme()const{const auto &s=*impl_;return s.keyboardThemeOverride>=0?KeyboardTheme(s.keyboardThemeOverride):s.softInput.node>=0?s.softInput.theme:KeyboardTheme::Light;}
+#else
+bool View::beginTextInput(Id){return false;}
+const char *View::inputDraft()const{return "";}
+bool View::inputComposing()const{return false;}
+size_t View::inputCursor()const{return 0;}
+bool View::inputText(const char *){return false;}
+bool View::moveInputCursor(int32_t){return false;}
+bool View::backspaceInput(){return false;}
+bool View::deleteInput(){return false;}
+bool View::clearInput(){return false;}
+bool View::keyboardKey(const char *){return false;}
+bool View::commitTextInput(bool){return false;}
+bool View::cancelTextInput(){return false;}
+bool View::hideTextInput(){return false;}
+bool View::keyboardVisible()const{return false;}
+Id View::inputTarget()const{return 0;}
+const char *View::inputError()const{return "";}
+Rect View::keyboardBounds()const{return {0,0,0,0};}
+Rect View::keyboardKeyBounds(const char *)const{return {0,0,0,0};}
+void View::setKeyboardActions(Id,const KeyboardAction &,const KeyboardAction *,size_t,KeyboardActionHandler,void *){}
+void View::setKeyboardTheme(KeyboardTheme){}
+void View::resetKeyboardTheme(){}
+KeyboardTheme View::keyboardTheme()const{return KeyboardTheme::Light;}
+#endif
 bool View::setValue(Id id,int32_t value,bool animateSwitch){auto &s=*impl_;const auto *link=s.publicComponent(id);if(link&&(link->desc->kind==ComponentKind::Select||link->desc->kind==ComponentKind::Choice))return s.selectOption(*link,value);int i=s.valueTarget(id);if(i>=0&&s.page().nodes[i].kind==Kind::Pager)return setPage(s.page().nodes[i].id,value);return s.setValue(i,value,animateSwitch);}
 bool View::setChartValue(Id id,uint8_t series,uint16_t index,int32_t value){auto &s=*impl_;int i=s.find(id);if(i<0||!chartKind(s.page().nodes[i].kind))return false;const auto &a=*s.page().nodes[i].instrument;if(series>=a.seriesCount||index>=a.capacity)return false;const auto &old=*s.state()[i].instrument;if(index<old.count[series]&&old.value(a,series,index)==value)return true;bool ok=s.instrument(i).set(a,series,index,value);if(ok)s.invalidate(i);return ok;}
 bool View::appendChartValue(Id id,uint8_t series,int32_t value){auto &s=*impl_;int i=s.find(id);if(i<0||!chartKind(s.page().nodes[i].kind))return false;bool ok=s.instrument(i).append(*s.page().nodes[i].instrument,series,value);if(ok)s.invalidate(i);return ok;}
@@ -6493,6 +6780,8 @@ bool View::canPresentMediaPatch(Id id,const Rect &box) const {
   if(s.imageTarget(id,index)!=Status::Ok||s.processing||s.pendingNavigation||s.softInput.visible||
      s.modalRoot()>=0||busy()||dirty()||refreshing()||!s.visible(s.page(),s.state(),index))return false;
   const auto &p=s.page();const auto &values=s.state();
+  const auto *source=s.media(p.nodes[index],values[index]);
+  if(source&&(mediaPjpg(*source)||(mediaExternal(*source)&&externalResource(*source)->format==MediaPjpg)))return false;
   const auto &style=s.styleFor(p,values,index);
   if(style.borderWidth||style.radius||style.paddingLeft||style.paddingRight||style.paddingTop||style.paddingBottom)return false;
   for(int node=index;node>=0;node=s.parent(node))if(values[node].opacity!=255)return false;
@@ -6507,15 +6796,23 @@ bool View::canPresentMediaPatch(Id id,const Rect &box) const {
 Status View::setMediaResource(Id id,const MediaDesc &resource) {
   int index=-1;const Status target=impl_->imageTarget(id,index);if(target!=Status::Ok)return target;
   if(!validMedia(resource))return Status::InvalidArgument;
-  if(mediaJpeg(resource)&&!impl_->jpegCache.available())return Status::Unsupported;
-  const size_t bytes=mediaJpeg(resource)?detail::jpegResource(resource)->bytes:mediaFrameBytes(resource)*resource.frames;
+  if(!impl_->canReadMedia(resource))return Status::Unsupported;
+  if(mediaExternal(resource)){
+    auto *storage=new(std::nothrow) Image::Impl(ImageView(),nullptr,nullptr,0,true);
+    if(!storage)return Status::NoMemory;
+    storage->media=resource;Image image(storage);impl_->replaceImage(index,image,true);return Status::Ok;
+  }
+  const size_t bytes=mediaEncodedJpeg(resource)?detail::jpegResource(resource)->bytes:mediaFrameBytes(resource)*resource.frames;
   const ImageFormat format=mediaMasked(resource)?ImageFormat::Mono1Masked:mediaPacked(resource)?ImageFormat::Mono1:mediaPixelBytes(resource)==2?ImageFormat::RGB565:ImageFormat::RGB332;
   const ImageView view(mediaPixels(resource),resource.width,resource.height,bytes,format,PixelOrder::Wire,mediaStrideBytes(resource));
   auto *storage=new(std::nothrow) Image::Impl(view,nullptr,nullptr,0,true);if(!storage)return Status::NoMemory;
   storage->media=resource;Image image(storage);impl_->replaceImage(index,image,true);return Status::Ok;
 }
 bool View::configureJpegDecoder(JpegDecodeHandler handler,void *context){
-  auto &s=*impl_;if(s.processing||s.refresh->busy())return false;s.jpegPaintLease.reset();s.jpegPrefetch.cancel();s.jpegCache.configure(handler,context);s.mediaDecodeStatus=Status::Ok;s.refresh->invalidateAll();return true;
+  return configureJpegDecoder(handler,context,nullptr);
+}
+bool View::configureJpegDecoder(JpegDecodeHandler handler,void *context,JpegAlphaDecodeHandler alphaHandler){
+  auto &s=*impl_;if(s.processing||s.refresh->busy())return false;s.jpegPaintLease.reset();s.jpegPrefetch.cancel();s.jpegCache.configure(handler,context,alphaHandler);s.mediaDecodeStatus=Status::Ok;s.refresh->invalidateAll();return true;
 }
 JpegMediaStats View::jpegMediaStats()const{return impl_->jpegCache.stats();}
 bool View::configureMediaPlayback(const MediaPlaybackDesc *policies,size_t count) {
@@ -6843,6 +7140,20 @@ FrameGeometryStorageSnapshot View::frameGeometryStorage() const noexcept {
   return result;
 }
 #endif
+size_t View::pendingPageStateBytes() const {
+  const auto &s = *impl_;
+  if (!s.project) return 0;
+  size_t bytes = 0;
+  for (size_t page = 0; page < s.project->count; ++page) {
+    const size_t count = s.project->pages[page].count;
+    const size_t capacity = s.pages[page].capacity();
+    if (capacity >= count) continue;
+    const size_t nodes = count - capacity;
+    if (nodes > (SIZE_MAX - bytes) / sizeof(Impl::State)) return SIZE_MAX;
+    bytes += nodes * sizeof(Impl::State);
+  }
+  return bytes;
+}
 MemoryStats View::memoryStats()const{const auto &s=*impl_;MemoryStats m;
   // Object sizes already include inline string storage. Count only separately
   // stored character capacity; allocator/shared-ownership metadata is excluded.
@@ -6867,7 +7178,9 @@ MemoryStats View::memoryStats()const{const auto &s=*impl_;MemoryStats m;
   auto payload=[&](const RetainedVector<Impl::State> &items){for(const auto &v:items){
     if(v.image.impl_&&std::find(seen.begin(),seen.end(),v.image.impl_)==seen.end()){seen.push_back(v.image.impl_);m.payloadBytes+=sizeof(Image::Impl)+v.image.storageBytes();}
     if(v.text.owned&&std::find(seen.begin(),seen.end(),v.text.owned.get())==seen.end()){seen.push_back(v.text.owned.get());m.payloadBytes+=sizeof(std::string)+stringStorage(*v.text.owned);}
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
     if(v.implicitInput&&std::find(seen.begin(),seen.end(),v.implicitInput.get())==seen.end()){seen.push_back(v.implicitInput.get());m.payloadBytes+=sizeof(InputFieldDesc);}
+#endif
     if(v.instrument){if(std::find(seen.begin(),seen.end(),v.instrument.get())==seen.end()){seen.push_back(v.instrument.get());m.payloadBytes+=sizeof(InstrumentState);}
       const auto &data=v.instrument->data;if(data&&std::find(seen.begin(),seen.end(),data.get())==seen.end()){seen.push_back(data.get());m.payloadBytes+=sizeof(std::vector<int32_t>)+data->capacity()*sizeof(int32_t);}}
     if(v.dynamic&&std::find(seen.begin(),seen.end(),v.dynamic.get())==seen.end()){seen.push_back(v.dynamic.get());m.payloadBytes+=sizeof(DynamicNode);}
@@ -6877,6 +7190,7 @@ MemoryStats View::memoryStats()const{const auto &s=*impl_;MemoryStats m;
   for(const auto &key:s.geometryMemoKey)if(key.dynamic&&std::find(seen.begin(),seen.end(),key.dynamic.get())==seen.end()){seen.push_back(key.dynamic.get());m.payloadBytes+=sizeof(DynamicNode);}
   m.stateBytes+=s.geometryMemoKey.capacity()*sizeof(Impl::FrameGeometryKey)+s.subtreeEndsCapacity*sizeof(uint16_t);
   for(const auto *c:{&s.rasterFrame.current.geometry,&s.rasterFrame.preview.geometry,&s.geometryMemoCache})m.geometryBytes+=c->nodes.capacity()*sizeof(Impl::Geometry)+c->lines.capacity()*sizeof(Impl::TextLine)+c->bands.capacity()*sizeof(uint32_t);
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
   // Both SoftInput objects themselves are already part of sizeof(Impl).
   if(s.suspendedSystemInput)m.stateBytes+=sizeof(Impl::SoftInput);
   const auto countKeyboardKeys=[&](const Impl::SoftKeyList *keys){
@@ -6903,6 +7217,7 @@ MemoryStats View::memoryStats()const{const auto &s=*impl_;MemoryStats m;
   countPinyinKeys(s.pinyinSpare.get());
 #endif
   m.payloadBytes+=stringStorage(s.keyboardTextFrame.draft)+stringStorage(s.keyboardTextFrame.title);
+#endif
   m.stateBytes+=s.surfaces.capacity()*sizeof(Impl::Surface)+(s.surfaceWanted.capacity()+s.surfacePrewarm.capacity())*sizeof(int);
   m.stateBytes+=s.systemModalBaseLiveKinds.capacity()+s.systemModalBaseFrameKinds.capacity();
   for(const auto &entry:s.surfaces){m.snapshotBytes+=entry.key.capacity()*sizeof(Impl::State);payload(entry.key);
@@ -6937,6 +7252,7 @@ MemoryStats View::memoryStats()const{const auto &s=*impl_;MemoryStats m;
 #endif
   m.nativeStageBytes=s.nativeStageAllocatedBytes();
   m.tileBytes=s.capacity*s.tileCount*sizeof(uint16_t);m.scratchBytes=(s.underlay.capacity()+s.transitionUnderlay.capacity()+s.mediaRow.capacity())*sizeof(uint16_t)+s.ppaFade.stats().scratchBytes+s.jpegCache.stats().outputBytes+s.jpegCache.stats().inputBytes;
+  if(s.externalMedia)m.scratchBytes+=sizeof(*s.externalMedia)+s.externalMedia->resident();
 #if NICE_GFX_UI_OUTLINED_MASK
   m.scratchBytes+=s.motionOutlinedMask.bytes();m.cacheBytes+=s.motionOutlinedMask.geometryCacheBytes();
 #endif
@@ -6967,6 +7283,7 @@ void View::pointerDown(int32_t x,int32_t y,uint32_t now){
   const bool consumed=s.dismissInputToasts();
   if(consumed){s.endProcessing();return;}
   s.setKeyInput(false);
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
   bool systemBarContact=false;
   if(s.project&&s.softInput.visible&&!s.softInput.fullscreen)for(const auto &pair:s.systemChromePairs) {
     if(pair.page==s.history.back()&&s.nodeContains(pair.bar,x,y)&&s.inInputLayer(pair.bar)) {
@@ -6976,17 +7293,22 @@ void View::pointerDown(int32_t x,int32_t y,uint32_t now){
     }
   }
   if(!systemBarContact)s.blurPortraitKeyboard(x,y);
+#endif
   const bool navigating=s.pendingNavigation;
   s.endProcessing();
   if(navigating)return;
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
   if(s.softInput.visible){
   s.processing=true;s.releaseKeyboardPointer();s.cancel();++s.inputEpoch;if(s.buildKeyboard(s.softInput))s.invalidateKeyboardKeys();s.keyboardPointer=true;s.keyboardTrackpad=false;s.keyboardSpacePointer=false;s.keyboardPickerPointer=false;s.keyboardPickerVertical=false;s.keyboardFieldPointer=contains(s.softInput.fieldRect,x,y);s.keyboardPointerX=x;s.keyboardPointerY=y;
   s.invalidateKeyboardKey(s.softInput.keyFocus);const int i=s.keyboardFieldPointer?-1:s.keyboardHit(s.softInput,x,y);s.keyboardPressed=i<0?"":s.softInput.keyAt(i).id;if(i>=0){const bool choice=!s.softInput.picker||i+2<int(s.softInput.keyCount());if(choice)s.softInput.keyFocus=i;else s.invalidateKeyboardKey(i);s.keyboardPickerPointer=s.softInput.picker&&choice;s.keyboardSpacePointer=s.keyboardPressed=="space";}
   if(s.keyboardFieldPointer)s.softPlaceCursor(x);s.keyboardPointerCursor=s.softInput.cursor;s.keyboardPointerCell=s.keyboardCursorCell();s.invalidateKeyboardKey(s.softInput.keyFocus);if(s.keyboardPressed=="backspace")s.beginKeyboardBackspace(now);s.endProcessing();return;
   }s.keyboardPointer=false;s.keyboardFieldPointer=s.keyboardSpacePointer=s.keyboardTrackpad=s.keyboardPickerPointer=false;
+#endif
   const auto zoomContact=s.appZoomContactAt(x,y);
   if(!s.backAnimation.active&&(!s.transition.active||zoomContact!=Impl::AppZoomContact::None||s.sharedNavigationHit(x,y)>=0)&&!s.groupMotion.settling)s.pointerDown(x,y,now,zoomContact);}
-void View::pointerMove(int32_t x,int32_t y,uint32_t now){auto &s=*impl_;if(s.processing)return;if(s.keyboardPointer){
+void View::pointerMove(int32_t x,int32_t y,uint32_t now){auto &s=*impl_;if(s.processing)return;
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
+  if(s.keyboardPointer){
   if(!s.softInput.visible)return;const int32_t dx=x-s.keyboardPointerX,dy=y-s.keyboardPointerY;
   if(s.keyboardPickerPointer&&!s.keyboardSpacePointer){
     if(!s.keyboardTrackpad&&std::max(abs(dx),abs(dy))>=8){s.keyboardTrackpad=true;s.keyboardPickerVertical=abs(dy)>abs(dx);}
@@ -6996,15 +7318,30 @@ void View::pointerMove(int32_t x,int32_t y,uint32_t now){auto &s=*impl_;if(s.pro
   if((s.keyboardFieldPointer||s.keyboardSpacePointer)&&!s.keyboardTrackpad&&abs(dx)>=8&&abs(dx)>=abs(dy)){s.keyboardTrackpad=true;s.keyboardPressed.clear();s.invalidateKeyboardKey(s.softInput.keyFocus);}
   if(s.keyboardTrackpad){s.softPointerCursor(dx);return;}if(s.keyboardFieldPointer)return;
   const int i=s.keyboardHit(s.softInput,x,y);if(!s.keyboardPressed.empty()&&(i<0||s.softInput.keyAt(i).id!=s.keyboardPressed)){s.keyboardBackspaceRepeat=false;s.invalidateKeyboardPressed();s.keyboardPressed.clear();s.keyboardSpacePointer=false;s.invalidateKeyboardKey(s.softInput.keyFocus);}return;
-  }if(!s.backAnimation.active&&(!s.transition.active||((s.sharedComponentDeparture()||s.transition.homeSwipe||s.appZoomContact!=Impl::AppZoomContact::None)&&s.down))&&!s.groupMotion.settling)s.pointerMove(x,y,now);}
-void View::pointerUp(int32_t x,int32_t y,uint32_t now){auto &s=*impl_;if(s.processing)return;s.homeOverlayContactUncertain=false;if(s.keyboardPointer){
+  }
+#endif
+  if(!s.backAnimation.active&&(!s.transition.active||((s.sharedComponentDeparture()||s.transition.homeSwipe||s.appZoomContact!=Impl::AppZoomContact::None)&&s.down))&&!s.groupMotion.settling)s.pointerMove(x,y,now);}
+void View::pointerUp(int32_t x,int32_t y,uint32_t now){auto &s=*impl_;if(s.processing)return;s.homeOverlayContactUncertain=false;
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
+  if(s.keyboardPointer){
   // A final release coordinate can activate the trackpad even without moves.
   pointerMove(x,y,now);s.processing=true;s.keyboardPointer=s.keyboardBackspaceRepeat=s.keyboardBackspacePaused=false;const bool trackpad=s.keyboardTrackpad,field=s.keyboardFieldPointer;s.keyboardFieldPointer=s.keyboardSpacePointer=s.keyboardTrackpad=s.keyboardPickerPointer=false;const int i=s.softInput.visible?s.keyboardHit(s.softInput,x,y):-1;const std::string pressed=s.keyboardPressed;s.invalidateKeyboardPressed();s.keyboardPressed.clear();s.invalidateKeyboardKey(s.softInput.keyFocus);
   if(s.softInput.visible&&!trackpad&&!field&&i>=0&&s.softInput.keyAt(i).id==pressed&&pressed!="backspace")s.softPress(s.softInput.keyAt(i));s.endProcessing();return;
-  }if(!s.backAnimation.active&&(!s.transition.active||((s.sharedComponentDeparture()||s.transition.homeSwipe||s.appZoomContact!=Impl::AppZoomContact::None)&&s.down))&&!s.groupMotion.settling)s.pointerUp(x,y,now);}
+  }
+#endif
+  if(!s.backAnimation.active&&(!s.transition.active||((s.sharedComponentDeparture()||s.transition.homeSwipe||s.appZoomContact!=Impl::AppZoomContact::None)&&s.down))&&!s.groupMotion.settling)s.pointerUp(x,y,now);}
 void View::pointerCancel(){Impl &s=*impl_;bool nested=s.processing;s.processing=true;s.homeOverlayContactUncertain=false;if(s.homeSwipeFinish==Impl::HomeSwipeFinish::Overview)s.homeSwipeFinish=Impl::HomeSwipeFinish::None;s.releaseKeyboardPointer();s.cancel(true);if(s.backAnimation.active){s.backAnimation.active=false;s.backOffset=0;s.backPrepared=false;s.refresh->invalidateAll();s.routeEvent(EventType::NavigationCancel,s.page().path,s.project->pages[s.history[s.history.size()-2]].path,RouteAction::Back);}if(!nested)s.endProcessing();}
-void View::stopPointerRepeat(){impl_->keyboardBackspaceRepeat=impl_->keyboardBackspacePaused=false;}
-void View::pausePointerRepeat(bool paused){impl_->keyboardBackspacePaused=paused;impl_->homeOverlayContactUncertain=paused;}
+void View::stopPointerRepeat(){
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
+  impl_->keyboardBackspaceRepeat=impl_->keyboardBackspacePaused=false;
+#endif
+}
+void View::pausePointerRepeat(bool paused){
+#if NICE_GFX_UI_ENABLE_TEXT_INPUT
+  impl_->keyboardBackspacePaused=paused;
+#endif
+  impl_->homeOverlayContactUncertain=paused;
+}
 Status View::tick(uint32_t now){
   Impl &s=*impl_;Impl::NativeStageTickGuard stageTickGuard{s};if(!s.project)return Status::NotInitialized;if(s.processing)return Status::Busy;
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
@@ -7015,6 +7352,7 @@ Status View::tick(uint32_t now){
   } nativePollGuard{s};
 #endif
   if(s.pendingPalette)applyPendingProjectPalette();
+  if(s.projectLocalePending)applyPendingProjectLocale();
   s.processing=true;s.advanceOpeningHomeSwipe();s.advanceHomeSwipeFinish(now);s.advanceHomeOverlayPause(now);s.advanceBehaviors(now);s.endProcessing();
   // Slow-refresh policy can change at runtime (for example, partial updates
   // disabled for cleanup). Keep its cadence current without adding capability
@@ -7134,6 +7472,7 @@ Status View::tick(uint32_t now){
   if(frameActive&&!s.refresh->busy()&&status==Status::Ok)s.completedFrame();
   if(status==Status::Ok){s.settleMotions();s.settleTransition();}s.releaseSnapshot();
   if(s.pendingPalette)applyPendingProjectPalette();
+  if(s.projectLocalePending)applyPendingProjectLocale();
   if(status==Status::Ok&&mayStart&&!s.softInput.visible){
     if(timer.expired()||(s.renderBudget.maxPixelsPerTick&&s.stats.renderedTiles!=rasterBefore))++s.stats.budgetDeferrals;
     else {
@@ -7152,15 +7491,16 @@ Status View::finish(){
   if(pipeline!=Status::Ok)return pipeline;
   if(s.nativePipelineInPoll&&s.nativePipelinePublishedInPoll)return Status::Busy;
 #endif
+  if(s.projectLocalePending)applyPendingProjectLocale();
   Status status=s.start();if(status!=Status::Ok)return status;
   const bool frameActive=s.refresh->busy();const auto before=s.refresh->stats();
   status=s.refresh->finish();s.nativeStageRefreshResult(status,!s.refresh->busy());const auto after=s.refresh->stats();
   s.stats.submitMicros+=after.submitMicros-before.submitMicros;
   s.stats.directBlits+=after.directBlits-before.directBlits;s.stats.directPixels+=after.directPixels-before.directPixels;
   if(frameActive&&!s.refresh->busy()&&status==Status::Ok)s.completedFrame();
-  if(status==Status::Ok){s.settleMotions();s.settleTransition();}s.releaseSnapshot();const Status result=s.mediaDecodeStatus!=Status::Ok?s.mediaDecodeStatus:status;s.mediaDecodeStatus=Status::Ok;return result;
+  if(status==Status::Ok){s.settleMotions();s.settleTransition();}s.releaseSnapshot();if(s.projectLocalePending)applyPendingProjectLocale();const Status result=s.mediaDecodeStatus!=Status::Ok?s.mediaDecodeStatus:status;s.mediaDecodeStatus=Status::Ok;return result;
 }
-bool View::busy()const{return impl_->pendingPalette||impl_->refresh->busy()||impl_->animationsRunning()||impl_->motionsPending()||!impl_->mediaTweens.empty()||impl_->animation.active||impl_->inertia.active||impl_->backAnimation.active||impl_->transition.active||impl_->groupMotion.active||impl_->menuMoving()||impl_->behaviorMoving();}
+bool View::busy()const{return impl_->pendingPalette||impl_->projectLocalePending||impl_->refresh->busy()||impl_->animationsRunning()||impl_->motionsPending()||!impl_->mediaTweens.empty()||impl_->animation.active||impl_->inertia.active||impl_->backAnimation.active||impl_->transition.active||impl_->groupMotion.active||impl_->menuMoving()||impl_->behaviorMoving();}
 bool View::refreshing()const{return impl_->display.displayRefreshing()||impl_->refresh->busy();}
 bool View::dirty()const{return impl_->refresh->dirty();}
 void View::invalidate(){impl_->refresh->invalidateAll();}

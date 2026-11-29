@@ -8,9 +8,9 @@
 
 - 使用 **ESP-Mosaico CoreBoard V1.2**，摄像头板插在**左侧 H2 槽**。
 - 官方 CameraBoard V1.2 为 OV3640；V1.4 为 SC101IOT。两者引脚相同，使用摄像板自带晶振。主板版本和摄像头板版本是两回事。
-- Arduino-ESP32 **4.x，且实际包含 ESP32-S31 / Espressif ESP-Mosaico V1.2 板型**。3.x 的普通 ESP32-S3 板型不能替代。
+- 安装 Arduino-ESP32 **4.x** 中包含 **Espressif ESP-Mosaico V1.2** 的板包。选择该板型会加入 ESP32-S31 的引脚定义和外设供电初始化。若板卡菜单没有这一项，选用已纳入该变体的 `release/v4.0.x` 构建。[Espressif 板型支持](https://github.com/espressif/arduino-esp32/pull/12956)
 - 核心 SDK 必须编入 `esp_video` DVP 支持，以及所用传感器的驱动、DVP 自动探测与一个 RGB565/UYVY/YUYV 输出模式。SDK 配置由核心的预编译库决定，在草图中添加 `#define CONFIG_CAMERA_...` 不能补入缺失的驱动。
-- 使用当前 NICE_GFX 库，支持 `NICE_GFX_UI_DYNAMIC_IMAGE_VERSION >= 1`、UI ABI 15；启用板型默认 OPI PSRAM。
+- 使用当前 NICE_GFX 库和板型默认的 OPI PSRAM。生成的 `ui.h` 会检查 [UI 资源版本](../../../src/UI/Compiled.h) 与动态图片能力。
 
 所需 SDK 配置（按所用摄像头启用对应项）：
 
@@ -103,17 +103,21 @@ esp_video DVP / V4L2 mmap 帧
 
 `data/project.gfx.json` 可导入 NICE GFX Studio。编辑器预览显示布局与动态画面占位，设备摄像头业务由草图提供。
 
-本例保留 `data/home.html`、`data/home.css` 和生成脚本。用源码重新生成 UI/硬件适配文件：
+在 `data/home.html` 和 `data/home.css` 中编辑布局。从示例目录运行生成脚本，路径指向本地的 `nice_gfx_service` 仓库。
 
 ```powershell
-node data/generate-ui.mjs 'D:/Git/GFX/nice_gfx_editor'
+node data/generate-ui.mjs 'D:/Git/GFX/nice_gfx_service'
 ```
 
-脚本只更新 UI/硬件头和项目 JSON，不覆盖摄像头与草图业务代码。若在编辑器修改预览尺寸/位置或公开 ID，需同步 `CameraConfig.h` 和草图中的绑定。单独导出 `ui.h` 可更新外观；完整项目导出后的通用主程序不包含本例的摄像头业务。
+脚本更新 `ui.h` 和可导入 Studio 的项目 JSON。预览尺寸、位置或公开 ID 改变时，同步更新 `CameraConfig.h` 和草图中的绑定。摄像头业务和硬件适配分别维护在草图、`CameraCapture.cpp`、`Hardware.h` 与 `TouchAdapter.h` 中。
 
 ## 验证边界
 
-随示例提供可独立运行的像素转换与识别测试，生成脚本同时检查 UI 编译、硬件预设和公开组件几何。已使用 Arduino-ESP32 4.0.0、GCC 15.2.0 和 `idf-release_v6.1-94639ab7-v1` 完成 ESP32-S31 原生编译与链接，并核验两种传感器检测注册均进入最终固件。实际画面、颜色、方向、触摸与持续运行仍应按具体开发板检查；本例不承诺固定帧率。
+随示例提供可独立运行的像素转换与识别测试。生成脚本检查 UI 编译、硬件预设和公开组件几何。
+
+先前使用 Arduino-ESP32 4.0.0、GCC 15.2.0 和 `idf-release_v6.1-94639ab7-v1` 完成过 ESP32-S31 原生编译与链接，核验 OV3640 和 SC101IOT 两种传感器的检测注册均进入固件。实物预览记录见上文的 SC101IOT 测试。
+
+更新 UI 资源后的编译核验使用 Arduino-ESP32 **4.0.0-RC1**、启用 SC101IOT DVP 的 ESP32-S31 SDK，以及上游 `esp_mosaico` 板型源码。用于核验的 RC1 SDK 需要额外加入这份变体。完整草图、摄像头源与板型初始化均进入链接产物，本次核验范围为构建。[Espressif 板型变体源码](https://github.com/espressif/arduino-esp32/pull/12956/files)
 
 在示例目录中使用宿主 `g++` 或 `clang++` 运行算法测试（不需要开发板）：
 

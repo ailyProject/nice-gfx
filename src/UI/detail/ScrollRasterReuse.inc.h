@@ -10,7 +10,7 @@ struct PendingVerticalScroll {
 
 void noteVerticalScroll(int node, int32_t fromY, bool vertical) {
   const auto *panel = nice_gfx::detail::DisplayAccess::panel(display);
-  if (!vertical || !panel || !panel->supportsFrameBlit() || !panel->supportsVerticalScrollComposition() ||
+  if (!NICE_GFX_UI_BACKEND_FRAME_COMPOSITION || !vertical || !panel || !panel->supportsFrameBlit() || !panel->supportsVerticalScrollComposition() ||
       transition.active || groupMotion.active || backPrepared || backAnimation.active ||
       displayPolicy.monochrome || displayPolicy.slowRefresh || renderBudget.maxPixelsPerTick ||
       softInput.visible || keyInput || focusStyleCount || circularKeyboard ||
@@ -38,6 +38,7 @@ bool verticalScrollViewport(const PageDesc &p, const RetainedVector<State> &valu
   constexpr uint16_t clear = Transparent | ActiveTransparent | DisabledTransparent;
   if (index <= 0 || values[index].parent != 0 || !visible(p, values, index) ||
       values[index].kind != Kind::Scroll || (values[index].flags & (Horizontal | Disabled)) ||
+      p.nodes[index].pager.indicatorHeight ||
       (values[index].flags & clear) != clear || !prepareSubtreeRanges() ||
       subtreeEnds[index] == NoParent) return false;
   const auto &root = styleFor(p, values, 0);
@@ -139,7 +140,7 @@ Status composeVerticalScroll(Backend &panel, bool &geometryPrepared) {
   if (!delta || delta <= -viewport.height || delta >= viewport.height || size_t(viewport.width) > capacity)
     return Status::Unsupported;
   if (!geometryPrepared) {
-    const int32_t rows=std::abs(delta);
+    const int32_t rows=(std::abs)(delta);
     const Rect exposed{viewport.x,delta>0?viewport.y+viewport.height-rows:viewport.y,viewport.width,rows};
     // Work out all ancestor poses, but shape text and build candidate bands
     // only for this strip. Leave the full-geometry flag unchanged so a
@@ -150,7 +151,7 @@ Status composeVerticalScroll(Backend &panel, bool &geometryPrepared) {
   const auto status = panel.composeVerticalScrollFrame(scroll);
   if (status == Status::Ok) {
     ++stats.verticalScrollReuseFrames;
-    stats.verticalScrollReusePixels += uint64_t(viewport.width) * (viewport.height - std::abs(delta));
+    stats.verticalScrollReusePixels += uint64_t(viewport.width) * (viewport.height - (std::abs)(delta));
   }
   return status;
 }

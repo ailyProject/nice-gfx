@@ -12,7 +12,10 @@ struct RetainedChartPixels {
 struct RetainedChartBuffer {uintptr_t physical=0;uint64_t epoch=0;RetainedChartPixels charts[4];};
 RetainedChartBuffer retainedBuffers[2];
 RetainedChartKey retainedKeys[4];uint64_t retainedRevisions[4]{};
-uint64_t retainedOwner=nextRetainedChartOwner(),retainedRevision=0;
+// Only the retained-chart path reserves an owner. Small MCUs can render charts
+// in software without a 64-bit atomic runtime.
+uint64_t retainedOwner = NICE_GFX_UI_RETAINED_CHART_INK ? nextRetainedChartOwner() : 0;
+uint64_t retainedRevision = 0;
 nice_gfx::RetainedRepaintRequest retainedRequests[4];nice_gfx::RetainedRepaintReceipt retainedReceipts[4];
 DirtyRect retainedExclusions[4];size_t retainedCount=0,retainedExcludeCount=0;
 RetainedChartPixels *retainedPixels[4]{};bool retainedHits[4]{},retainedPainted[4]{};

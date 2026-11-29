@@ -21,6 +21,7 @@
 #define NICE_GFX_UI_MEDIA_PLAYBACK_CONFIG_VERSION 1
 #define NICE_GFX_UI_SHARED_MEDIA_VERSION 1
 #define NICE_GFX_UI_INTERACTION_VERSION 1
+#define NICE_GFX_UI_PROJECT_LOCALE_VERSION 1
 #define NICE_GFX_UI_STATS_VERSION 5
 #define NICE_GFX_UI_FRAME_GEOMETRY_IN_PLACE_STATS_VERSION 1
 #ifndef NICE_GFX_UI_FRAME_GEOMETRY_IN_PLACE
@@ -379,6 +380,15 @@ struct RenderBudget {
   uint32_t maxMicrosPerTick=0;
 };
 
+// Immutable locale lookup table. Entries are sorted by source UTF-8 byte
+// order and borrowed for the lifetime of the mounted View.
+struct ProjectLocaleString { const char *source; const char *translation; };
+struct ProjectLocaleDesc {
+  const char *id;
+  const ProjectLocaleString *strings;
+  size_t count;
+};
+
 // A native compiled-page runtime. Owns dynamic text and uses immutable render
 // snapshots so input and setters remain safe while asynchronous tiles transfer.
 // Calls are single-task: invoke from one UI task, not interrupt handlers.
@@ -404,12 +414,30 @@ class View {
   // A successful replacement cancels pointer/navigation notifications; user
   // callback exceptions propagate. Other mutators are not checked OOM APIs.
   Status mount(const ProjectDesc &project);
+  // Prepare on the owner task before changing panel axes. Apply the same
+  // immutable descriptor after the display reports the target dimensions.
+  // Passing nullptr restores the geometry supplied at mount.
+  Status prepareLayout(const LayoutVariantDesc *variant);
+  Status applyLayout(const LayoutVariantDesc *variant);
   // A palette borrows an immutable resource with the same routes and node
   // layout as the mounted project. Apply at a safe frame boundary and retain
   // navigation history, runtime values, listeners, animation and timer state.
   using PaletteSetup = void (*)(View &);
   bool applyProjectPalette(const ProjectDesc &variant, PaletteSetup setup = nullptr);
   const ProjectDesc *selectedProjectPalette() const;
+  // Queue the locale if a frame, gesture or navigation currently owns the
+  // View. A null descriptor restores source strings without remounting.
+  bool applyProjectLocale(const ProjectLocaleDesc *locale);
+  const ProjectLocaleDesc *selectedProjectLocale() const;
+  // The application owns the loader context and successfully loaded locale
+  // descriptors. Keep them alive while mounted, including a pending switch.
+  using ProjectLocaleLoader = const ProjectLocaleDesc *(*)(void *context,
+      const char *id, size_t bytes, uint32_t checksum);
+  void setProjectLocaleLoader(ProjectLocaleLoader loader, void *context = nullptr);
+  bool loadProjectLocale(const char *id, size_t bytes, uint32_t checksum);
+  // Translate a source string using the applied locale. The returned pointer
+  // is the caller's source or an immutable project resource.
+  const char *localizedText(const char *source) const;
   // Rebind the equivalent compiled input settings for a palette switch. Only
   // its paint data should differ; current focus/index bindings stay in place.
   void applyPaletteInput(const InputConfig &config);
@@ -417,6 +445,10 @@ class View {
   // disables it. Budget includes page descriptors; ESP32 preserves the stated
   // free internal RAM floor and falls back to borrowed Flash resources on OOM.
   bool configureResourceCache(size_t maxBytes, size_t reserveInternalBytes = 65536);
+  // Configure before mount. The callback synchronously fills the requested range
+  // or returns a short count on I/O failure. The context must outlive the View.
+  // The byte budget includes cached file data and its per-frame metadata.
+  bool configureExternalMedia(ExternalMediaRead read, void *context = nullptr, size_t maxCacheBytes = 8388608);
   bool on(Id id, EventType event, EventHandler handler, void *context = nullptr, bool capture = false);
   // Idempotent registration for generated declarative UI actions. on() remains additive.
   bool onOnce(Id id, EventType event, EventHandler handler, void *context = nullptr, bool capture = false);
@@ -561,6 +593,7 @@ class View {
   // Retained, silent progress update on an active or inactive page.
   bool setPageProgress(const char *path, Id id, int32_t value);
   const char *text(Id id) const;
+  const char *sourceText(Id id) const;
   // animateSwitch=false restores a Switch pose immediately; other controls
   // retain their normal value semantics. Setters remain silent.
   bool setValue(Id id, int32_t value, bool animateSwitch = true);
@@ -581,6 +614,7 @@ class View {
   // S31/P4 uses the hardware JPEG decoder by default. An optional caller codec
   // supports other platforms and deterministic host tests; context outlives View.
   bool configureJpegDecoder(JpegDecodeHandler handler,void *context=nullptr);
+  bool configureJpegDecoder(JpegDecodeHandler handler,void *context,JpegAlphaDecodeHandler alphaHandler);
   JpegMediaStats jpegMediaStats() const;
   // Copied sparse node policies. Call after mount; null/zero restores automatic
   // looping. A scrub source and its Media target must belong to the same page.
@@ -726,6 +760,9 @@ class View {
   // history or used by a transition/snapshot cannot be released.
   bool releasePage(const char *path);
   MemoryStats memoryStats() const;
+  // Minimum storage still needed if each as-yet-unvisited route initializes
+  // its node states. Optional app-owned caches can leave this memory available.
+  size_t pendingPageStateBytes() const;
 #if NICE_GFX_UI_FRAME_GEOMETRY_EARLY_RESERVE
   FrameGeometryStorageSnapshot frameGeometryStorage() const noexcept;
 #endif
@@ -778,6 +815,7 @@ class View {
   void invalidate(Rect area);
  private:
   void applyPendingProjectPalette();
+  void applyPendingProjectLocale();
   struct Impl;
   explicit View(Impl *impl) : impl_(impl) {}
   Impl *impl_;

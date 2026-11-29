@@ -5,11 +5,12 @@
 #define NICE_GFX_MONO_COVERAGE_VERSION 1
 #define NICE_GFX_MONO_ASCII_ADVANCE_VERSION 1
 #define NICE_GFX_MONO_RANK_INDEX_VERSION 1
+#define NICE_GFX_MONO_FITTED_FALLBACK_VERSION 1
 
 namespace nice_gfx {
 // Constant descriptor; bitmap and sorted Unicode index are stored in Flash.
 // Descriptors supplied to setFont() must outlive the display's use of them.
-enum MonoAdvanceFlags : uint8_t { MonoCompactPunctuation = 1, MonoHalfAscii = 2, MonoRankIndex = 4 };
+enum MonoAdvanceFlags : uint8_t { MonoCompactPunctuation = 1, MonoHalfAscii = 2, MonoRankIndex = 4, MonoFittedFallback = 8 };
 struct MonoFont {
   const uint8_t *bitmap;
   const uint16_t *codepoints; // nullptr for printable ASCII, or a page rank index with MonoRankIndex
@@ -33,8 +34,14 @@ uint32_t monoIndexBytes(const MonoFont &font);
 inline uint16_t monoStride(const MonoFont &font) {
   return font.bitsPerPixel == 4 ? (font.width + 1) / 2 : (font.width + 7) / 8;
 }
-inline MonoFont withMonoFallback(const MonoFont *font, const MonoFont *fallback) {
-  MonoFont result = *font; result.fallback = fallback; return result;
+inline uint8_t monoFallbackCell(const MonoFont &font) {
+  return (font.compactPunctuation & MonoFittedFallback) && font.width < font.height ? font.width : font.height;
+}
+inline MonoFont withMonoFallback(const MonoFont *font, const MonoFont *fallback, uint8_t flags=0) {
+  MonoFont result = *font;
+  result.fallback = fallback;
+  result.compactPunctuation |= flags;
+  return result;
 }
 
 } // namespace detail

@@ -155,7 +155,7 @@ bool warmNativeResources(){
       target={pixels,p.width,p.height,(size_t(p.width)+31)&~size_t(31),((size_t(p.width)+31)&~size_t(31))*p.height*2};
       values.clear();values.resize(p.count);rasterFrame.current.page=&p;
       for(uint16_t i=0;i<p.count;++i){const auto &n=p.nodes[i];auto &v=values[i];v.parent=n.parent;v.kind=n.kind;v.flags=n.flags;v.value=n.value;
-        v.text.init(n.kind==Kind::InputField&&n.inputField?n.inputField->value:n.text);v.styleIndex=cacheCompiledStyle(n.style);v.opacity=255;
+        v.text.init(n.kind==Kind::InputField&&n.inputField?n.inputField->value:n.text);if(n.kind!=Kind::InputField)v.text.localize(projectLocale);v.styleIndex=cacheCompiledStyle(n.style);v.opacity=255;
         v.switchPosition=v.switchFrom=v.switchTo=v.value?1000:0;
       }
       // This temporary compiled-default pose never enters the live page table.

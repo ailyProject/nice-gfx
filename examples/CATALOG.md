@@ -7,6 +7,7 @@
 ## 01_Basics
 
 - [CI130X_SSD1306](01_Basics/CI130X_SSD1306/CI130X_SSD1306.ino)
+- [CI130X_ST7789](01_Basics/CI130X_ST7789/README.md)
 - [Hello_Display](01_Basics/Hello_Display/Hello_Display.ino)
 
 ## 02_Graphics
@@ -128,7 +129,7 @@
 - [DynamicImageDemo](07_UI/DynamicImageDemo/DynamicImageDemo.ino)
 - [GfxTouchDemo](07_UI/GfxTouchDemo/GfxTouchDemo.ino)
 - [MonochromeMenu](07_UI/MonochromeMenu/MonochromeMenu.ino)
-- [Waveshare4B](07_UI/Waveshare4B/Waveshare4B.ino)
+- [Waveshare4B](07_UI/Waveshare4B/README.md)（草图内初始化 TCA9554 并控制板级复位）
 
 ## 08_Applications
 
@@ -171,6 +172,7 @@
 - [GFX_ReadWrite_Test](09_Diagnostics/GFX_ReadWrite_Test/GFX_ReadWrite_Test.ino)
 - [GFX_Read_Reg](09_Diagnostics/GFX_Read_Reg/GFX_Read_Reg.ino)
 - [GFX_Screen_Capture](09_Diagnostics/GFX_Screen_Capture/GFX_Screen_Capture.ino)
+- [P4XC5_Display](09_Diagnostics/P4XC5_Display/README.md)（乐鑫 ESP32-P4X-C5 配套 7 英寸屏）
 - [Read_ID_bitbash](09_Diagnostics/Read_ID_bitbash/Read_ID_bitbash.ino)
 - [SeeedEpaper](09_Diagnostics/SeeedEpaper/SeeedEpaper.ino)
 - [Test_Touch_Controller](09_Diagnostics/Test_Touch_Controller/Test_Touch_Controller.ino)
@@ -189,6 +191,8 @@
 - [GFX_graphicstest_one_lib_Wide](10_Performance/GFX_graphicstest_one_lib_Wide/GFX_graphicstest_one_lib_Wide.ino)
 - [GFX_graphicstest_small](10_Performance/GFX_graphicstest_small/GFX_graphicstest_small.ino)
 - [Graphics_Benchmark](10_Performance/Graphics_Benchmark/Graphics_Benchmark.ino)
+- [P4_MIPI_Dirty_Copy](10_Performance/P4_MIPI_Dirty_Copy/README.md)
+- [P4_PJPG_Benchmark](10_Performance/P4_PJPG_Benchmark/P4_PJPG_Benchmark.ino)
 - [SpriteRotatingCube](10_Performance/SpriteRotatingCube/SpriteRotatingCube.ino)
 - [UGFX_Demo_Wide](10_Performance/UGFX_Demo_Wide/UGFX_Demo_Wide.ino)
 - [UGFX_demo](10_Performance/UGFX_demo/UGFX_demo.ino)

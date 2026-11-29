@@ -12,9 +12,9 @@ void compactMenuRows() {
   for(int parentNode=0;parentNode<int(page().count);++parentNode)if(page().nodes[parentNode].kind==Kind::Scroll){
     const bool horizontal=state()[parentNode].flags&Horizontal;int32_t removed=0;
     for(int i=parentNode+1;i<int(page().count);++i){if(page().nodes[i].parent!=parentNode)continue;
-      const Rect authored=page().nodes[i].rect;const int32_t start=horizontal?authored.x:authored.y;
+      const Rect authored=authoredRect(page(),i);const int32_t start=horizontal?authored.x:authored.y;
       int32_t span=horizontal?authored.width:authored.height;
-      for(int j=i+1;j<int(page().count);++j)if(page().nodes[j].parent==parentNode){span=(horizontal?page().nodes[j].rect.x:page().nodes[j].rect.y)-start;break;}
+      for(int j=i+1;j<int(page().count);++j)if(page().nodes[j].parent==parentNode){const auto sibling=authoredRect(page(),j);span=(horizontal?sibling.x:sibling.y)-start;break;}
       const int32_t offset=-removed;
       if(!(state()[i].flags&Hidden)){
         const auto &old=state()[i].dynamic;const int32_t oldOffset=old?(horizontal?old->offsetX:old->offsetY):0;

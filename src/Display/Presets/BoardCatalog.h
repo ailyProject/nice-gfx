@@ -61,7 +61,8 @@ enum class BoardPresetId : uint8_t {
   XueersiEsp32,
   SeeedXiaoEsp32S3Plus096,
   SeeedXiaoEsp32S3Plus114,
-  SeeedXiaoEsp32S3Plus147
+  SeeedXiaoEsp32S3Plus147,
+  Esp32P4XC5FunctionEvBoard
 };
 template<BoardPresetId>struct BoardPresetTraits;
 template<>struct BoardPresetTraits<BoardPresetId::AiVox> {
@@ -121,6 +122,18 @@ template<>struct BoardPresetTraits<BoardPresetId::EspMosaico> {
       "{\"cs\":\"50\",\"dc\":\"-1\",\"reset\":\"44\",\"sck\":\"42\",\"mosi\":\"-1\",\"miso\":\"-1\",\"backlight\":\"-1\",\"dataPins\":[\"36\",\"51\",\"35\",\"9\"],\"touchIrq\":\"6\",\"touchSda\":\"56\",\"touchScl\":\"3\",\"touchReset\":\"-1\"}",
       {"cst9220",56,3,-1,6,90},
       ""};
+    return value;
+  }
+};
+template<>struct BoardPresetTraits<BoardPresetId::Esp32P4XC5FunctionEvBoard> {
+  static constexpr BoardSupport support=BoardSupport::Ready;
+  static const BoardPresetInfo &info() {
+    static const BoardPresetInfo value={"esp32-p4x-c5-function-ev-board","ESP32-P4X-C5-Function-EV-Board","Esp32P4XC5FunctionEvBoardDisplay","esp32:esp32:esp32p4:ChipVariant=postv3,FlashSize=16M,PSRAM=enabled,PartitionScheme=app3M_fat9M_16MB,USBMode=hwcdc,CDCOnBoot=cdc","EK79007_1024x600_MIPI",
+      support,false,1024,600,0,40000000,
+      {-1,-1,27,-1,-1,-1,26,-1,-1,-1,-1,{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1}},
+      "{\"cs\":\"-1\",\"dc\":\"-1\",\"reset\":\"27\",\"sck\":\"-1\",\"mosi\":\"-1\",\"miso\":\"-1\",\"backlight\":\"26\",\"dataPins\":[\"-1\",\"-1\",\"-1\",\"-1\",\"-1\",\"-1\",\"-1\",\"-1\",\"-1\",\"-1\",\"-1\",\"-1\",\"-1\",\"-1\",\"-1\",\"-1\"],\"touchSda\":\"7\",\"touchScl\":\"8\",\"touchReset\":\"-1\",\"touchIrq\":\"-1\"}",
+      {"gt911",7,8,-1,-1,93},
+      "ESP32-P4 v3.00+，使用 GPIO27 复位液晶，GPIO26 控制背光。屏幕转接板须接 5 V。\nGT911 使用 SDA7/SCL8，X/Y 均镜像，库的 beginTouch() 会识别 0x5D 或 0x14。原配屏及触点位置已在 ESP32-P4 v3.2 实板验证。"};
     return value;
   }
 };
@@ -720,7 +733,7 @@ template<>struct BoardPresetTraits<BoardPresetId::WaveshareTouchLcd4B> {
       {-1,-1,-1,-1,-1,-1,4,-1,-1,-1,-1,{40,41,42,2,1,21,8,18,45,38,39,10,11,12,13,14}},
       "{\"cs\":\"-1\",\"dc\":\"-1\",\"reset\":\"-1\",\"sck\":\"-1\",\"mosi\":\"-1\",\"miso\":\"-1\",\"backlight\":\"4\",\"dataPins\":[\"40\",\"41\",\"42\",\"2\",\"1\",\"21\",\"8\",\"18\",\"45\",\"38\",\"39\",\"10\",\"11\",\"12\",\"13\",\"14\"],\"touchIrq\":\"-1\",\"touchSda\":\"47\",\"touchScl\":\"48\",\"touchReset\":\"-1\"}",
       {"gt911",47,48,-1,-1,93},
-      "显示与触摸使用ST7701、GT911芯片驱动，扩展IO使用TCA9554驱动；板级接线仅由预设及导出Hardware.h配置。"};
+      "应用负责初始化板载外设，并向显示预设提供 I²C 总线和面板命令回调。接线示例见 Waveshare4B。"};
     return value;
   }
 };
@@ -760,7 +773,7 @@ template<>struct BoardPresetTraits<BoardPresetId::XueersiEsp32> {
     return value;
   }
 };
-constexpr size_t BoardPresetCount=58;
+constexpr size_t BoardPresetCount=59;
 inline const BoardPresetInfo *boardPresetAt(size_t index) {
   switch(index) {
     case 0:return &BoardPresetTraits<BoardPresetId::AiVox>::info();
@@ -821,6 +834,7 @@ inline const BoardPresetInfo *boardPresetAt(size_t index) {
     case 55:return &BoardPresetTraits<BoardPresetId::SeeedXiaoEsp32S3Plus096>::info();
     case 56:return &BoardPresetTraits<BoardPresetId::SeeedXiaoEsp32S3Plus114>::info();
     case 57:return &BoardPresetTraits<BoardPresetId::SeeedXiaoEsp32S3Plus147>::info();
+    case 58:return &BoardPresetTraits<BoardPresetId::Esp32P4XC5FunctionEvBoard>::info();
     default:return nullptr;
   }
 }

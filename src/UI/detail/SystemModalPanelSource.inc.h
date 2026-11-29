@@ -66,7 +66,7 @@ bool validSystemPanelPageSource(const Surface &surface,uint16_t root,uint16_t so
        !panelSourceNodeValueEqual(v,w)||!sameCompiledStyle(styleFor(p,canonical,i),styleFor(host,live,at))||
        a.minimum!=b.minimum||a.maximum!=b.maximum||a.step!=b.step||a.flags!=b.flags||
        a.pager.indicatorHeight!=b.pager.indicatorHeight||a.pager.dotSize!=b.pager.dotSize||a.pager.dotGap!=b.pager.dotGap||
-       !modalBaseSameRect(a.rect,b.rect)||!compatiblePanelSourceMotion(a,b)||
+       !modalBaseSameRect(authoredRect(p,i),authoredRect(host,at))||!compatiblePanelSourceMotion(a,b)||
        a.icon!=b.icon||a.media!=b.media||a.instrument||b.instrument||a.shape!=b.shape||a.inputField!=b.inputField)return false;
     const auto &old=surface.geometry.nodes[i],&current=rasterFrame.current.geometry.nodes[at];
     if(old.visible!=current.visible||old.alpha!=current.alpha)return false;

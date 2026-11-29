@@ -3,7 +3,7 @@
 #include "../../Drivers/Display/Epaper/NativeMono.h"
 #include "NativeEpaperSsd.h"
 #include "NativeEpaperUc.h"
-// Original NICE_GFX panel descriptions. See docs/epaper-product-sources.md.
+// Original NICE_GFX panel descriptions.
 // Undocumented revisions remain selectable for discovery, but begin() returns
 // Unsupported before allocation or GPIO access. No guessed fallback protocol.
 namespace nice_gfx { namespace seeed_profiles {

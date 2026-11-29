@@ -90,12 +90,28 @@ struct MotionDesc {
   constexpr MotionDesc(const MotionKeyframe *f=nullptr,uint8_t n=0,uint8_t options=0,int16_t px=50,int16_t py=50)
     :frames(f),count(n),flags(options),pivotX(px),pivotY(py) {}
 };
+#define NICE_GFX_UI_SCROLLBAR_VERSION 1
+// Scroll nodes use indicatorHeight as the optional scrollbar thickness.
 struct PagerDesc { uint16_t indicatorHeight; uint8_t dotSize, dotGap; };
 struct MediaDesc { const uint8_t *pixels; uint16_t width, height, frames; uint8_t fps, bytesPerPixel; };
-// Format3 keeps descriptor ABI: pixels points to this bounded NGJ1 resource.
+// A file slice contains the same bytes as an embedded media payload. Keep
+// its descriptor and path immutable while mounted. Each View owns its reader.
+#define NICE_GFX_UI_EXTERNAL_MEDIA_VERSION 1
+constexpr uint8_t MediaExternal=0x40;
+struct ExternalMediaResource { const char *path; uint32_t bytes; uint8_t format; uint32_t offset; };
+using ExternalMediaRead = size_t (*)(void *context, const char *path, uint32_t offset, void *dst, size_t bytes);
+inline bool mediaExternal(const MediaDesc &m) { return m.bytesPerPixel==MediaExternal; }
+inline const ExternalMediaResource *externalResource(const MediaDesc &m) {
+  return mediaExternal(m)?reinterpret_cast<const ExternalMediaResource *>(m.pixels):nullptr;
+}
+// Encoded media descriptors point to a bounded NGJ1 sequence or a single PJPG.
 struct JpegMediaResource { const uint8_t *data; size_t bytes; };
 constexpr uint8_t MediaJpeg=3;
+#define NICE_GFX_UI_PJPG_MEDIA_VERSION 1
+constexpr uint8_t MediaPjpg=4;
 inline bool mediaJpeg(const MediaDesc &m){return m.bytesPerPixel==MediaJpeg;}
+inline bool mediaPjpg(const MediaDesc &m){return m.bytesPerPixel==MediaPjpg;}
+inline bool mediaEncodedJpeg(const MediaDesc &m){return mediaJpeg(m)||mediaPjpg(m);}
 // Preserve descriptor ABI: 0x82 denotes wire RGB565 with a two-byte, MSB-first
 // transparent-color prefix. The prefix is shared by all frames, not per pixel.
 constexpr uint8_t MediaRgb565ColorKey = 0x82;
@@ -198,6 +214,20 @@ struct ProjectDesc {
   uint16_t count, initial;
   uint32_t version;
   TransitionDesc transition;
+};
+
+#define NICE_GFX_UI_LAYOUT_VARIANT_VERSION 1
+// Optional flash geometry, indexed in the same order as base.pages and their
+// nodes. ResourceVersion 19 projects and the existing descriptor ABI stay valid.
+struct LayoutRect {
+  int16_t x, y, width, height;
+  Rect expanded() const { return {x, y, width, height}; }
+};
+struct PageLayoutDesc { const LayoutRect *rects; uint16_t count; };
+struct LayoutVariantDesc {
+  const ProjectDesc *base;
+  const PageLayoutDesc *pages;
+  uint16_t count, width, height;
 };
 
 } }

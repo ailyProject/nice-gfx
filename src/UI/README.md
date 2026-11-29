@@ -8,13 +8,11 @@ support solid/gradient areas, step traces, finer grids and point markers; bars
 support mixed-sign stacking. The editor and exported runtime share these options.
 Regenerate complete projects so compiled resources and the runtime match.
 
-The main library is the canonical source for the native runtime and fonts.
-The editor application lives only in the sibling `nice_gfx_editor/` directory;
-the compiler lives only in `nice_gfx_editor/packages/html-ui/`. Its preview fonts
-and firmware archive are generated from this library.
-It includes the editor's media, linear gradients, Gauge/Ring/LineChart/BarChart/
-Spinbox, physical-key bindings and focus navigation. See
-[runtime architecture](../../docs/Architecture.md).
+This library contains the native runtime and device fonts. NICE GFX Studio uses
+the HTML/CSS compiler from `packages/html-ui` in NICE GFX Service for previews
+and device resource generation.
+
+## Runtime setup
 
 `UI/View.h` provides the designer-generated UI runtime. Generated `ProjectDesc`
 resources mount into `nice_gfx::htmlui::View`; `View.cpp` is compiled independently
@@ -29,8 +27,8 @@ headers with a different resource ABI report a version mismatch.
 
 Arduino sketches using an installed library include `<NICE_GFX.h>` before their
 generated headers so Arduino can discover the library. Plain C++ and ESP-IDF
-can include module headers directly. Complete designer exports carry their own
-runtime under `src/nice_gfx/` and use relative includes.
+can include module headers directly. Follow the generated project's README for
+the library layout and build instructions for each export target.
 
 `View::configureRenderCache()` borrows caller-owned RGB565 storage. Keep that
 storage alive and unmodified until a successful cache clear/replacement or
@@ -81,23 +79,46 @@ selection indices, Tabs proxies page indices, and linked captions proxy text.
 Select/Popup/Confirm expose `setExpanded/expanded`. Unsupported component setters
 return false. Select/Choice commit after a cancelable option Click and emit root
 Input/Change with `Event::component` and `optionIndex`; ordinary setters remain
-silent except Pager page notifications. See the
-[Arduino component guide](../../docs/ArduinoComponentInteraction.md) for all 33
-components, public IDs, event semantics and runtime limits.
+silent except Pager page notifications.
 
 The designer emits a single `ui.h`: `ui_config::load(view)` mounts its immutable
 resources and routing options. Bind declared actions with `ui_config::bind_action`
 and push user-owned data with `view.setText/setValue(ui_config::id("element"), ...)`.
 Keep application data and callback implementations in the sketch. See
-[UI/logic separation](../../docs/ArduinoComponentInteraction.md) for the complete workflow.
+[GfxTouchDemo](../../examples/07_UI/GfxTouchDemo/README.md) for the complete workflow.
+
+## Dynamic and file-backed images
 
 Media nodes, including empty `gfx-media` placeholders, support runtime image
 updates through `setImage`, immutable owning `Image` handles, and
 `setMediaResource`. Updates participate in the normal tiled renderer and retain
 old pixels for in-flight snapshots. `clearImage` blanks content; `resetImage`
-restores the authored source. See [dynamic images](../../docs/DynamicImages.md)
-for copied uploads, ownership transfer, compiled resource switching and memory
-contracts.
+restores the authored source. [DynamicImageDemo](../../examples/07_UI/DynamicImageDemo/README.md)
+shows copied uploads, buffer ownership and compiled resource switching.
+
+File-backed media uses `ExternalMediaResource` to locate an immutable byte
+range in a mounted filesystem. Before loading the project, call
+`view.configureExternalMedia(reader, context, maxCacheBytes)`. The synchronous
+reader seeks to the supplied absolute offset in the named file, fills the
+destination and returns the number of bytes read. Keep the pack and reader
+context available for the lifetime of the view. Mount validates descriptors
+without opening any files. The first paint reads the selected raw, NGJ1 or
+PJPG frame. Draws from multiple tiles share the frame across nodes and redraws.
+When the cache budget fills, the least recently used frames are evicted.
+Animation frames are released after a full render snapshot passes without using them.
+For a tile layout with overlapping images, budgeting for all simultaneously
+visible source frames and their small cache entries avoids repeat reads.
+JPEG decode output and decoder scratch have separate allocations.
+A short read reports `Status::IoError`; after restoring the file, invalidate
+the view to repaint. An individual frame larger than the budget reports
+`Status::NoMemory`.
+
+On ESP32-P4 and ESP32-S31, a compiled `MediaPjpg` still image uses the JPEG
+peripheral for both its RGB565 color plane and its 8-bit alpha plane. The
+renderer caches both planes and blends onto the current background. Allow
+about three bytes per decoded pixel using dimensions rounded up to 16, plus
+decoder scratch memory. The node draws only the logical width and height.
+Both planes use lossy JPEG compression.
 
 Media pixels honor the node's `border-radius`, including dynamic replacements,
 frame playback and transformed animations. The radius is capped at half the
@@ -116,6 +137,18 @@ copied; the `text()` result is borrowed until the next setter/mount/destruction.
 ID-based getters, setters and bounds queries address the active page. Keep data
 for other pages in application state and refresh the active page on RouteChange;
 an ID absent from the active page makes a setter return false without a mutation.
+
+## Input and navigation
+
+Text fields and the on-screen keyboard are enabled by default. Firmware that
+uses only buttons and numeric steppers can set `NICE_GFX_UI_ENABLE_TEXT_INPUT=0`
+when compiling its `View.cpp` implementation. In that configuration,
+`View::mount()` returns `Status::Unsupported` for a project containing an
+`InputField` or a Spinbox with an explicitly editable text descriptor.
+An ordinary Spinbox still supports its +/− controls and directional keys.
+An SPI-only sketch can also set `NICE_GFX_UI_BACKEND_FRAME_COMPOSITION=0`
+in that implementation to use tiled drawing. Wio Field Lab includes these
+settings in its [runtime source](../../examples/08_Applications/WioFieldLab/WioUiRuntime.cpp).
 
 Call all APIs from one UI task. Pointer input is a single pointer sequence; a new
 down cancels the previous sequence. Reentrant pointer injection from an event
@@ -153,7 +186,6 @@ direction disambiguation, local controls before ordinary edge navigation,
 axis-specific containment and explicit navigation chaining. Ownership stays
 locked through release/cancel. Generated projects select coordinated interaction;
 raw `mount()` defaults to `InteractionVersion::Legacy`.
-See [navigation, input and scheduling](../../docs/ArduinoComponentInteraction.md#导航输入与调度).
 Scroll accepts one configured axis with bounded, damped inertia; a new down stops
 inertia at its current offset and consumes a click inside the moving viewport.
 Pager is horizontal, follows the pointer,
@@ -321,6 +353,8 @@ container background, icon color or preauthored shape visibility for status colo
 Expanded-panel focus transfer requires InputConfig; generated physical-key/focus
 settings install it. Popup/Confirm do not block background input or trap focus.
 
+## Rendering and memory
+
 Each submitted frame copies scalar state and shares immutable dynamic text,
 chart samples and style/geometry overrides. Writers copy chart samples only while
 a frame still owns the old data; completed snapshots release shared references.
@@ -343,8 +377,8 @@ during a raster frame, and every successful replacement invalidates these indexe
 
 `configureRenderBudget(RenderBudget)` optionally limits raster pixels per tick
 and applies a cooperative microsecond deadline to optional cache maintenance.
-Defaults preserve full-frame acceleration. This is not a hard real-time deadline;
-see the [budget and memory contracts](../../docs/Architecture.md) for tradeoffs.
+Defaults preserve full-frame acceleration. Required raster and transfer work may
+exceed the configured time budget.
 
 `beginUpdate/endUpdate` nest and postpone new frames until the outer update ends.
 An already submitted frame can drain during the batch; setters are immediately
@@ -359,11 +393,8 @@ frame, geometry, text layout, candidate, paint and transfer-pixel work. They
 also count reused geometry/text, component index builds, timed ticks
 and deferred maintenance. Tick timing is enabled by a profiling clock or a
 microsecond budget; its maximum includes required work that exceeds that budget.
-See
-[optimization measurements and examples](../../docs/Architecture.md).
-
-For component APIs, events, input handling and application scheduling, see the
-[Arduino component interaction guide](../../docs/ArduinoComponentInteraction.md).
+See [Graphics_Benchmark](../../examples/10_Performance/Graphics_Benchmark/README.md)
+for performance measurements.
 
 ## Declarative component animations
 
@@ -513,10 +544,5 @@ snapshot poses are separate. Storage is reserved during page initialization.
 After first-use warming, sampling, transforms and ordinary completion delivery
 allocate no heap memory. Unchanged integer poses invalidate no pixels.
 Preset animations without completion listeners incur no additional end-frame fence.
-The [Motion Lab project](../../../nice_gfx_editor/public/motion-lab.gfx-project.json)
-demonstrates rotation, alternate scaling, reveal/slide/fade and animated show/hide.
-
-
-Native pivot regression (real View, tile rendering, Media/Icon/Shape, pointer hits,
-dirty cleanup and integer overflow checks): `node nice_gfx/tests/motion-pivot.mjs --sanitize`
-from the workspace root. The runner uses an existing host C++ compiler only.
+The [AnimationGallery example](../../examples/07_UI/AnimationGallery/README.md)
+demonstrates preset component animations such as fade, slide, and pulse.

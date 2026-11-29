@@ -95,7 +95,7 @@ bool fixedChromeKey(int prefix,Rect strip,detail::FixedChromeKey &key){
     if(style.font&&(!appendFixedChromeKey(key,*style.font)||(style.font->fallback&&!appendFixedChromeKey(key,*style.font->fallback))))return false;
     if(style.gradient&&!appendFixedChromeKey(key,*style.gradient))return false;
     if(n.shape&&(!appendFixedChromeKey(key,*n.shape)||(n.shape->count&&!appendFixedChromeKey(key,n.shape->points,size_t(n.shape->count)*sizeof(ShapePoint)))))return false;
-    if(n.kind==Kind::Media){const auto *source=media(n,v);if(!source||mediaJpeg(*source)||source->frames!=1||v.mediaFrame||!appendFixedChromeKey(key,*source))return false;}
+    if(n.kind==Kind::Media){const auto *source=media(n,v);if(!source||mediaExternal(*source)||mediaEncodedJpeg(*source)||source->frames!=1||v.mediaFrame||!appendFixedChromeKey(key,*source))return false;}
     any=true;
   }
   return any;

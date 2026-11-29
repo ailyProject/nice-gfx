@@ -483,11 +483,13 @@ static bool nativeMemoryOverlap(uintptr_t destination,size_t destinationBytes,co
   return begin>UINTPTR_MAX-bytes||(begin<destination+destinationBytes&&destination<begin+bytes);
 }
 bool nativeSourceOverlap(const PageDesc &p,const RetainedVector<State> &values,uintptr_t output,size_t bytes,bool includeHidden=false) const {
+  if(externalMedia&&(externalMedia->overlaps(output,bytes)||jpegCache.overlaps(output,bytes)))return true;
   for(uint16_t i=0;i<p.count;++i){const auto &n=p.nodes[i];if(n.kind!=Kind::Media&&n.kind!=Kind::Icon)continue;
     if(!includeHidden&&!visible(p,values,i))continue;const auto &v=values[i];
     if(n.kind==Kind::Media){const MediaDesc *source=media(n,v);if(source){
+      if(mediaExternal(*source))continue;
       size_t sourceBytes=0;
-      if(mediaJpeg(*source)){
+      if(mediaEncodedJpeg(*source)){
         const auto *jpeg=detail::jpegResource(*source);
         if(!jpeg||nativeMemoryOverlap(output,bytes,jpeg->data,jpeg->bytes)||jpegCache.overlaps(output,bytes)||jpegPrefetch.overlaps(output,bytes))return true;
         continue;
@@ -528,6 +530,7 @@ bool nativeNodeScratchReady(uintptr_t target,size_t targetBytes) const {
 }
 Status prepareNativeRender(NativeRenderFrame &candidate) {
   candidate=NativeRenderFrame{};
+  if(!NICE_GFX_UI_BACKEND_FRAME_COMPOSITION)return Status::Unsupported;
   if(buildingSurface||snapshotSurface||snapshotAnimationSurface||circularKeyboard||snapshotKeyboard.visible||
      compressedFadeKeysReady()||
      (snapshotTransition&&transitionFrame.opacity!=255)||!nativeOpaquePage(*rasterFrame.current.page,rasterFrame.current.values)||

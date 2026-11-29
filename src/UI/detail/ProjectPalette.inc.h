@@ -84,9 +84,18 @@ void View::applyPendingProjectPalette() {
   s.jpegPrefetch.cancel();
   s.resourceSource = &variant;
   s.project = &variant;
+  if (s.preparedLayoutPages) {
+    for (uint16_t i = 0; i < variant.count; ++i) s.preparedLayoutPages[i] = variant.pages[i];
+  }
   if (s.resourcePages) {
     for (auto &slot : s.resourceSlots) slot.page = NoParent;
-    for (uint16_t index = 0; index < variant.count; ++index) s.resourcePages[index] = variant.pages[index];
+    for (uint16_t index = 0; index < variant.count; ++index) {
+      s.resourcePages[index] = variant.pages[index];
+      if (s.layoutVariant) {
+        s.resourcePages[index].width = s.layoutVariant->width;
+        s.resourcePages[index].height = s.layoutVariant->height;
+      }
+    }
     s.resourceProject = variant;
     s.resourceProject.pages = s.resourcePages.get();
     s.project = &s.resourceProject;

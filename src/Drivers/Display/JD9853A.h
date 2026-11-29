@@ -3,7 +3,7 @@
 
 namespace nice_gfx { namespace controllers {
 // Seeed's 172x320 JD9853A uses the ST7789-compatible startup, with inversion
-// disabled and a 34-column crop. See docs/VendorTouchScreens.md for pinned sources.
+// disabled and a 34-column crop.
 inline void init_JD9853A_172(PanelSequence &s) {
   controllers::init_ST7789(s); s.writecommand(0x20);
 }

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include "Gfx.h"
 #include "ChartIram.h"
 #include "ChartBackdropGrid.h"
@@ -253,6 +254,17 @@ class TileCanvas : public NICE_GFX {
     int32_t x0=0,y0=0,x1=0,y1=0;
     if(!textRenderClip(x0,y0,x1,y1))return false;
     left=int(x0-_xDatum);right=int(x1-_xDatum);top=int(y0-_yDatum);bottom=int(y1-_yDatum);return true;
+  }
+  // Borrow a complete writable rectangle for synchronous compositing. A
+  // caller that falls outside the viewport or needs retained ink accounting
+  // uses the ordinary readPixel/drawPixel path.
+  uint16_t *mapRasterArea(int32_t x,int32_t y,int32_t w,int32_t h,size_t &stride,PixelOrder &order) {
+    if(!data_||_vpOoB||w<=0||h<=0||retainedExcludeCount_||retainedBackground_||retainedInstrument_)return nullptr;
+    const int64_t left=int64_t(x)+_xDatum,top=int64_t(y)+_yDatum,right=left+w,bottom=top+h;
+    if(left<_vpX||right>_vpW||top<_vpY||bottom>_vpH||
+       left<tile_.x||right>int64_t(tile_.x)+tile_.width||top<tile_.y||bottom>int64_t(tile_.y)+tile_.height)return nullptr;
+    stride=stride_;order=order_;
+    return data_+size_t(top-tile_.y)*stride_+size_t(left-tile_.x);
   }
   // Exact RGB565-only fast path for the established radius-one chart brush.
   // Explicit owner authorization excludes derived/borrowed copies and unknown
