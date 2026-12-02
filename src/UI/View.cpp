@@ -5963,6 +5963,29 @@ Status View::clearImage(Id id) {
   impl_->replaceImage(index,Image(),true);return Status::Ok;
 }
 
+Status View::clearImageOnPage(const char *path, Id id) {
+  auto &s = *impl_;
+  const int pageIndex = s.routeIndex(path);
+  if (pageIndex < 0 || s.history.empty()) return Status::InvalidArgument;
+  if (pageIndex == s.history.back()) return clearImage(id);
+
+  const auto &page = s.project->pages[pageIndex];
+  for (size_t index = 0; index < page.count; ++index) {
+    if (page.nodes[index].id != id) continue;
+    auto &state = s.pages[size_t(pageIndex)][index];
+    if (state.imageOverride && state.image.impl_ && !state.image.impl_->flash) {
+      state.image = Image();
+      state.mediaFrame = 0;
+      state.mediaAt = 0;
+      state.mediaPending = true;
+      s.surfaceWarmPending = !s.surfaces.empty();
+      ++s.surfaceMutationEpoch;
+    }
+    return Status::Ok;
+  }
+  return Status::InvalidArgument;
+}
+
 Status View::resetImage(Id id) {
   int index=-1;const Status target=impl_->imageTarget(id,index);if(target!=Status::Ok)return target;
 

@@ -324,6 +324,7 @@ class View {
   int32_t mediaFrame(Id id) const; // -1 for an empty/unknown/non-Media target.
   bool mediaPlaying(Id id) const;
   Status clearImage(Id id); // Blank content; preserve layout and interactions.
+  Status clearImageOnPage(const char *path, Id id);
   Status resetImage(Id id); // Restore the authored fallback (or empty content).
   // Clear RAM Image overrides on an inactive page without resetting its
   // controls or touching accepted raster/transition snapshots. Safe from a

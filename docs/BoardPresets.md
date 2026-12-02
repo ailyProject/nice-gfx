@@ -1,6 +1,6 @@
 # 开发板快捷预设
 
-目录包含编辑器的 53 项配置：25 项 ready（含通用接线）、4 项 pending、24 项 unsupported。库可独立安装，无需编辑器目录。
+目录包含编辑器的 54 项配置：26 项 ready（含通用接线）、4 项 pending、24 项 unsupported。库可独立安装，无需编辑器目录。
 
 ## 使用方法
 
@@ -56,6 +56,7 @@ ready 表示在匹配目标上可构造显示对象；pending 尚需板级适配
 | `esp32` | `Esp32Display` | ready | 通用参考接线 |
 | `esp32s3-ili9341` | `Esp32S3Ili9341Display` | ready | 通用参考接线 |
 | `heltec-wifi-lora-32-v3` | `HeltecWiFiLoRa32V3Display` | unsupported | 缺少显示配置：SSD1306 128×64 I2C |
+| `jc4880p443c-i-w` | `Jc4880P443CIWDisplay` | ready | 见平台说明 |
 | `lilygo-t-display-s3` | `LilygoTDisplayS3Display` | unsupported | 缺少显示配置：ST7789 170×320 PARALLEL8 |
 | `linkbit-213-tricolor` | `Linkbit213TricolorDisplay` | ready | 见平台说明 |
 | `linkbit` | `LinkbitDisplay` | unsupported | 缺少显示配置：EPD-CZ04 104×212 SPI |
@@ -103,7 +104,7 @@ ready 表示在匹配目标上可构造显示对象；pending 尚需板级适配
 
 ## 同步配置
 
-源文件：`nice gfx studio/configs/boards/*.json`。在编辑器目录运行：
+源文件：`nice gfx studio/node_modules/nice-gfx-service/configs/boards/*.json`。在编辑器目录运行：
 
 ```powershell
 pnpm.cmd run boards:library:generate
