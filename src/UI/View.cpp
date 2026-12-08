@@ -1819,8 +1819,8 @@ struct View::Impl {
       // Sampling an infinite animation at its terminal pose does not finish it.
       const bool finiteCompletion=a.repeat!=0;
       uint32_t elapsed=uint32_t(now-v.animationAt);
-      const bool terminal=menuMotionConfig.preset==MenuPreset::Reduced||displayPolicy.terminalAnimation(a,n.motion)&&
-        !(displayPolicy.monochrome&&!displayPolicy.slowRefresh&&monochromeEffects==MonochromeEffects::Bayer4);
+      const bool terminal=menuMotionConfig.preset==MenuPreset::Reduced||(displayPolicy.terminalAnimation(a,n.motion)&&
+        !(displayPolicy.monochrome&&!displayPolicy.slowRefresh&&monochromeEffects==MonochromeEffects::Bayer4));
       if(terminal){if(!a.repeat)a.repeat=1;elapsed=uint32_t(a.delay)+uint32_t(a.duration)*a.repeat;}
       // Rebase infinite cycles after their one-time delay, surviving clock rollover.
       if(!terminal&&!a.repeat&&a.duration&&elapsed>=uint32_t(a.delay)+a.duration) {

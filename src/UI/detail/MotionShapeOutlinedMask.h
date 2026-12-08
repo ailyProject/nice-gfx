@@ -159,7 +159,8 @@ class MotionShapeOutlinedMask {
 #endif
       if(buildAllowed){
         const uint32_t at=clock?clock():0;
-        memset(words_,0,fullBytes);memset(fullInk_,0,sizeof(fullInk_));
+        memset(words_,0,fullBytes);
+        for(auto &ink:fullInk_)ink={};
         TrackedMask fullCanvas{{words_,fullWords,geometry->bounds,shape.shape.strokeColor,true},fullInk_};shape_raster::Raster<TrackedMask> raster{fullCanvas,geometry->bounds};
         for(uint8_t i=1;i<shape.count;++i){
 #if NICE_GFX_UI_OUTLINED_CACHE_TRACKED_SPANS

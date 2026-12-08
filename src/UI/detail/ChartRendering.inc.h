@@ -104,7 +104,17 @@ NICE_GFX_UI_CHART_IRAM_ATTR void renderChart(Canvas &c,const NodeDesc &n,const I
   // A short chart cannot stack a legend, two full glyph rows and a plot.
   // Keep its complete domain and series key on one row; data remains untrimmed.
   char minLabel[96],maxLabel[96],formatted[96];int legendLeft=r.x,legendWidth=r.width;
-  if(compactLegend){instrumentFormat(minLabel,sizeof(minLabel),n.minimum,a.decimals);instrumentFormat(maxLabel,sizeof(maxLabel),n.maximum,a.decimals,a.unit);std::snprintf(formatted,sizeof(formatted),"%s-%s",minLabel,maxLabel);const int width=c.textWidth(formatted);label(formatted,r.x,r.y,r.width,0);legendLeft+=width+6;legendWidth=std::max(0,int(r.width)-width-6);}
+  if(compactLegend){
+    instrumentFormat(formatted,sizeof(formatted),n.minimum,a.decimals);
+    const size_t used=strlen(formatted);
+    if(used+1<sizeof(formatted)){
+      formatted[used]='-';
+      instrumentFormat(formatted+used+1,sizeof(formatted)-used-1,n.maximum,a.decimals,a.unit);
+    }
+    const int width=c.textWidth(formatted);
+    label(formatted,r.x,r.y,r.width,0);
+    legendLeft+=width+6;legendWidth=std::max(0,int(r.width)-width-6);
+  }
   if(legend)for(int j=0;j<a.seriesCount;j++){const int width=legendWidth/a.seriesCount,x=legendLeft+j*width,sample=compactLegend?8:10,offset=patterned?(compactLegend?10:14):8;const auto color=seriesColor(j);if(width<=0)continue;if(patterned){if(n.kind==Kind::BarChart)monoChartBar(c,x,r.y+fh/2-3,sample,7,color,s.background,j);else line(x,r.y+fh/2,x+sample-1,r.y+fh/2,color,1,j);}else c.fillRect(x,r.y+fh/2-2,5,5,color);const char number[]={char('1'+j),0};const char *name=patterned&&c.textWidth(a.series[j].name)>width-offset?number:a.series[j].name;label(name,x+offset,r.y,width-offset,0);}
   const bool axes=o.axes&&!compactLegend;bool hasLabels=axes&&a.horizontal;for(int k=0;k<a.labelCount&&axes&&!hasLabels;k++)hasLabels=*a.labels[k]!=0;
   const int axisWidth=[&](){
