@@ -2015,7 +2015,19 @@ struct View::Impl {
     const int old=focusNode;focusScope=scopeFor(i);focusNode=i;
     if(pageFocus.size()==project->count)pageFocus[history.back()]=page().nodes[i].id;
     if(revealTarget)reveal(i);aimMenuIndicator();invalidate(old);invalidate(i);
-    if(old!=i&&focusStyleCount)refresh->invalidateAll();
+    if(old!=i && focusStyleCount) {
+      if(!staticScrollLayer) refresh->invalidateAll();
+      else {
+        // Authored focus overrides change paint only. Targets can be outside either owner.
+        const Id previous=old<0?0:page().nodes[old].id, next=page().nodes[i].id;
+        for(size_t n=0;n<focusStyleCount;++n) {
+          const auto &rule=focusStyles[n];
+          if(rule.owner!=previous && rule.owner!=next)continue;
+          const int target=find(rule.target);
+          if(target>=0 && target!=old && target!=i)invalidate(target);
+        }
+      }
+    }
     if(focusNode!=i||!focusable(i,false))return false;
     if(old!=i) {
       if(old>=0)dispatch(old,EventType::Blur);
@@ -2641,7 +2653,13 @@ struct View::Impl {
     v.switchFrom=v.switchPosition;v.switchTo=to;v.switchPending=true;
     invalidate(i);
   }
+  struct ExtentCache { const PageDesc *page=nullptr; int node=-1; uint32_t epoch=0; int32_t x=0,y=0; };
+  mutable ExtentCache scrollExtent;
   void extent(const PageDesc &p,const RetainedVector<State> &values,int i,int32_t &maxX,int32_t &maxY) const {
+    const bool declared=staticScrollLayer && p.nodes[i].id==staticScrollLayer && &p==&page();
+    if(declared && scrollExtent.page==&p && scrollExtent.node==i && scrollExtent.epoch==inputLayoutEpoch) {
+      maxX=scrollExtent.x; maxY=scrollExtent.y; return;
+    }
     const Rect b=contentBox(layoutRect(p,values,i),styleFor(p,values,i));maxX=maxY=0;
     if(p.nodes[i].kind==Kind::Pager) {
       int32_t count=0;for(uint16_t j=uint16_t(i+1);j<p.count;++j)if(p.nodes[j].parent==i)++count;
@@ -2657,6 +2675,7 @@ struct View::Impl {
         maxX=std::max<int32_t>(maxX,r.x+r.width-b.x-b.width);maxY=std::max<int32_t>(maxY,r.y+r.height-b.y-b.height);
       }
     }
+    if(declared)scrollExtent={&p,i,inputLayoutEpoch,maxX,maxY};
   }
   void extent(int i,int32_t &maxX,int32_t &maxY) const {extent(page(),state(),i,maxX,maxY);}
 
@@ -3268,7 +3287,7 @@ struct View::Impl {
   }
 #endif
   NICE_GFX_UI_GEOMETRY_IRAM_ATTR void prepareCache(const PageDesc &p,const RetainedVector<State> &s,FrameCache &cache,
-                                                int32_t visibleHeight=-1,const Rect *paintArea=nullptr) {
+                                                int32_t visibleHeight=-1,const Rect *paintArea=nullptr,const Rect *secondArea=nullptr) {
     GeometryTimer geometryTimer(*this);
 #if NICE_GFX_UI_FRAME_GEOMETRY_IN_PLACE
     invalidateBorrowedFrameGeometry(cache);
@@ -3306,7 +3325,16 @@ struct View::Impl {
 #endif
       Rect c=intersect(g.rect,g.clip);
       if(visibleHeight>=0)c=intersect(c,{0,0,p.width,visibleHeight});
-      if(paintArea)c=intersect(c,*paintArea);
+      if(paintArea){
+        const Rect edge=intersect(c,*paintArea);
+        if(!secondArea)c=edge;
+        else{
+          const Rect gutter=intersect(c,*secondArea);
+          if(edge.width<=0 || edge.height<=0)c=gutter;
+          else if(gutter.width<=0 || gutter.height<=0)c=edge;
+          // A node touching both strips may keep its full band range.
+        }
+      }
       if(!g.visible||!g.alpha||c.width<=0||c.height<=0)continue;
       prepareText(p,cache,g,n,v,styleFor(p,s,i));
       const int first=clamp32(c.y/cache.bandHeight,0,31),last=clamp32((c.y+c.height-1)/cache.bandHeight,0,31);
@@ -5174,6 +5202,9 @@ struct View::Impl {
     // virtual raster bounds only when starting a validated, idle refresh.
     if(canvas.width()!=page().width||canvas.height()!=page().height)canvas.resize(page().width,page().height);
     snapshotFocus=focusNode;snapshotFocusId=focusNode>=0?page().nodes[focusNode].id:0;
+    // An unrelated page can declare focus styles. Only a rule owned by the
+    // current focus can change this page's pixels or disqualify a retained blit.
+    if(snapshotFocusId && !focusStyleOwner(snapshotFocusId))snapshotFocusId=0;
     snapshotMenuMotion();
     snapshotAdvancedMenu();
     snapshotKeyInput=keyInput;
@@ -7138,6 +7169,7 @@ bool View::setFocusable(Id id,bool enabled){
   }
   s.ensureInputAvailable();if(!nested)s.endProcessing();return true;
 }
+void View::setStaticScrollLayer(Id id){impl_->staticScrollLayer=id;impl_->verticalScroll={};impl_->scrollExtent={};}
 bool View::scrollTo(Id id,int32_t x,int32_t y){Impl &s=*impl_;int i=s.find(id);if(s.inertia.node==i)s.inertia.active=false;if(s.animation.node==i)s.animation.active=false;bool nested=s.processing;s.processing=true;bool r=s.scroll(i,x,y);if(!nested)s.endProcessing();return r;}
 bool View::setPage(Id id,int32_t page){Impl &s=*impl_;int i=s.pageTarget(id);if(s.animation.node==i)s.animation.active=false;bool nested=s.processing;s.processing=true;bool r=s.setPage(i,page,true);if(!nested)s.endProcessing();return r;}
 int32_t View::pageIndex(Id id)const{return value(id);}

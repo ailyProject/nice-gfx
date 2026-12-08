@@ -711,6 +711,10 @@ class View {
   bool hide(Id id);
   bool setEnabled(Id id, bool enabled);
   bool setFocusable(Id id, bool focusable);
+  // Opt in one authored vertical scroll with static translated content on a uniform backdrop.
+  // Its viewport must be free of fixed overlays except the built-in scrollbar.
+  // Other damage, input decoration and transitions take the normal rendering path.
+  void setStaticScrollLayer(Id scroll);
   bool scrollTo(Id id, int32_t x, int32_t y);
   bool setPage(Id id, int32_t index);
   int32_t pageIndex(Id id) const;
