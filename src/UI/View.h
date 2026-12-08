@@ -150,8 +150,14 @@ enum class RoiPrefixTimingPhase : uint8_t { Resolve, LegacyResolve, ContainerPla
 #endif
 #define NICE_GFX_UI_OPAQUE_CONTAINER_BANDS_STATS_VERSION 1
 
+struct RetainedPagerAdmissionStats {
+  uint32_t attempts=0, composed=0, unavailable=0, snapshot=0, key=0, layout=0, damage=0, backend=0;
+  uint32_t pressed=0, navigationGroup=0;
+};
+
 struct RuntimeStats {
   uint64_t retainedPagerCaptures=0,retainedPagerCompositions=0,retainedPagerPixels=0;
+  RetainedPagerAdmissionStats retainedPagerAdmission;
   uint64_t verticalScrollReuseFrames=0,verticalScrollReusePixels=0;
   // Candidate enumeration only; no extra profiling clocks.
   uint64_t retainedChartHits=0,retainedChartCold=0,retainedChartRejectedWriters=0;

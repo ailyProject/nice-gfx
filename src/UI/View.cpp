@@ -5449,6 +5449,7 @@ struct View::Impl {
 #else
     constexpr bool stagePlanned=false;
 #endif
+    bool sourceRepaintFrame=false;
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
     Status frameStarted=Status::Unsupported;
     if(pipeline){
@@ -5465,13 +5466,47 @@ struct View::Impl {
     if(frameStarted==Status::Unsupported&&!rawNativeDamageFull&&!directJpegPlanned)frameStarted=retainedBegin(*framePanel,frameDamage,frameDamageCount);
 #endif
 #if NICE_GFX_FRAME_REPAINT_INHERIT
-    // An immutable ordinary page snapshot will clear each supplied pixel
-    // before any alpha/RMW painter. All other/native unknown paths preserve.
-    if(frameStarted==Status::Unsupported&&!rawNativeDamageFull&&!directJpegPlanned&&!renderBudget.maxPixelsPerTick&&!snapshotTransition&&
+    // These two paths cover the declared regions before any destination RMW.
+    const bool ordinaryRepaint=!snapshotTransition&&
        !rasterFrame.preview.page&&!snapshotSurface&&!snapshotAnimationSurface&&!snapshotKeyboard.visible&&
        !snapshotInput&&!circularKeyboard&&!buildingSurface&&!foregroundCapture&&!renderingViewport&&
-       !groupMotion.active&&!groupMotion.prepared&&!coldFadeSurface&&!viewportOverlayLevels&&nativePrefixLimit<0&&frameDamageCount)
-      frameStarted=framePanel->beginRepaintFrame(frameDamage,frameDamageCount);
+       !groupMotion.active&&!groupMotion.prepared&&!coldFadeSurface&&!viewportOverlayLevels&&nativePrefixLimit<0;
+    Rect cachedWindow;
+    bool cachedZoomSource=zoomTransition&&snapshotPhase==TransitionPhase::Paired&&previewSurface&&cachedZoomWindow(cachedWindow,true);
+    for(size_t i=0;i<frameDamageCount&&cachedZoomSource;++i){
+      const auto &r=frameDamage[i];
+      cachedZoomSource=modalBaseContains(snapshotMotionRect,{r.x,r.y,r.width,r.height});
+    }
+    const bool cachedRepaint=cachedZoomSource&&(transition.zoomClosing?transitionFrame.active:transitionFrame.opacity!=255);
+    if(frameStarted==Status::Unsupported&&!rawNativeDamageFull&&!directJpegPlanned&&!renderBudget.maxPixelsPerTick&&frameDamageCount){
+      bool sourceRepaint=cachedZoomSource&&!ordinaryRepaint&&!cachedRepaint;
+#if NICE_GFX_UI_BACKEND_FRAME_COMPOSITION
+      if(!ordinaryRepaint&&!cachedRepaint&&!snapshotTransition&&!rasterFrame.preview.page&&!snapshotKeyboard.visible&&!snapshotInput){
+#if NICE_GFX_UI_RETAINED_PAGER
+        sourceRepaint=retainedPagerRepaintCandidate(*framePanel,frameDamage,frameDamageCount);
+#endif
+        bool deckRepaint=homeDeckMotionComposed&&homeUnderlay.frame&&framePanel->supportsCachedDeckComposition();
+        for(size_t i=0;i<frameDamageCount&&deckRepaint;++i){
+          const auto &r=frameDamage[i];
+          deckRepaint=modalBaseContains(homeUnderlay.area,{r.x,r.y,r.width,r.height});
+        }
+        const bool panelRepaint=systemModalBaseHasFrame()&&systemModalPanelLive.root==systemModalBaseFrame.root&&
+          !systemModalPanelLive.sharedSource&&systemModalPanelSurface(systemModalPanelLive);
+        sourceRepaint=sourceRepaint||deckRepaint||panelRepaint;
+      }
+#endif
+      // Every pixel in this viewport is replaced by either a previous-frame copy or a fresh strip.
+      // If the compositor declines, sourceRepaintFrame restores inheritance before ordinary paint.
+      if(verticalScroll.page==rasterFrame.current.page && verticalScroll.damage==refresh->damageRevision() &&
+         framePanel->supportsVerticalScrollComposition() && frameDamageCount==1) {
+        const auto &r=verticalScroll.raster; const auto &d=frameDamage[0];
+        sourceRepaint |= r.x==d.x && r.y==d.y && r.width==d.width && r.height==d.height;
+      }
+      if(ordinaryRepaint||cachedRepaint||sourceRepaint){
+        frameStarted=framePanel->beginRepaintFrame(frameDamage,frameDamageCount);
+        sourceRepaintFrame=sourceRepaint&&frameStarted==Status::Ok;
+      }
+    }
     repaintDiscardFrame=frameStarted==Status::Ok;
 #endif
     if(frameStarted==Status::Unsupported)frameStarted=framePanel->beginFrame(rawNativeDamageFull?&rawNativeFullDamage:frameDamage,
@@ -5594,6 +5629,15 @@ struct View::Impl {
     }
 #endif
 #endif // NICE_GFX_UI_BACKEND_FRAME_COMPOSITION
+    if(sourceRepaintFrame){
+      // Cached compositors refuse before writing. Restore inheritance before
+      // the generic renderer can read pixels that we left uninitialized.
+      const Status aborted=framePanel->abortFrame();
+      if(aborted!=Status::Ok)return aborted;
+      repaintDiscardFrame=false;
+      const Status reopened=framePanel->beginFrame(frameDamage,frameDamageCount);
+      if(reopened!=Status::Ok)return reopened;
+    }
     NativeRenderFrame nativeFrame;
 #if NICE_GFX_UI_BACKEND_FRAME_COMPOSITION || NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE

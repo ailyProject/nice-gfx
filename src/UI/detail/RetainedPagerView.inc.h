@@ -152,17 +152,21 @@ bool retainedPagerBodyDamage(int i,Rect &viewport) const {
   return true;
 }
 
-bool validRetainedPagerSnapshot() const {
-  if(!ordinaryPagerCacheContext()||pagerCache.ready!=pagerCache.count||!pagerCache.ready||
-     buildingSurface||foregroundCapture||nativeCacheRepairing||snapshotTransition||rasterFrame.preview.page||
-     snapshotPressed>=0||snapshotInput||snapshotKeyboard.visible||snapshotGroupIndex>=0||
-     pagerCache.page!=rasterFrame.current.page)return false;
+enum class PagerSnapshotAdmission {Ready, Unavailable, Snapshot, Key, Layout};
+
+PagerSnapshotAdmission retainedPagerSnapshotAdmission() const {
+  if(!pagerCache.ready||pagerCache.ready!=pagerCache.count||pagerCache.page!=rasterFrame.current.page)
+    return PagerSnapshotAdmission::Unavailable;
+  if(!ordinaryPagerCacheContext()||buildingSurface||foregroundCapture||nativeCacheRepairing||snapshotTransition||
+     rasterFrame.preview.page||snapshotPressed>=0||snapshotInput||snapshotKeyboard.visible||snapshotGroupIndex>=0)
+    return PagerSnapshotAdmission::Snapshot;
   const auto &p=*rasterFrame.current.page;const auto &values=rasterFrame.current.values;const int i=pagerCache.node;
   Rect viewport;uint8_t count=0;bool transparent=false;
-  return values.size()==p.count&&pagerCacheKeyMatches(p,values,i,pagerCache.end)&&
-    pagerCacheLayout(p,values,i,pagerCache.end,viewport,count,transparent)&&count==pagerCache.count&&
-    transparent==pagerCache.transparent&&
-    pagerCacheSameRect(pagerCache.viewport,viewport);
+  if(values.size()!=p.count||!pagerCacheKeyMatches(p,values,i,pagerCache.end))return PagerSnapshotAdmission::Key;
+  if(!pagerCacheLayout(p,values,i,pagerCache.end,viewport,count,transparent)||count!=pagerCache.count||
+     transparent!=pagerCache.transparent||!pagerCacheSameRect(pagerCache.viewport,viewport))
+    return PagerSnapshotAdmission::Layout;
+  return PagerSnapshotAdmission::Ready;
 }
 
 FrameSource retainedPagerSource(uint8_t index) const {
@@ -171,19 +175,56 @@ FrameSource retainedPagerSource(uint8_t index) const {
   return FrameSource(PixelView(pixels,v.width,v.height),pagerCache.owner,pagerCache.revision);
 }
 
+bool retainedPagerDamageFits(const DirtyRect &area,int32_t alignX,int32_t alignY) const {
+  const auto &band=pagerCache.damageBand;
+  return area.width>0&&area.height>0&&!(area.x%alignX||area.y%alignY||area.width%alignX||area.height%alignY)&&
+    pagerCacheSameRect(intersect({area.x,area.y,area.width,area.height},band),{area.x,area.y,area.width,area.height});
+}
+
+bool retainedPagerRepaintCandidate(const Backend &panel,const DirtyRect *regions,size_t count) const {
+  if(!regions||!count||count>16||circularKeyboard||!panel.supportsFrameBlit()||
+     (pagerCache.transparent?!panel.supportsCachedDeckComposition():!panel.supportsCachedPagerComposition()))return false;
+  const int32_t alignX=panel.windowAlignmentX(),alignY=panel.windowAlignmentY();
+  if(alignX<=0||alignY<=0)return false;
+  for(size_t index=0;index<count;++index)
+    if(!retainedPagerDamageFits(regions[index],alignX,alignY))return false;
+  if(retainedPagerSnapshotAdmission()!=PagerSnapshotAdmission::Ready)return false;
+  if(pagerCache.transparent&&(!pagerCache.underlay||!pagerCache.coverage))return false;
+  const int32_t scroll=rasterFrame.current.values[pagerCache.node].scrollX;
+  return scroll>=0&&int64_t(scroll)<=int64_t(pagerCache.count-1)*pagerCache.viewport.width;
+}
+
 Status composeBackendRetainedPager(Backend &panel) {
+  if(!pagerCache.storage)return Status::Unsupported;
+  auto &admission=stats.retainedPagerAdmission;
+  ++admission.attempts;
+  if(!pagerCache.page||pagerCache.page!=rasterFrame.current.page){++admission.unavailable;return Status::Unsupported;}
   if((pagerCache.transparent?!panel.supportsCachedDeckComposition():!panel.supportsCachedPagerComposition())||
-     !panel.supportsFrameBlit()||circularKeyboard||
-     !validRetainedPagerSnapshot())return Status::Unsupported;
+     !panel.supportsFrameBlit()){
+    ++admission.backend;return Status::Unsupported;
+  }
+  if(circularKeyboard){++admission.snapshot;return Status::Unsupported;}
+  switch(retainedPagerSnapshotAdmission()) {
+    case PagerSnapshotAdmission::Ready: break;
+    case PagerSnapshotAdmission::Unavailable: ++admission.unavailable;return Status::Unsupported;
+    case PagerSnapshotAdmission::Snapshot:
+      ++admission.snapshot;
+      if(snapshotPressed>=0)++admission.pressed;
+      if(snapshotGroupIndex>=0)++admission.navigationGroup;
+      return Status::Unsupported;
+    case PagerSnapshotAdmission::Key: ++admission.key;return Status::Unsupported;
+    case PagerSnapshotAdmission::Layout: ++admission.layout;return Status::Unsupported;
+  }
   const auto &viewport=pagerCache.viewport;const auto &band=pagerCache.damageBand;
   const size_t count=refresh->pendingRegions();
   const int32_t alignX=panel.windowAlignmentX(),alignY=panel.windowAlignmentY();
-  if(!count||count>16||!alignX||!alignY)return Status::Unsupported;
+  if(!count||count>16||alignX<=0||alignY<=0){++admission.damage;return Status::Unsupported;}
   uint64_t pixels=0;
   for(size_t index=0;index<count;++index){
     DirtyRect area;
-    if(!refresh->pendingRegion(index,area)||area.x%alignX||area.y%alignY||area.width%alignX||area.height%alignY||
-       !pagerCacheSameRect(intersect({area.x,area.y,area.width,area.height},band),{area.x,area.y,area.width,area.height}))return Status::Unsupported;
+    if(!refresh->pendingRegion(index,area)||!retainedPagerDamageFits(area,alignX,alignY)){
+      ++admission.damage;return Status::Unsupported;
+    }
     pixels+=area.pixels();
   }
   RenderTimer timer(*this);
@@ -191,8 +232,8 @@ Status composeBackendRetainedPager(Backend &panel) {
   const DirtyRect bounds{viewport.x,viewport.y,viewport.width,viewport.height};
   Status result;
   if(pagerCache.transparent){
-    if(!pagerCache.underlay||!pagerCache.coverage||scroll<0||
-       scroll>int32_t(pagerCache.count-1)*viewport.width)return Status::Unsupported;
+    if(!pagerCache.underlay||!pagerCache.coverage){++admission.unavailable;return Status::Unsupported;}
+    if(scroll<0||scroll>int32_t(pagerCache.count-1)*viewport.width){++admission.layout;return Status::Unsupported;}
     const size_t panePixels=size_t(viewport.width)*viewport.height;
     const auto first=uint8_t(scroll/viewport.width);
     CachedDeckLayer layers[2];
@@ -214,9 +255,10 @@ Status composeBackendRetainedPager(Backend &panel) {
       {band.x,band.y,band.width,band.height},scroll);
   }
   if(result==Status::Ok){
+    ++admission.composed;
     stats.renderedTiles+=count;stats.renderedPixels+=pixels;
     stats.retainedPagerCompositions+=count;stats.retainedPagerPixels+=pixels;
-  }
+  }else if(result==Status::Unsupported)++admission.backend;
   return result;
 }
 
@@ -224,7 +266,7 @@ bool paintRetainedPager(const DirtyRect &area,uint16_t *pixels,size_t stride) {
   if(pagerCache.transparent)return false;
   const Rect viewport=pagerCache.viewport;
   if(!pagerCacheSameRect(intersect({area.x,area.y,area.width,area.height},viewport),{area.x,area.y,area.width,area.height})||
-     !validRetainedPagerSnapshot())return false;
+     retainedPagerSnapshotAdmission()!=PagerSnapshotAdmission::Ready)return false;
   const auto &values=rasterFrame.current.values;const int i=pagerCache.node;const auto count=pagerCache.count;
   const size_t panePixels=size_t(viewport.width)*viewport.height;
   const PixelView empty(nullptr,0);
