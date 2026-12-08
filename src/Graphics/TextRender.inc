@@ -10,22 +10,36 @@ void NICE_GFX::setFont(const nice_gfx::MonoFont *font)
 size_t NICE_GFX::write(uint8_t utf8)
 {
   if (_vpOoB || !_monoFont) return 1;
-  const uint16_t code = decodeUTF8(utf8);
+  const uint32_t code = _utf8 ? nice_gfx::utf8ScalarByte(utf8, decoderState, decoderBuffer) : utf8;
   if (!code || utf8 == '\r') return 1;
   const int32_t lineHeight = _monoFont->height * textsize;
   if (code == '\n') {
     cursor_x = 0;
     cursor_y += lineHeight;
   } else if (code >= 32 && code != 127) {
-    const int32_t advance = nice_gfx::detail::monoAdvance(*_monoFont, code) * textsize;
+    const int16_t id = inlineGlyphId(code);
+    if (id < 0) return 1;
+    const int32_t advance = textAdvance(code, id);
     if (textwrapX && cursor_x + advance > width()) {
       cursor_x = 0;
       cursor_y += lineHeight;
     }
     if (textwrapY && cursor_y >= height()) cursor_y = 0;
-    cursor_x += drawChar(code, cursor_x, cursor_y);
+    cursor_x += drawTextScalar(code, id, cursor_x, cursor_y);
   }
   return 1;
+}
+
+int16_t NICE_GFX::drawTextScalar(uint32_t code, int16_t id, int32_t x, int32_t y) {
+  if (!id) return drawChar(nice_gfx::bmpOrReplacement(code), x, y);
+  if (id < 0) return 0;
+  const int16_t side = fontHeight();
+  if (!_vpOoB && x <= INT32_MAX - side && y <= INT32_MAX - side) {
+    WriteScope write(*this);
+    if (textcolor != textbgcolor) fillRect(x, y, side, side, textbgcolor);
+    inlineGlyphProvider->paint(*this, id, x, y, side);
+  }
+  return side;
 }
 
 // Displays stream an opaque unscaled glyph through one hardware window;
@@ -278,11 +292,9 @@ int16_t NICE_GFX::drawString(const char *string, int32_t poX, int32_t poY)
         break;
     }
   }
-  const uint16_t length = strlen(string);
-  uint16_t n = 0;
-  while (n < length) {
-    const uint16_t code = decodeUTF8((uint8_t *)string, &n, length - n);
-    sumX += drawChar(code, poX + sumX, poY);
+  while (*string) {
+    const uint32_t code = nice_gfx::nextTextScalar(string, _utf8);
+    sumX += drawTextScalar(code, inlineGlyphId(code), poX + sumX, poY);
   }
   if (padX > cwidth && textcolor != textbgcolor) {
     int32_t edge = poX + cwidth;

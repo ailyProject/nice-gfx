@@ -38,6 +38,15 @@
 
 namespace nice_gfx { struct TextGlyph; struct TextRasterClip; namespace detail { struct DisplayAccess; } }
 
+class NICE_GFX;
+namespace nice_gfx {
+struct InlineGlyphProvider {
+  // Positive: square color glyph ID; zero: use the font; negative: zero-width.
+  int16_t (*lookup)(uint32_t scalar);
+  void (*paint)(NICE_GFX &target, int16_t id, int32_t x, int32_t y, int16_t side);
+};
+}
+
 /***************************************************************************************
 **                         Section 5: Font datum enumeration
 ***************************************************************************************/
@@ -395,6 +404,8 @@ class NICE_GFX : public nice_gfx::PrintBase { friend class GFX_Sprite; // Sprite
   uint16_t getTextPadding(void);
   // No font is implicit. nullptr clears the selection and disables text drawing.
   void setFont(const nice_gfx::MonoFont *font);
+  // Register a static-lifetime provider at startup, before drawing on any target.
+  static void setInlineGlyphProvider(const nice_gfx::InlineGlyphProvider *provider);
   void setFont(const nice_gfx::MonoFont &font) { setFont(&font); }
   const nice_gfx::MonoFont *getFont() const { return _monoFont; }
   int16_t textWidth(const char *string);
@@ -500,6 +511,9 @@ class NICE_GFX : public nice_gfx::PrintBase { friend class GFX_Sprite; // Sprite
  //--------------------------------------- private ------------------------------------//
  private:
   const nice_gfx::MonoFont *_monoFont = nullptr;
+  int16_t inlineGlyphId(uint32_t code) const;
+  int16_t textAdvance(uint32_t code, int16_t id) const;
+  int16_t drawTextScalar(uint32_t code, int16_t id, int32_t x, int32_t y);
   bool _antialiasing = true;
 
   nice_gfx::Backend *_panel = nullptr; // Internal reference; the concrete display owns its backend and transport.

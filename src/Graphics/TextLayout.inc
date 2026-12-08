@@ -1,4 +1,21 @@
 #include "../Fonts/Text.h"
+#include "../Core/Utf8.h"
+
+static const nice_gfx::InlineGlyphProvider *inlineGlyphProvider = nullptr;
+
+void NICE_GFX::setInlineGlyphProvider(const nice_gfx::InlineGlyphProvider *provider) {
+  inlineGlyphProvider = provider;
+}
+
+int16_t NICE_GFX::inlineGlyphId(uint32_t code) const {
+  return inlineGlyphProvider && code >= 128 ? inlineGlyphProvider->lookup(code) : 0;
+}
+
+int16_t NICE_GFX::textAdvance(uint32_t code, int16_t id) const {
+  if (id < 0) return 0;
+  return textsize * (id ? _monoFont->height :
+    nice_gfx::detail::monoAdvance(*_monoFont, nice_gfx::bmpOrReplacement(code)));
+}
 
 /***************************************************************************************
 ** Function name:           setCursor
@@ -193,12 +210,10 @@ int16_t NICE_GFX::textWidth(const char *string)
 {
   if (!string || !_monoFont) return 0;
   int32_t width = 0;
-  uint16_t n = 0;
-  const uint16_t length = strlen(string);
-  while (n < length) {
-    const uint16_t code = decodeUTF8((uint8_t *)string, &n, length - n);
-    if (code >= 32 && code != 127) width += nice_gfx::detail::monoAdvance(*_monoFont, code);
+  while (*string) {
+    const uint32_t code = nice_gfx::nextTextScalar(string, _utf8);
+    width += textAdvance(code, inlineGlyphId(code));
   }
-  return width * textsize;
+  return width;
 }
 int16_t NICE_GFX::fontHeight(void) { return _monoFont ? _monoFont->height * textsize : 0; }
