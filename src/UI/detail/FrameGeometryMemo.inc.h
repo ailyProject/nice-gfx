@@ -14,24 +14,24 @@ struct FrameGeometryKey {
   std::shared_ptr<const DynamicNode> dynamic;
   uint32_t motionRevision=0;
   uint16_t flags=0,parent=NoParent,styleIndex=NoParent;
-  uint8_t opacity=255;
+  uint8_t opacity=255,iconOpacity=255;
   Kind kind=Kind::Container;
   bool modalMember=false;
   bool matches(const State &value) const {
     return scrollX==value.scrollX&&scrollY==value.scrollY&&flags==value.flags&&
-      animationX==value.animationX&&animationY==value.animationY&&opacity==value.opacity&&
+      animationX==value.animationX&&animationY==value.animationY&&opacity==value.opacity&&iconOpacity==value.iconOpacity&&
       motionRevision==value.motionRevision&&dynamic==value.dynamic;
   }
   bool sameTranslationContext(const State &value,bool movingRoot)const {
     return scrollX==value.scrollX&&scrollY==value.scrollY&&flags==value.flags&&
-      animationX==value.animationX&&(movingRoot||animationY==value.animationY)&&opacity==value.opacity&&
+      animationX==value.animationX&&(movingRoot||animationY==value.animationY)&&opacity==value.opacity&&iconOpacity==value.iconOpacity&&
       motionRevision==value.motionRevision&&dynamic==value.dynamic&&parent==value.parent&&
       styleIndex==value.styleIndex&&kind==value.kind&&text.compiled==value.text.compiled&&text.revision==value.text.revision;
   }
   void assign(const State &value) {
     text.compiled=value.text.compiled;text.revision=value.text.revision;
     scrollX=value.scrollX;scrollY=value.scrollY;flags=value.flags;
-    animationX=value.animationX;animationY=value.animationY;opacity=value.opacity;
+    animationX=value.animationX;animationY=value.animationY;opacity=value.opacity;iconOpacity=value.iconOpacity;
     motionRevision=value.motionRevision;dynamic=value.dynamic;
     parent=value.parent;styleIndex=value.styleIndex;kind=value.kind;
   }

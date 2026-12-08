@@ -15,7 +15,7 @@ bool sameDynamicStyle(const Style &a,const Style &b) {
     a.borderWidth==b.borderWidth&&a.radius==b.radius&&a.fontSize==b.fontSize&&a.textAlign==b.textAlign&&
     a.paddingTop==b.paddingTop&&a.paddingRight==b.paddingRight&&a.paddingBottom==b.paddingBottom&&a.paddingLeft==b.paddingLeft&&
     a.trackRadius==b.trackRadius&&a.trackSize==b.trackSize&&a.thumbWidth==b.thumbWidth&&a.thumbHeight==b.thumbHeight&&a.thumbRadius==b.thumbRadius&&
-    a.font==b.font&&a.gradient==b.gradient;
+    a.font==b.font&&a.gradient==b.gradient&&a.batteryFill==b.batteryFill;
 }
 template<class Runtime> bool dynamicDescendant(const Runtime &s,int child,int ancestor) {
   for(int node=child;node>=0;node=s.parent(node))if(node==ancestor)return true;

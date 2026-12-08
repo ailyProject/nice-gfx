@@ -52,6 +52,9 @@ struct Style {
   const nice_gfx::MonoFont *font;
   const GradientDesc *gradient;
   uint16_t trackRadius = 65535; // auto pill unless ::part(track) overrides it
+  // System battery progress draws no track. Its thumb, track and fill colors
+  // represent critical, low and normal charge respectively.
+  bool batteryFill = false;
 };
 enum class AnimationEffect : uint8_t { None, FadeIn, FadeOut, SlideLeft, SlideRight, SlideUp, SlideDown, Float, Bounce, Shake, Pulse, Blink, SlideOutLeft, SlideOutRight, SlideOutUp, SlideOutDown };
 enum class AnimationEasing : uint8_t { Linear, EaseIn, EaseOut, EaseInOut, BackOut, BounceOut };

@@ -516,7 +516,7 @@ struct View::Impl {
     }
   };
   // Immutable traversal metadata fits existing State padding; no node-table copy.
-  struct State { uint16_t mediaFrame=0, parent=NoParent; uint32_t mediaAt=0; bool mediaPending=true,mediaPaused=false; Kind kind=Kind::Container; TextValue text; int32_t value=0, scrollX=0, scrollY=0; uint16_t flags=0, styleIndex=NoParent; int32_t animationX=0, animationY=0; uint32_t animationAt=0; uint8_t opacity=255; bool animating=false, animationPending=false;
+  struct State { uint16_t mediaFrame=0, parent=NoParent; uint32_t mediaAt=0; bool mediaPending=true,mediaPaused=false; Kind kind=Kind::Container; TextValue text; int32_t value=0, scrollX=0, scrollY=0; uint16_t flags=0, styleIndex=NoParent; int32_t animationX=0, animationY=0; uint32_t animationAt=0; uint8_t opacity=255,iconOpacity=255; bool animating=false, animationPending=false;
     Image image;
     bool imageOverride=false;
     int8_t focusOverride=-1;
@@ -625,8 +625,12 @@ struct View::Impl {
   Id systemPanelSourceRoot=0;
   struct PageTextOverride {uint16_t page,node;TextValue text;};
   struct PageProgressOverride {uint16_t page,node;int32_t value;};
+  struct PageIconOpacityOverride {uint16_t page,node;uint8_t opacity;};
+  struct PageVisibilityOverride {uint16_t page,node;bool visible;};
   std::vector<PageTextOverride> pageTextOverrides;
   std::vector<PageProgressOverride> pageProgressOverrides;
+  std::vector<PageIconOpacityOverride> pageIconOpacityOverrides;
+  std::vector<PageVisibilityOverride> pageVisibilityOverrides;
   bool systemPanelShareVisibility(uint16_t pageIndex,uint16_t node){
     const auto &page=project->pages[pageIndex];const auto *b=behavior(page.nodes[node].id);
     return !viewportOverlayRoot(page,node)&&!(b&&behaviorPanel(*b));
@@ -1158,6 +1162,11 @@ struct View::Impl {
     for(uint16_t i=0;i<project->count;++i)if(!strcmp(project->pages[i].path,path))return i;
     return -1;
   }
+  auto pageVisibilityOverride(uint16_t index,uint16_t node) const {
+    return std::find_if(pageVisibilityOverrides.begin(),pageVisibilityOverrides.end(),[&](const auto &item){
+      return item.page==index&&item.node==node;
+    });
+  }
   const NavigationGroupDesc *navigationGroup(const char *path,int *index=nullptr) const {
     if(!navigation||!path)return nullptr;
     for(uint16_t i=0;i<navigation->groupCount;++i){const auto &g=navigation->groups[i];
@@ -1170,7 +1179,11 @@ struct View::Impl {
     Rect viewport=!g||(to&&navigationGroup(to)!=g)?Rect{0,0,page().width,page().height}:Rect{g->insetLeft,g->insetTop,int32_t(page().width)-g->insetLeft-g->insetRight,int32_t(page().height)-g->insetTop-g->insetBottom};
     const auto barBottom=[&](const char *path)->int32_t{const int index=routeIndex(path);if(index<0||systemBarRoots.empty())return 0;const auto &p=project->pages[index];
       for(uint16_t i=0;i<p.count;++i)if(std::binary_search(systemBarRoots.begin(),systemBarRoots.end(),p.nodes[i].id)){
-        const auto &node=p.nodes[i];const bool hidden=pages[index].empty()?(node.flags&Hidden)!=0:(pages[index][i].flags&Hidden)!=0;
+        bool hidden=false;
+        if(pages[index].empty()){
+          const auto entry=pageVisibilityOverride(uint16_t(index),i);
+          hidden=entry==pageVisibilityOverrides.end()?(p.nodes[i].flags&Hidden)!=0:!entry->visible;
+        }else hidden=(pages[index][i].flags&Hidden)!=0;
         const Rect box=authoredRect(p,i);
         if(!hidden&&box.y<=0&&box.x<=0&&box.width>=p.width)return box.y+box.height;
       }return 0;};
@@ -1473,7 +1486,7 @@ struct View::Impl {
   std::unique_ptr<Style[]> compiledStyles;
   size_t compiledStyleCount=0;uint16_t compiledStyleLimit=0;bool compiledStyleAttempted=false;
   static bool sameCompiledStyle(const Style &a,const Style &b) {
-    return a.background==b.background&&a.color==b.color&&a.borderColor==b.borderColor&&a.trackColor==b.trackColor&&a.fillColor==b.fillColor&&a.thumbColor==b.thumbColor&&a.pressedColor==b.pressedColor&&a.disabledColor==b.disabledColor&&a.borderWidth==b.borderWidth&&a.radius==b.radius&&a.fontSize==b.fontSize&&a.textAlign==b.textAlign&&a.paddingTop==b.paddingTop&&a.paddingRight==b.paddingRight&&a.paddingBottom==b.paddingBottom&&a.paddingLeft==b.paddingLeft&&a.trackSize==b.trackSize&&a.thumbWidth==b.thumbWidth&&a.thumbHeight==b.thumbHeight&&a.thumbRadius==b.thumbRadius&&a.font==b.font&&a.gradient==b.gradient&&a.trackRadius==b.trackRadius;
+    return a.background==b.background&&a.color==b.color&&a.borderColor==b.borderColor&&a.trackColor==b.trackColor&&a.fillColor==b.fillColor&&a.thumbColor==b.thumbColor&&a.pressedColor==b.pressedColor&&a.disabledColor==b.disabledColor&&a.borderWidth==b.borderWidth&&a.radius==b.radius&&a.fontSize==b.fontSize&&a.textAlign==b.textAlign&&a.paddingTop==b.paddingTop&&a.paddingRight==b.paddingRight&&a.paddingBottom==b.paddingBottom&&a.paddingLeft==b.paddingLeft&&a.trackSize==b.trackSize&&a.thumbWidth==b.thumbWidth&&a.thumbHeight==b.thumbHeight&&a.thumbRadius==b.thumbRadius&&a.font==b.font&&a.gradient==b.gradient&&a.trackRadius==b.trackRadius&&a.batteryFill==b.batteryFill;
   }
   uint16_t cacheCompiledStyle(const Style &style) {
     if(resourceCacheBudget||displayPolicy.monochrome||displayPolicy.slowRefresh)return NoParent;
@@ -1596,6 +1609,11 @@ struct View::Impl {
     for(uint16_t i=0;i<page().count;++i){if(page().nodes[i].kind==Kind::Pager)setPage(i,state()[i].value,false);else state()[i].value=normalized(i,state()[i].value);auto &v=state()[i];v.switchPosition=v.switchFrom=v.switchTo=v.value?1000:0;}
     for(const auto &entry:pageTextOverrides)if(entry.page==history.back())state()[entry.node].text=entry.text;
     for(const auto &entry:pageProgressOverrides)if(entry.page==history.back())state()[entry.node].value=entry.value;
+    for(const auto &entry:pageIconOpacityOverrides)if(entry.page==history.back())state()[entry.node].iconOpacity=entry.opacity;
+    for(const auto &entry:pageVisibilityOverrides)if(entry.page==history.back()){
+      auto &flags=state()[entry.node].flags;
+      if(entry.visible)flags&=~Hidden;else flags|=Hidden;
+    }
     for(size_t component=0;component<componentCount;++component)revealComponentSelection(page(),state(),components[component]);
   }
   bool renderingFullFrameSurface=false;
@@ -1641,6 +1659,7 @@ struct View::Impl {
     uint32_t result=255;
     for(int a=i;a>=0;a=s[a].parent==NoParent?-1:s[a].parent){
       result=result*s[a].opacity/255;
+      if(s[a].iconOpacity!=255)result=result*s[a].iconOpacity/255;
       const Id id=p.nodes[a].id;
       if(std::binary_search(systemBarRoots.begin(),systemBarRoots.end(),id)||
          std::binary_search(systemPanelRoots.begin(),systemPanelRoots.end(),id))break;
@@ -3189,7 +3208,7 @@ struct View::Impl {
       g.paintRect=shapePaintBounds(p,s,i,g.rect);
 #endif
       // Preserve the original descendant-to-root integer alpha rounding.
-      g.alpha=v.opacity==255&&(v.parent==NoParent||cache.nodes[v.parent].alpha==255)?255:opacity(p,s,i);g.lineCount=0;
+      g.alpha=v.opacity==255&&v.iconOpacity==255&&(v.parent==NoParent||cache.nodes[v.parent].alpha==255)?255:opacity(p,s,i);g.lineCount=0;
   }
 #endif
   NICE_GFX_UI_GEOMETRY_IRAM_ATTR void prepareCache(const PageDesc &p,const RetainedVector<State> &s,FrameCache &cache,
@@ -3227,7 +3246,7 @@ struct View::Impl {
       g.paintRect=shapePaintBounds(p,s,i,g.rect);
 #endif
       // Preserve the original descendant-to-root integer alpha rounding.
-      g.alpha=v.opacity==255&&(v.parent==NoParent||cache.nodes[v.parent].alpha==255)?255:opacity(p,s,i);g.lineCount=0;
+      g.alpha=v.opacity==255&&v.iconOpacity==255&&(v.parent==NoParent||cache.nodes[v.parent].alpha==255)?255:opacity(p,s,i);g.lineCount=0;
 #endif
       Rect c=intersect(g.rect,g.clip);
       if(visibleHeight>=0)c=intersect(c,{0,0,p.width,visibleHeight});
@@ -4306,6 +4325,14 @@ struct View::Impl {
       }
     } else if(v.kind==Kind::Range||v.kind==Kind::Progress) {
       const auto g=detail::rangeGeometry(r,s,(n.flags&VerticalRange)!=0,v.kind==Kind::Range,v.value,n.minimum,n.maximum);
+      if(v.kind==Kind::Progress&&s.batteryFill){
+        if(v.value>n.minimum){
+          const uint16_t chargeColor=v.value<10?s.thumbColor:v.value<20?s.trackColor:s.fillColor;
+          canvas.fillRect(g.fill.x,g.fill.y,std::max<int32_t>(1,g.fill.width),g.fill.height,
+                          displayPolicy.monochrome?DisplayPolicy::foregroundOn(monoBackground):chargeColor);
+        }
+        return;
+      }
       if(displayPolicy.monochrome){detail::monoRange(canvas,g,s,v.kind==Kind::Range);return;}
       const int32_t track=g.vertical?g.track.width:g.track.height;
       const int32_t radius=s.trackRadius==65535?track/2:std::min<int32_t>(s.trackRadius,track/2);
@@ -6649,6 +6676,63 @@ bool View::setPageProgress(const char *path,Id id,int32_t value){
   if(liveChanged){s.pages[pageIndex][node].value=value;if(pageIndex==s.history.back())s.invalidate(node);}
   if((storedChanged||liveChanged)&&pageIndex!=s.history.back()){s.surfaceWarmPending=!s.surfaces.empty();++s.surfaceMutationEpoch;}return true;
 }
+bool View::setPageIconOpacity(const char *path,Id id,uint8_t opacity) {
+  auto &s=*impl_;
+  const int pageIndex=s.routeIndex(path);
+  if(pageIndex<0)return false;
+  const auto &page=s.project->pages[pageIndex];
+  uint16_t node=0;
+  while(node<page.count&&page.nodes[node].id!=id)++node;
+  if(node==page.count||page.nodes[node].kind!=Kind::Icon)return false;
+  auto &overrides=s.pageIconOpacityOverrides;
+  const auto entry=std::find_if(overrides.begin(),overrides.end(),[&](const auto &item){return item.page==pageIndex&&item.node==node;});
+  const bool storedChanged=entry==overrides.end()?opacity!=255:entry->opacity!=opacity;
+  if(storedChanged){
+    if(entry!=overrides.end())entry->opacity=opacity;
+    else overrides.push_back({uint16_t(pageIndex),node,opacity});
+  }
+  auto &states=s.pages[pageIndex];
+  const bool liveChanged=!states.empty()&&states[node].iconOpacity!=opacity;
+  if(liveChanged){
+    states[node].iconOpacity=opacity;
+    if(pageIndex==s.history.back())s.invalidate(node);
+  }
+  if((storedChanged||liveChanged)&&pageIndex!=s.history.back()){
+    s.surfaceWarmPending=!s.surfaces.empty();
+    ++s.surfaceMutationEpoch;
+  }
+  return true;
+}
+bool View::setPageVisible(const char *path,Id id,bool visible) {
+  auto &s=*impl_;
+  const int pageIndex=s.routeIndex(path);
+  if(pageIndex<0||!id)return false;
+  const auto &page=s.project->pages[pageIndex];
+  uint16_t node=0;
+  while(node<page.count&&page.nodes[node].id!=id)++node;
+  if(node==page.count)return false;
+
+  const bool authoredVisible=(page.nodes[node].flags&Hidden)==0;
+  auto &overrides=s.pageVisibilityOverrides;
+  const auto entry=s.pageVisibilityOverride(uint16_t(pageIndex),node);
+  const bool storedChanged=(entry==overrides.end()?authoredVisible:entry->visible)!=visible;
+  if(storedChanged){
+    if(visible==authoredVisible)overrides.erase(entry);
+    else overrides.push_back({uint16_t(pageIndex),node,visible});
+  }
+  if(pageIndex==s.history.back())return setVisible(id,visible);
+
+  auto &states=s.pages[pageIndex];
+  const bool liveChanged=!states.empty()&&(((states[node].flags&Hidden)==0)!=visible);
+  if(liveChanged){
+    if(visible)states[node].flags&=~Hidden;else states[node].flags|=Hidden;
+  }
+  if(storedChanged||liveChanged){
+    s.surfaceWarmPending=!s.surfaces.empty();
+    ++s.surfaceMutationEpoch;
+  }
+  return true;
+}
 const char *View::text(Id id)const{int i=impl_->textTarget(id);return i<0?"":impl_->state()[i].text.c_str();}
 const char *View::sourceText(Id id)const{int i=impl_->textTarget(id);return i<0?"":impl_->state()[i].text.raw();}
 #if NICE_GFX_UI_ENABLE_TEXT_INPUT
@@ -7173,6 +7257,8 @@ MemoryStats View::memoryStats()const{const auto &s=*impl_;MemoryStats m;
   m.snapshotBytes+=(s.rasterFrame.current.motions.capacity()+s.rasterFrame.preview.motions.capacity()+s.transition.outgoingMotions.capacity()+s.groupMotion.outgoingMotions.capacity())*sizeof(Impl::MotionRuntime);
   m.stateBytes+=s.interactionPolicies.capacity()*sizeof(InteractionDesc);
   m.stateBytes+=(s.systemBarRoots.capacity()+s.systemPanelRoots.capacity()+s.routeLaunchTriggers.capacity())*sizeof(Id)+s.systemChromePairs.capacity()*sizeof(Impl::SystemChromePair)+s.systemPanelMembers.capacity()*sizeof(Impl::SystemPanelMember)+s.pageTextOverrides.capacity()*sizeof(Impl::PageTextOverride)+s.pageProgressOverrides.capacity()*sizeof(Impl::PageProgressOverride)+s.routeAnchors.capacity()*sizeof(RouteAnchor);
+  m.stateBytes+=s.pageIconOpacityOverrides.capacity()*sizeof(Impl::PageIconOpacityOverride);
+  m.stateBytes+=s.pageVisibilityOverrides.capacity()*sizeof(Impl::PageVisibilityOverride);
   m.stateBytes+=s.mediaPolicies.capacity()*sizeof(MediaPlaybackDesc)+s.mediaTweens.capacity()*sizeof(Impl::MediaTween);
   m.stateBytes+=s.sharedMediaPolicies.capacity()*sizeof(Impl::SharedMediaPolicy)+s.sharedMediaCarry.capacity()*sizeof(Impl::SharedMediaCarry);
   m.stateBytes+=s.componentLinks.capacity()*sizeof(Impl::ComponentLink)+s.componentNodes.capacity()*sizeof(int32_t);

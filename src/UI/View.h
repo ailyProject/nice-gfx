@@ -52,7 +52,7 @@
 #define NICE_GFX_UI_MONO_THEME_VERSION 1
 #define NICE_GFX_UI_DISSOLVE_VERSION 1
 #define NICE_GFX_UI_FOCUSABLE_VERSION 1
-#define NICE_GFX_UI_SYSTEM_CHROME_VERSION 3
+#define NICE_GFX_UI_SYSTEM_CHROME_VERSION 6
 
 namespace nice_gfx { namespace htmlui {
 
@@ -592,6 +592,10 @@ class View {
   bool setPageText(const char *path, Id id, const char *text);
   // Retained, silent progress update on an active or inactive page.
   bool setPageProgress(const char *path, Id id, int32_t value);
+  // Retained icon opacity on an active or inactive page, independent of motion.
+  bool setPageIconOpacity(const char *path, Id id, uint8_t opacity);
+  // Set retained visibility across routes without starting show/hide motion.
+  bool setPageVisible(const char *path, Id id, bool visible);
   const char *text(Id id) const;
   const char *sourceText(Id id) const;
   // animateSwitch=false restores a Switch pose immediately; other controls

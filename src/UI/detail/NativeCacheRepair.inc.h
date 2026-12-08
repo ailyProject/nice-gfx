@@ -174,7 +174,7 @@ static bool roiPrefixStyleEqual(const Style &a,const Style &b){
     a.borderWidth==b.borderWidth&&a.radius==b.radius&&a.fontSize==b.fontSize&&a.textAlign==b.textAlign&&
     a.paddingTop==b.paddingTop&&a.paddingRight==b.paddingRight&&a.paddingBottom==b.paddingBottom&&a.paddingLeft==b.paddingLeft&&
     a.trackSize==b.trackSize&&a.thumbWidth==b.thumbWidth&&a.thumbHeight==b.thumbHeight&&a.thumbRadius==b.thumbRadius&&
-    a.font==b.font&&a.gradient==b.gradient&&a.trackRadius==b.trackRadius;
+    a.font==b.font&&a.gradient==b.gradient&&a.trackRadius==b.trackRadius&&a.batteryFill==b.batteryFill;
 }
 static bool roiPrefixContinuous(const NodeDesc &node){
   return node.animation.duration&&node.animation.repeat==0&&

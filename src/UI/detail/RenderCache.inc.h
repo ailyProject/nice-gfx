@@ -49,7 +49,7 @@ static bool sameSurfaceNode(const State &x,const State &y) {
     if(x.text.compiled!=y.text.compiled||x.text.revision!=y.text.revision||
        x.value!=y.value||x.scrollX!=y.scrollX||x.scrollY!=y.scrollY||x.flags!=y.flags||
        x.mediaFrame!=y.mediaFrame||x.image.impl_!=y.image.impl_||x.imageOverride!=y.imageOverride||x.animationX!=y.animationX||x.animationY!=y.animationY||
-       x.opacity!=y.opacity||x.switchPosition!=y.switchPosition||x.motionRevision!=y.motionRevision||x.dynamic!=y.dynamic)return false;
+       x.opacity!=y.opacity||x.iconOpacity!=y.iconOpacity||x.switchPosition!=y.switchPosition||x.motionRevision!=y.motionRevision||x.dynamic!=y.dynamic)return false;
     // Route entry resets animation clocks and may COW-clone an instrument
     // without changing any pixels. Compare its visible samples/number, while
     // retaining the old shared pointer so actual writers still copy safely.
@@ -61,7 +61,7 @@ static bool sameSurfaceNode(const State &x,const State &y) {
 }
 static bool sameSurfaceGeometry(const State &x,const State &y) {
   return x.scrollX==y.scrollX&&x.scrollY==y.scrollY&&x.flags==y.flags&&
-    x.animationX==y.animationX&&x.animationY==y.animationY&&x.opacity==y.opacity&&x.motionRevision==y.motionRevision&&x.dynamic==y.dynamic;
+    x.animationX==y.animationX&&x.animationY==y.animationY&&x.opacity==y.opacity&&x.iconOpacity==y.iconOpacity&&x.motionRevision==y.motionRevision&&x.dynamic==y.dynamic;
 }
 static void releaseSurfaceText(Surface &surface) {
   // Finished pixels and text layout offsets are independent of source text.
@@ -74,27 +74,30 @@ static bool sameSurfaceState(const RetainedVector<State> &a,const RetainedVector
   for(size_t i=0;i<a.size();++i)if(!sameSurfaceNode(a[i],b[i]))return false;
   return true;
 }
-// Status text and battery progress occupy their own opaque system layer. A
+// Status text, icons and progress occupy their own opaque system layer. A
 // background warmer may finish an immutable older status sample instead of
 // restarting the entire page at each clock tick. Drawing still uses the exact
 // key above and repairs the small chrome region before borrowing these pixels.
-// Text in a closed system panel has no ink in either snapshot.
+// Status in a closed system panel has no ink in either snapshot.
 bool sameSurfaceBodyState(const PageDesc &page,const RetainedVector<State> &a,const RetainedVector<State> &b) const {
   if(a.size()!=b.size()||a.size()!=page.count)return false;
   for(size_t i=0;i<a.size();++i){
     if(sameSurfaceNode(a[i],b[i]))continue;
     const Kind kind=page.nodes[i].kind;
-    if(kind!=Kind::Text&&kind!=Kind::Label&&kind!=Kind::Button&&kind!=Kind::Progress)return false;
-    const bool textOnly=kind==Kind::Text||kind==Kind::Label;
+    if(kind!=Kind::Text&&kind!=Kind::Label&&kind!=Kind::Button&&kind!=Kind::Progress&&kind!=Kind::Icon)return false;
+    const bool hiddenStatus=kind==Kind::Text||kind==Kind::Label||kind==Kind::Icon||
+      (kind==Kind::Progress&&page.nodes[i].style.batteryFill);
     bool chrome=false;
     for(uint16_t at=uint16_t(i);at!=NoParent;at=page.nodes[at].parent){
       const Id id=page.nodes[at].id;
       if(std::binary_search(systemBarRoots.begin(),systemBarRoots.end(),id)||
-         (textOnly&&(a[at].flags&b[at].flags&Hidden)&&std::binary_search(systemPanelRoots.begin(),systemPanelRoots.end(),id)&&
+         (hiddenStatus&&(a[at].flags&b[at].flags&Hidden)&&std::binary_search(systemPanelRoots.begin(),systemPanelRoots.end(),id)&&
           !visible(page,a,int(i))&&!visible(page,b,int(i)))){chrome=true;break;}
     }
     if(!chrome)return false;
     State normalized=a[i];normalized.text=b[i].text;if(kind==Kind::Progress)normalized.value=b[i].value;
+    if(kind==Kind::Icon)normalized.iconOpacity=b[i].iconOpacity;
+    if(hiddenStatus)normalized.flags=(normalized.flags&~Hidden)|(b[i].flags&Hidden);
     if(!sameSurfaceNode(normalized,b[i]))return false;
   }
   return true;
