@@ -464,6 +464,25 @@ void discardWarmSurface(Surface &surface) {
 }
 // One page/one immutable key is built to complete coverage. If a setter or an
 // animation changes that key between tiles, none of the partial image is used.
+Status paintIdleSurfaceTile(int index,Surface *slot,const DirtyRect &area){
+  const auto &p=project->pages[index];
+    const PageDesc *savedPage=rasterFrame.current.page,*savedPreview=rasterFrame.preview.page;
+    const bool savedTransition=snapshotTransition,savedInput=snapshotInput;
+    const int savedPressed=snapshotPressed,savedFocus=snapshotFocus,savedGroup=snapshotGroupIndex;
+    const int32_t savedBack=snapshotBackOffset;
+    FrameCache *savedPaint=paintCache;
+    const RuntimeStats savedStats=stats;
+    rasterFrame.current.values.swap(slot->key);rasterFrame.current.motions.swap(pageMotions[size_t(index)]);std::swap(rasterFrame.current.geometry,slot->geometry);
+    rasterFrame.current.page=&p;rasterFrame.preview.page=nullptr;snapshotTransition=false;snapshotInput=false;
+    snapshotPressed=snapshotFocus=snapshotGroupIndex=-1;snapshotBackOffset=0;buildingSurface=true;
+    ++slot->pixelsRevision;
+    const Status result=cacheOrder==PixelOrder::Native?renderNativeCachePatch(*slot,area):render(this,area,slot->pixels+size_t(area.y)*p.width+area.x,p.width);
+    buildingSurface=false;
+    rasterFrame.current.values.swap(slot->key);rasterFrame.current.motions.swap(pageMotions[size_t(index)]);std::swap(rasterFrame.current.geometry,slot->geometry);
+    rasterFrame.current.page=savedPage;rasterFrame.preview.page=savedPreview;snapshotTransition=savedTransition;snapshotInput=savedInput;
+    snapshotPressed=savedPressed;snapshotFocus=savedFocus;snapshotGroupIndex=savedGroup;snapshotBackOffset=savedBack;paintCache=savedPaint;stats=savedStats;
+  return result;
+}
 void warmSurfaceTile(uint32_t now,bool allowDirty=false) {
   if(!surfaceWarmPending||surfaces.empty()||!project||refresh->busy()||(refresh->dirty()&&!allowDirty)||processing||updateDepth||
      down||groupMotion.active||transition.active||backAnimation.active||animation.active||inertia.active)return;
@@ -480,6 +499,7 @@ void warmSurfaceTile(uint32_t now,bool allowDirty=false) {
   // further by a configured raster budget.
   // Completed keys are published only after both resumable passes finish.
   if(stepCompressedSurfaces())return;
+  if(offscreenSystemPanel && surfaceReady(history.back(),true) && warmClosedSystemPanel())return;
   // The list is bounded by cache slots and allocated once when configured.
   // A completed, unchanged cache never enters the key-comparison loop.
   auto &wanted=surfaceWanted;wanted.clear();
@@ -626,21 +646,7 @@ void warmSurfaceTile(uint32_t now,bool allowDirty=false) {
     const int32_t width=int32_t(std::min<size_t>(size_t(p.width-slot->column),workCapacity));
     const int32_t height=int32_t(std::min<size_t>(p.height-slot->row,size_t(p.width)<=workCapacity?workCapacity/width:1));
     const DirtyRect area(slot->column,slot->row,width,height);
-    const PageDesc *savedPage=rasterFrame.current.page,*savedPreview=rasterFrame.preview.page;
-    const bool savedTransition=snapshotTransition,savedInput=snapshotInput;
-    const int savedPressed=snapshotPressed,savedFocus=snapshotFocus,savedGroup=snapshotGroupIndex;
-    const int32_t savedBack=snapshotBackOffset;
-    FrameCache *savedPaint=paintCache;
-    const RuntimeStats savedStats=stats;
-    rasterFrame.current.values.swap(slot->key);rasterFrame.current.motions.swap(pageMotions[size_t(index)]);std::swap(rasterFrame.current.geometry,slot->geometry);
-    rasterFrame.current.page=&p;rasterFrame.preview.page=nullptr;snapshotTransition=false;snapshotInput=false;
-    snapshotPressed=snapshotFocus=snapshotGroupIndex=-1;snapshotBackOffset=0;buildingSurface=true;
-    ++slot->pixelsRevision;
-    const Status result=cacheOrder==PixelOrder::Native?renderNativeCachePatch(*slot,area):render(this,area,slot->pixels+size_t(area.y)*p.width+area.x,p.width);
-    buildingSurface=false;
-    rasterFrame.current.values.swap(slot->key);rasterFrame.current.motions.swap(pageMotions[size_t(index)]);std::swap(rasterFrame.current.geometry,slot->geometry);
-    rasterFrame.current.page=savedPage;rasterFrame.preview.page=savedPreview;snapshotTransition=savedTransition;snapshotInput=savedInput;
-    snapshotPressed=savedPressed;snapshotFocus=savedFocus;snapshotGroupIndex=savedGroup;snapshotBackOffset=savedBack;paintCache=savedPaint;stats=savedStats;
+    const Status result=paintIdleSurfaceTile(index,slot,area);
     if(result!=Status::Ok){slot->page=nullptr;slot->key.clear();slot->ready=false;return;}
     ++surfaceStats.warmedTiles;slot->used=++surfaceClock;
     slot->column+=width;if(slot->column==p.width){slot->column=0;slot->row+=height;}

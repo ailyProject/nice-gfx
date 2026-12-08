@@ -11,6 +11,20 @@ bool systemModalPanelBuilding=false;
 #ifndef NICE_GFX_UI_SYSTEM_MODAL_DEFER_COLD_CAPTURE
 #define NICE_GFX_UI_SYSTEM_MODAL_DEFER_COLD_CAPTURE NICE_GFX_P4_SYSTEM_MODAL_ACCELERATION_DEFAULT
 #endif
+#ifndef NICE_GFX_UI_SYSTEM_MODAL_SLICE_COLD_CAPTURE
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && defined(NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL) && NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL
+#define NICE_GFX_UI_SYSTEM_MODAL_SLICE_COLD_CAPTURE 1
+#else
+#define NICE_GFX_UI_SYSTEM_MODAL_SLICE_COLD_CAPTURE 0
+#endif
+#endif
+#if NICE_GFX_UI_SYSTEM_MODAL_SLICE_COLD_CAPTURE && NICE_GFX_UI_SYSTEM_MODAL_DEFER_COLD_CAPTURE && NICE_GFX_UI_SYSTEM_MODAL_PANEL_CACHE
+#define NICE_GFX_UI_SYSTEM_MODAL_COLD_BANDS 1
+SystemModalPanelLease systemModalPanelColdBuild;
+uint64_t systemModalPanelColdBuildRejected=0;
+#else
+#define NICE_GFX_UI_SYSTEM_MODAL_COLD_BANDS 0
+#endif
 #if NICE_GFX_UI_SYSTEM_MODAL_DEFER_COLD_CAPTURE && NICE_GFX_UI_SYSTEM_MODAL_PANEL_CACHE
 // One opening may defer one cold capture until after real visible feedback.
 // The accepted frame keeps its own epoch: close/reopen while it is pending
@@ -97,15 +111,16 @@ SystemModalPanelOverlap systemModalPanelOverlap;
 #define NICE_GFX_UI_SYSTEM_MODAL_COPY_OVERLAP 0
 #endif
 #endif
+#ifndef NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL
+#define NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL 0
+#endif
 #ifndef NICE_GFX_UI_SYSTEM_PANEL_PAGE_SOURCE
-#if defined(CONFIG_IDF_TARGET_ESP32S31)
+#if defined(CONFIG_IDF_TARGET_ESP32S31) || \
+    (defined(CONFIG_IDF_TARGET_ESP32P4) && NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL)
 #define NICE_GFX_UI_SYSTEM_PANEL_PAGE_SOURCE 1
 #else
 #define NICE_GFX_UI_SYSTEM_PANEL_PAGE_SOURCE 0
 #endif
-#endif
-#ifndef NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL
-#define NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL 0
 #endif
 #include "SystemModalPanelSource.inc.h"
 
@@ -113,27 +128,66 @@ bool systemModalPanelPin(const SystemModalPanelLease &lease,const Surface &surfa
   return lease.owner==frameSourceOwner&&lease.slot<surfaces.size()&&&surfaces[lease.slot]==&surface;
 }
 bool systemModalPanelPinned(const Surface &surface)const{
+#if NICE_GFX_UI_SYSTEM_MODAL_COLD_BANDS
+  if(systemModalPanelPin(systemModalPanelColdBuild,surface)&&
+     systemModalPanelColdBuild.revision==surface.pixelsRevision)return true;
+#endif
   return systemModalPanelPin(systemModalPanelLive,surface)||systemModalPanelPin(systemModalPanelFrame,surface);
 }
+#if NICE_GFX_UI_SYSTEM_MODAL_COLD_BANDS
+Surface *systemModalPanelColdBuildSurface(){
+  const auto &lease=systemModalPanelColdBuild;
+  if(!project||lease.owner!=frameSourceOwner||lease.slot>=surfaces.size())return nullptr;
+  auto &surface=surfaces[lease.slot];
+  return !surface.ready&&!surface.page&&surface.pixelsRevision==lease.revision?&surface:nullptr;
+}
+void clearSystemModalPanelColdBuild(){
+  auto *partial=systemModalPanelColdBuildSurface();
+  systemModalPanelColdBuild={};
+  if(partial)discardWarmSurface(*partial);
+}
+#endif
 Surface *systemModalPanelSurface(const SystemModalPanelLease &lease){
   if(!project||lease.owner!=frameSourceOwner||lease.slot>=surfaces.size()||lease.page>=project->count)return nullptr;
   auto &surface=surfaces[lease.slot];
   return surface.ready&&surface.page==&project->pages[lease.page]&&surface.pixelsRevision==lease.revision?&surface:nullptr;
 }
+Surface *offscreenPanelStorage() {
+  const auto &lease=systemModalPanelLive;
+  if(!offscreenSystemPanel||lease.sharedSource||lease.owner!=frameSourceOwner||lease.slot>=surfaces.size()||
+     !project||lease.page>=project->count)return nullptr;
+  auto &s=surfaces[lease.slot];
+  return s.page==&project->pages[lease.page]&&s.pixelsRevision==lease.revision?&s:nullptr;
+}
 void invalidateSystemModalPanelLive(){
   const bool leaseShared=systemModalPanelLive.sharedSource;
-  auto *source=systemModalPanelSurface(systemModalPanelLive);systemModalPanelLive=SystemModalPanelLease{};
+  auto *source=offscreenPanelStorage();
+  if(!source)source=systemModalPanelSurface(systemModalPanelLive);
+  systemModalPanelLive=SystemModalPanelLease{};
   // The normalized key is private panel content, never an ordinary route or
   // compressed cold-page candidate. Release its raw slot after its last reader.
   if(source&&!systemModalPanelBuilding&&!systemModalPanelPin(systemModalPanelFrame,*source)&&!leaseShared)discardWarmSurface(*source);
 }
 void pruneSystemModalPanelLive(){
+  const auto activePanel=[&](uint16_t page,uint16_t root){
+    if(history.empty()||page!=history.back()||!rasterFrame.current.page||
+       root>=rasterFrame.current.values.size()||(rasterFrame.current.values[root].flags&Hidden)||
+       snapshotTransition||rasterFrame.preview.page)return false;
+    for(const auto &visual:behaviorVisuals)if(visual.root==root&&visual.kind==BehaviorKind::Modal&&visual.motion==DialogMotion::Spring)return true;
+    return false;
+  };
+#if NICE_GFX_UI_SYSTEM_MODAL_COLD_BANDS
+  if(systemModalPanelColdBuild.owner&&(!systemModalPanelColdBuildSurface()||
+     !activePanel(systemModalPanelColdBuild.page,systemModalPanelColdBuild.root)))clearSystemModalPanelColdBuild();
+#endif
   const auto root=systemModalPanelLive.root;
-  if(!systemModalPanelSurface(systemModalPanelLive)||history.empty()||(systemModalPanelLive.sharedSource?systemModalPanelLive.hostPage:systemModalPanelLive.page)!=history.back()||
-     !rasterFrame.current.page||root>=rasterFrame.current.values.size()||(rasterFrame.current.values[root].flags&Hidden)||
-     snapshotTransition||rasterFrame.preview.page){invalidateSystemModalPanelLive();return;}
-  bool found=false;for(const auto &visual:behaviorVisuals)if(visual.root==root&&visual.kind==BehaviorKind::Modal&&visual.motion==DialogMotion::Spring){found=true;break;}
-  if(!found)invalidateSystemModalPanelLive();
+  // Keep an exact private source while this host is closed. Palette changes,
+  // cache resets and route departure still release the lease.
+  if(offscreenPanelStorage()&&!history.empty()&&systemModalPanelLive.page==history.back()&&
+     !snapshotTransition&&!rasterFrame.preview.page)return;
+  if(!systemModalPanelSurface(systemModalPanelLive)||
+     !activePanel(systemModalPanelLive.sharedSource?systemModalPanelLive.hostPage:systemModalPanelLive.page,root))
+    invalidateSystemModalPanelLive();
 }
 void releaseSystemModalPanelFrame(){
   systemModalPanelOverlap=SystemModalPanelOverlap{};
@@ -145,7 +199,13 @@ void releaseSystemModalPanelFrame(){
   if(source&&!systemModalPanelPin(systemModalPanelLive,*source)&&!leaseShared)discardWarmSurface(*source);
   if(clear)clearSurfacePage(clear);
 }
-void clearSystemModalPanels(){systemModalPanelLive=systemModalPanelFrame=SystemModalPanelLease{};systemModalPanelOverlap=SystemModalPanelOverlap{};systemModalPanelBuilding=false;clearSystemModalPanelColdFeedback();}
+void clearSystemModalPanels(){
+#if NICE_GFX_UI_SYSTEM_MODAL_COLD_BANDS
+  clearSystemModalPanelColdBuild();systemModalPanelColdBuildRejected=0;
+#endif
+  systemModalPanelLive=systemModalPanelFrame=SystemModalPanelLease{};
+  systemModalPanelOverlap=SystemModalPanelOverlap{};systemModalPanelBuilding=false;clearSystemModalPanelColdFeedback();
+}
 bool systemModalPanelFrameNode(uint16_t node)const{
   return systemModalPanelFrame.owner==frameSourceOwner&&systemModalPanelFrame.root!=NoParent&&
     (systemModalPanelFrame.sharedSource?(node>=systemModalPanelFrame.root&&node<systemModalPanelFrame.extraBegin):behaviorSnapshotDescendant(node,systemModalPanelFrame.root));
@@ -154,14 +214,78 @@ bool sameSystemModalPanelNode(uint16_t index,const State &cached,const State &cu
   if(index!=root)return sameSurfaceNode(cached,current);
   State normalized=current;normalized.animationY=0;return sameSurfaceNode(cached,normalized);
 }
-void prepareSystemModalPanelFrame(const nice_gfx::NativeFramebuffer *target,bool warmOnly=false){
+// Warm one bounded tile on an idle turn, using the same normalized subtree
+// and rasterizer as capture during a gesture. A partial image is never read.
+bool warmClosedSystemPanel(){
+  if(!offscreenSystemPanel||surfaces.size()<2||history.empty()||!behaviorVisuals.empty()||
+     snapshotTransition||rasterFrame.preview.page||snapshotKeyboard.visible||down)return false;
+  const auto index=history.back();
+  const auto &p=page();const auto &values=state();
+  uint16_t root=NoParent;
+  for(const auto &pair:systemChromePairs)if(pair.page==index){root=pair.panel;break;}
+  if(root>=p.count||values.size()!=p.count||!(values[root].flags&Hidden))return false;
+  auto *slot=offscreenPanelStorage();
+  if(slot&&(systemModalPanelLive.page!=index||systemModalPanelLive.root!=root))slot=nullptr;
+  bool exact=slot&&slot->key.size()==p.count;
+  for(uint16_t i=0;i<p.count;++i)if(descendant(i,root)){
+    const auto &v=values[i];
+    if(v.imageOverride||v.animating||v.animationPending)return false;
+    if(!exact)continue;
+    if(i!=root){exact=sameSurfaceNode(v,slot->key[i]);continue;}
+    State open=v;open.animationY=0;open.flags&=~Hidden;
+    exact=sameSurfaceNode(open,slot->key[i]);
+  }
+  if(exact&&slot->ready)return false;
+  if(!exact){
+    invalidateSystemModalPanelLive();
+    slot=acquireFrameSurface(snapshotSurface,previewSurface,snapshotAnimationSurface,coldFadeSurface,seedSurface);
+    if(!slot)return false;
+    slot->page=&p;slot->key=values;
+    for(uint16_t i=1;i<p.count;++i)if(!descendant(i,root))slot->key[i].flags|=Hidden;
+    slot->key[root].flags&=~Hidden;slot->key[root].animationY=0;
+    prepareCache(p,slot->key,slot->geometry);
+    const auto &g=slot->geometry.nodes[root];const Rect full{0,0,p.width,p.height};
+    if(!g.visible||g.alpha!=255||!modalBaseSameRect(g.rect,full)||!modalBaseContains(g.clip,full)){
+      discardWarmSurface(*slot);return false;
+    }
+    systemModalPanelLive={size_t(slot-surfaces.data()),uint16_t(index),root,frameSourceOwner,slot->pixelsRevision,{},false};
+  }
+  const size_t capacity=rasterCapacity();
+  const int32_t width=std::min<size_t>(p.width-slot->column,capacity);
+  if(!width)return false;
+  const int32_t height=std::min<size_t>(p.height-slot->row,width==p.width?capacity/width:1);
+  const DirtyRect tile(slot->column,slot->row,width,height);
+  systemModalPanelBuilding=true;
+  const Status result=paintIdleSurfaceTile(index,slot,tile);
+  systemModalPanelBuilding=false;
+  systemModalPanelLive.revision=slot->pixelsRevision;
+  if(result!=Status::Ok){invalidateSystemModalPanelLive();return false;}
+  slot->column+=width;
+  if(slot->column==p.width){slot->column=0;slot->row+=height;}
+  if(slot->row==p.height){
+    slot->ready=slot->compressionAttempted=true;slot->used=++surfaceClock;
+    releaseSurfaceText(*slot);
+    if(auto *backend=nice_gfx::detail::DisplayAccess::panel(display))backend->cacheFrameSource(backendFrameSource(*slot));
+  }
+  ++surfaceStats.warmedTiles;return true;
+}
+void prepareSystemModalPanelFrame(const nice_gfx::NativeFramebuffer *target,bool warmOnly=false,bool offscreen=false){
   releaseSystemModalPanelFrame();
 #if NICE_GFX_UI_SYSTEM_MODAL_PANEL_CACHE
-  const auto reject=[&](){if(!warmOnly)invalidateSystemModalPanelLive();};
+  const auto reject=[&](){
+    if(warmOnly)return;
+#if NICE_GFX_UI_SYSTEM_MODAL_COLD_BANDS
+    clearSystemModalPanelColdBuild();
+#endif
+    invalidateSystemModalPanelLive();
+  };
   const auto *backend=nice_gfx::detail::DisplayAccess::panel(display);
-  if(!project||surfaces.size()<2||renderBudget.maxPixelsPerTick||(!warmOnly&&(!target||!target->pixels))||!backend||backend->busy()||
+#if NICE_GFX_UI_MODAL_PANEL_REQUIRES_OPT_IN
+  if(!offscreenSystemPanel)return;
+#endif
+  if(!project||surfaces.size()<2||renderBudget.maxPixelsPerTick||(!warmOnly&&!offscreen&&(!target||!target->pixels))||!backend||backend->busy()||
      !backend->supportsFrameBlit()||refresh->busy()||snapshotTransition||rasterFrame.preview.page||snapshotInput||snapshotKeyboard.visible||
-     snapshotPressed>=0||softInput.node>=0||suspendedSystemInput||editNode>=0||focusStyleCount||
+     snapshotPressed>=0||softInput.node>=0||suspendedSystemInput||editNode>=0||modalFocusBlocksComposition()||
      buildingSurface||nativeCacheRepairing||foregroundCapture||groupMotion.active||backPrepared||backOffset||menuMoving()||
      behaviorVisuals.size()!=1){reject();return;}
   const auto &p=*rasterFrame.current.page;const auto &values=rasterFrame.current.values;
@@ -189,7 +313,7 @@ void prepareSystemModalPanelFrame(const nice_gfx::NativeFramebuffer *target,bool
     if(p.nodes[i].kind==Kind::Media){const auto *source=media(p.nodes[i],values[i]);if(source&&source->frames>1){reject();return;}}
   }
 #if NICE_GFX_UI_SYSTEM_PANEL_PAGE_SOURCE && !NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL
-  if(!warmOnly&&prepareSystemPanelPageSource(*target,uint16_t(root)))return;
+  if(target&&!warmOnly&&prepareSystemPanelPageSource(*target,uint16_t(root)))return;
 #endif
   // A null target is only a non-writing lookup. Shared source-page capture
   // retains its existing target-aware validation on the normal Native path.
@@ -211,7 +335,7 @@ void prepareSystemModalPanelFrame(const nice_gfx::NativeFramebuffer *target,bool
   if(warmOnly&&changed)return;
   const Surface *canonicalSeed=nullptr;uint16_t canonicalExtraBegin=NoParent,canonicalExtraEnd=NoParent;
 #if NICE_GFX_UI_SYSTEM_PANEL_PAGE_SOURCE && NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL
-  if(!warmOnly&&!source&&cacheOrder==PixelOrder::Native){
+  if(target&&!warmOnly&&!source&&cacheOrder==PixelOrder::Native){
     const bool moving=behaviorVisualMoving();
     if(prepareSystemPanelPageSource(*target,uint16_t(root),!moving)){
       // Use the exact shared source until the first feedback reaches the
@@ -222,10 +346,12 @@ void prepareSystemModalPanelFrame(const nice_gfx::NativeFramebuffer *target,bool
           !modalBaseContains(intersect(panel.rect,{0,0,p.width,p.height}),geometry.nodes[bar].rect))))return;
       canonicalSeed=systemModalPanelSurface(systemModalPanelFrame);
       canonicalExtraBegin=systemModalPanelFrame.extraBegin;canonicalExtraEnd=systemModalPanelFrame.extraEnd;
+#if !defined(CONFIG_IDF_TARGET_ESP32P4)
     }else if(moving){
       // A cold or changed canonical page still paints the actual visible
       // panel. Building a full private page here would stall the gesture.
       return;
+#endif
     }
   }
 #endif
@@ -240,10 +366,27 @@ void prepareSystemModalPanelFrame(const nice_gfx::NativeFramebuffer *target,bool
       if(i&&!behaviorSnapshotDescendant(i,root))normalized[i].flags|=Hidden;
     }
     normalized[root].animationY=0;
+#if NICE_GFX_UI_SYSTEM_MODAL_COLD_BANDS
+    const bool sliceCold=!source&&cacheOrder==PixelOrder::Native&&
+      (behaviorVisualMoving()||systemModalPanelColdBuild.owner);
+    bool resumed=false,incomplete=false;
+    if(sliceCold){
+      if(systemModalPanelColdBuildRejected==systemModalPanelColdEpoch&&systemModalPanelColdEpoch&&behaviorVisualMoving())return;
+      auto *partial=systemModalPanelColdBuildSurface();
+      if(partial&&systemModalPanelColdBuild.page==history.back()&&systemModalPanelColdBuild.root==root&&
+         panelSourceExactKey(p,partial->key,normalized)){
+        source=partial;resumed=true;
+      }else if(partial){
+        clearSystemModalPanelColdBuild();
+        systemModalPanelColdBuildRejected=systemModalPanelColdEpoch;
+        if(behaviorVisualMoving())return;
+      }
+    }
+#endif
     if(!source){source=acquireFrameSurface(snapshotSurface,previewSurface,snapshotAnimationSurface,coldFadeSurface,seedSurface);if(!source)return;}
     const uintptr_t address=reinterpret_cast<uintptr_t>(source->pixels);
-    if(address>UINTPTR_MAX-bytes||nativeMemoryOverlap(reinterpret_cast<uintptr_t>(target->pixels),target->bytes,source->pixels,bytes)||
-       nativeSourceOverlap(p,normalized,address,bytes,true)){invalidateSystemModalPanelLive();return;}
+    if(address>UINTPTR_MAX-bytes||(target&&nativeMemoryOverlap(reinterpret_cast<uintptr_t>(target->pixels),target->bytes,source->pixels,bytes))||
+       nativeSourceOverlap(p,normalized,address,bytes,true)){reject();return;}
     const bool repair=source->ready;Surface *complete=nullptr;
     {
       struct Scope{
@@ -260,22 +403,37 @@ void prepareSystemModalPanelFrame(const nice_gfx::NativeFramebuffer *target,bool
       invalidateSystemModalPanelLive();
       if(repair){bool prepared=false;complete=patchSurface(prepared,0,source);}
       else{
+        int32_t firstRow=0,endRow=p.height;
+#if NICE_GFX_UI_SYSTEM_MODAL_COLD_BANDS
+        if(resumed){
+          firstRow=source->row;
+          std::swap(source->geometry,rasterFrame.current.geometry);
+        }else
+#endif
         prepareCache(p,rasterFrame.current.values,rasterFrame.current.geometry);
+#if NICE_GFX_UI_SYSTEM_MODAL_COLD_BANDS
+        if(sliceCold){
+          constexpr int32_t capturePixelsPerFrame=96*1024;
+          endRow=std::min<int32_t>(p.height,firstRow+std::max<int32_t>(1,capturePixelsPerFrame/p.width));
+        }
+#endif
         const auto &g=rasterFrame.current.geometry.nodes[root];
         const Rect full{0,0,p.width,p.height};
         if(g.visible&&g.alpha==255&&modalBaseSameRect(g.rect,full)&&modalBaseContains(g.clip,full)){
+          const Rect band{0,firstRow,p.width,endRow-firstRow};
           DirtyRegions<8> capture(512);
           if(canonicalSeed){
             // Copy the pinned authored panel body, then paint the generated
             // live status and gesture chrome in small independent regions.
-            std::memcpy(source->pixels,canonicalSeed->pixels,bytes);
+            const size_t bandOffset=size_t(firstRow)*p.width;
+            std::memcpy(source->pixels+bandOffset,canonicalSeed->pixels+bandOffset,band.height*size_t(p.width)*2);
             for(uint16_t i=canonicalExtraBegin;i<canonicalExtraEnd;++i){
               const auto &extra=rasterFrame.current.geometry.nodes[i];
               if(!extra.visible||!extra.alpha)continue;
-              const Rect bounds=intersect(detail::framePaintBounds(extra),extra.clip);
+              const Rect bounds=intersect(intersect(detail::framePaintBounds(extra),extra.clip),band);
               capture.add({bounds.x,bounds.y,bounds.width,bounds.height},p.width,p.height);
             }
-          }else capture.add({0,0,p.width,p.height},p.width,p.height);
+          }else capture.add({band.x,band.y,band.width,band.height},p.width,p.height);
           const uint64_t tiles=stats.renderedTiles,pixels=stats.renderedPixels;
           const bool building=buildingSurface;buildingSurface=true;
           NativeFramebuffer borrowedFrame{};const NativeFramebuffer *borrowed=nullptr;
@@ -308,12 +466,41 @@ void prepareSystemModalPanelFrame(const nice_gfx::NativeFramebuffer *target,bool
           if(result==Status::Unsupported&&cacheOrder==PixelOrder::Wire)result=render(this,DirtyRect(0,0,p.width,p.height),source->pixels,p.width);
           buildingSurface=building;stats.renderedTiles=tiles;stats.renderedPixels=pixels;
           if(result==Status::Ok){
-            source->page=&p;source->key=rasterFrame.current.values;source->geometry=rasterFrame.current.geometry;source->row=p.height;source->column=0;
-            source->ready=true;source->used=++surfaceClock;releaseSurfaceText(*source);++surfaceStats.capturedPages;complete=source;
+#if NICE_GFX_UI_SYSTEM_MODAL_COLD_BANDS
+            if(sliceCold){
+              if(!resumed)source->key=rasterFrame.current.values;
+              source->geometry=std::move(rasterFrame.current.geometry);
+              source->row=endRow;
+              if(endRow!=p.height){
+                systemModalPanelColdBuild={size_t(source-surfaces.data()),uint16_t(history.back()),
+                  uint16_t(root),frameSourceOwner,source->pixelsRevision};
+                incomplete=true;
+              }else systemModalPanelColdBuild={};
+            }else
+#endif
+            {
+              source->key=rasterFrame.current.values;source->geometry=rasterFrame.current.geometry;source->row=p.height;
+            }
+#if NICE_GFX_UI_SYSTEM_MODAL_COLD_BANDS
+            if(!incomplete)
+#endif
+            {
+              source->page=&p;source->column=0;source->ready=true;source->used=++surfaceClock;
+              releaseSurfaceText(*source);++surfaceStats.capturedPages;complete=source;
+            }
           }else{source->ready=false;source->page=nullptr;source->key.clear();}
         }
       }
     }
+#if NICE_GFX_UI_SYSTEM_MODAL_COLD_BANDS
+    if(incomplete)return;
+    if(!complete&&sliceCold){
+      const bool pinned=systemModalPanelPin(systemModalPanelColdBuild,*source);
+      clearSystemModalPanelColdBuild();
+      systemModalPanelColdBuildRejected=systemModalPanelColdEpoch;
+      if(pinned)return;
+    }
+#endif
     if(!complete){invalidateSystemModalPanelLive();if(source&&!systemModalPanelPinned(*source))discardWarmSurface(*source);return;}
     // Never let a normalized panel-only image replace the host's cold record.
     complete->compressionAttempted=true;
@@ -323,7 +510,7 @@ void prepareSystemModalPanelFrame(const nice_gfx::NativeFramebuffer *target,bool
     systemModalPanelFrame=systemModalPanelLive;systemModalPanelFrame.target=panel.rect;
   }
 #else
-  (void)target;(void)warmOnly;
+  (void)target;(void)warmOnly;(void)offscreen;
 #endif
 }
 // The caller excludes the full raw/encoded banks from the target. This call

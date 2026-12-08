@@ -29,8 +29,10 @@ bool validSystemPanelPageSource(const Surface &surface,uint16_t root,uint16_t so
   const auto &live=rasterFrame.current.values,&canonical=pages[sourcePage];
   const size_t count=p.count;
   const size_t extraBegin=root+count;
+  // The full status strip uses 15 leaves plus seven extra signal segments.
+  constexpr size_t maxGeneratedChromeNodes=22;
   if(surface.page!=&p||!surface.ready||!panelSourceExactKey(p,surface.key,canonical)||surface.geometry.nodes.size()!=count||
-     p.width!=host.width||p.height!=host.height||extraBegin>handle||handle>=extraEnd||extraEnd>host.count||extraEnd-extraBegin>8||
+     p.width!=host.width||p.height!=host.height||extraBegin>handle||handle>=extraEnd||extraEnd>host.count||extraEnd-extraBegin>maxGeneratedChromeNodes||
      navigationGroup(p.path)||surface.geometry.visibleHeight!=-1)return false;
   for(const auto &pair:systemChromePairs)if(pair.page==sourcePage)return false;
   const auto &sourceRoot=surface.geometry.nodes[0],&panel=rasterFrame.current.geometry.nodes[root];
@@ -47,7 +49,8 @@ bool validSystemPanelPageSource(const Surface &surface,uint16_t root,uint16_t so
   for(uint16_t i=uint16_t(extraBegin);i<extraEnd;++i){
     const auto &node=host.nodes[i];const auto kind=node.kind;
     if(node.parent!=root||live[i].parent!=root||live[i].kind!=kind||rasterFrame.current.geometry.nodes[i].children||
-       (kind!=Kind::Container&&kind!=Kind::Button&&kind!=Kind::Text&&kind!=Kind::Label&&kind!=Kind::Icon)||
+       (kind!=Kind::Container&&kind!=Kind::Button&&kind!=Kind::Text&&kind!=Kind::Label&&kind!=Kind::Icon&&
+        !(kind==Kind::Progress&&styleFor(host,live,i).batteryFill))||
        node.motion||node.animation.effect!=AnimationEffect::None||node.exitAnimation)return false;
   }
   // The compiler's source-node links are explicit. Admit only their complete,

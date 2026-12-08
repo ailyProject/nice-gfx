@@ -273,18 +273,29 @@
 #define NICE_GFX_UI_CONTAINER_ALPHA_INTERIOR 0
 #endif
 #endif
+// Include the portable retained-source path on P4. Backends outside the
+// existing platform defaults must opt in after allocating their cache.
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+#define NICE_GFX_UI_OFFSCREEN_SYSTEM_PANEL 1
+#else
+#define NICE_GFX_UI_OFFSCREEN_SYSTEM_PANEL 0
+#endif
 #ifndef NICE_GFX_UI_SYSTEM_MODAL_BASE_LEASE
-#if defined(CONFIG_IDF_TARGET_ESP32S31)
+#if defined(CONFIG_IDF_TARGET_ESP32S31) || \
+    (defined(CONFIG_IDF_TARGET_ESP32P4) && defined(NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL) && NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL)
 #define NICE_GFX_UI_SYSTEM_MODAL_BASE_LEASE 1
 #else
-#define NICE_GFX_UI_SYSTEM_MODAL_BASE_LEASE NICE_GFX_P4_SYSTEM_MODAL_ACCELERATION_DEFAULT
+#define NICE_GFX_UI_SYSTEM_MODAL_BASE_LEASE (NICE_GFX_P4_SYSTEM_MODAL_ACCELERATION_DEFAULT || NICE_GFX_UI_OFFSCREEN_SYSTEM_PANEL)
+#define NICE_GFX_UI_MODAL_BASE_REQUIRES_OPT_IN (!NICE_GFX_P4_SYSTEM_MODAL_ACCELERATION_DEFAULT)
 #endif
 #endif
 #ifndef NICE_GFX_UI_SYSTEM_MODAL_PANEL_CACHE
-#if defined(CONFIG_IDF_TARGET_ESP32S31)
+#if defined(CONFIG_IDF_TARGET_ESP32S31) || \
+    (defined(CONFIG_IDF_TARGET_ESP32P4) && defined(NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL) && NICE_GFX_UI_SYSTEM_MODAL_DIRECT_PHYSICAL)
 #define NICE_GFX_UI_SYSTEM_MODAL_PANEL_CACHE 1
 #else
-#define NICE_GFX_UI_SYSTEM_MODAL_PANEL_CACHE NICE_GFX_P4_SYSTEM_MODAL_ACCELERATION_DEFAULT
+#define NICE_GFX_UI_SYSTEM_MODAL_PANEL_CACHE (NICE_GFX_P4_SYSTEM_MODAL_ACCELERATION_DEFAULT || NICE_GFX_UI_OFFSCREEN_SYSTEM_PANEL)
+#define NICE_GFX_UI_MODAL_PANEL_REQUIRES_OPT_IN (!NICE_GFX_P4_SYSTEM_MODAL_ACCELERATION_DEFAULT)
 #endif
 #endif
 #ifndef NICE_GFX_UI_TEXT_MASK_INK_BOUNDS
@@ -620,6 +631,15 @@ struct View::Impl {
   int systemChromePanel=-1;bool systemChromeOpening=false,systemChromeDragging=false,systemChromeDirect=false,systemChromeRejected=false;
   bool systemChromeInitialOpen=false,systemChromeHandle=false,systemChromeVelocityFresh=false;
   uint16_t systemChromePage=NoParent;uint32_t systemChromeRevision=0;
+  struct PanelDragSamples {
+    int32_t from=0,target=0,previous=0;
+    uint32_t sampledAt=0,duration=0,period=0;
+    bool started=false;
+    int32_t position(uint32_t now) const {
+      if(!duration || uint32_t(now-sampledAt)>=duration)return target;
+      return from+int32_t(int64_t(target-from)*uint32_t(now-sampledAt)/duration);
+    }
+  } panelDrag;
   int32_t systemChromeStartProgress=0;Id systemChromeSavedFocus=0;
   struct SystemPanelMember {uint16_t page,node,sourcePage,sourceNode;};
   std::vector<SystemPanelMember> systemPanelMembers;
@@ -2856,7 +2876,7 @@ struct View::Impl {
           }else if(abs(dx)>=(coordinated()?8:7)&&int64_t(abs(dy))*100<=int64_t(abs(dx))*125)systemChromeRejected=true;
         }
         if(!down){endProcessing();return;}
-        if(systemChromeDragging&&(systemChromeDirect||dy)&&!updateSystemChromeDrag(dy))cancelSystemChromeContact();
+        if(systemChromeDragging&&(systemChromeDirect||dy)&&!sampleSystemChromeDrag(dy,now))cancelSystemChromeContact();
         if(moved)drag=Drag::Consumed;
         if(wasPressed!=(!canceled&&oldControl>=0&&nodeContains(oldControl,x,y)))invalidate(oldControl);
         endProcessing();return;
@@ -2976,6 +2996,7 @@ struct View::Impl {
       if(systemChromeDragging){
         const bool direct=systemChromeDirect;bool open=systemChromeInitialOpen;int32_t speed=0;
         if(direct){
+          if(panelDrag.duration){updateSystemChromeDrag(panelDrag.target);panelDrag.duration=0;}
           auto *b=behavior(page().nodes[systemChromePanel].id);const int32_t height=b?std::max<int32_t>(1,b->full.height):1;
           if(systemChromeVelocityFresh&&abs(y-startY)>=12&&uint32_t(now-lastAt)<150)speed=clamp32(int32_t(int64_t(velocityY)*1024/height),-8192,8192);
           const int32_t progress=b?clamp32(b->motionAxis.pixels(),0,1024):0;open=int64_t(progress)+int64_t(speed)*120/1000>=512;
@@ -5210,7 +5231,10 @@ struct View::Impl {
     snapshotKeyInput=keyInput;
     snapshotInput=input!=nullptr&&snapshotKeyInput&&!transition.active;snapshotFocusColor=input?input->color:0;snapshotFocusWidth=input?input->width:0;
     cacheResourcePage(history.back());
-    rasterFrame.current.page=&page();rasterFrame.current.values=state();rasterFrame.current.motions=pageMotions[history.back()];snapshotPressed=down&&!canceled&&activeControl>=0&&nodeContains(activeControl,x,y)?activeControl:-1;
+    offscreenPoseOnly=reuseSystemPanelSnapshot();
+    rasterFrame.current.page=&page();
+    if(!offscreenPoseOnly)rasterFrame.current.values=state();
+    rasterFrame.current.motions=pageMotions[history.back()];snapshotPressed=down&&!canceled&&activeControl>=0&&nodeContains(activeControl,x,y)?activeControl:-1;
     nativeStageCaptureSnapshot();
 #if NICE_GFX_UI_ENABLE_TEXT_INPUT
     if(buildKeyboard(softInput))invalidateKeyboardKeys();snapshotKeyboard=softInput;snapshotKeyboard.pressed=keyboardPressed;
@@ -5591,7 +5615,7 @@ struct View::Impl {
 #else
     constexpr bool nativeReady=false;
 #endif
-    if(!nativeReady)invalidateSystemModalPanelLive();
+    if(!nativeReady&&!offscreenSystemPanel)invalidateSystemModalPanelLive();
     repairSystemModalBaseFrame(nativeReady?&nativeFrame.frame:nullptr);
     ++stats.frames;
     if(nativeReady){
@@ -6595,6 +6619,26 @@ Id View::systemPanelElement(Id source) const {
   }
   return 0;
 }
+bool View::systemPanelOpen() const {
+  auto &s=*impl_;
+  if(!s.project||s.history.empty())return false;
+  const auto active=s.history.back();
+  for(const auto &pair:s.systemChromePairs)if(pair.page==active){
+    const auto *panel=s.behavior(s.page().nodes[pair.panel].id);
+    if(panel&&panel->open&&s.registeredSystemPanel(*panel))return true;
+  }
+  return false;
+}
+void View::enableSystemPanelComposition(bool enabled){
+  auto &s=*impl_;
+#if NICE_GFX_UI_SYSTEM_MODAL_SOURCE_COMPOSITION && NICE_GFX_UI_SYSTEM_MODAL_PANEL_CACHE && NICE_GFX_UI_SYSTEM_MODAL_BASE_LEASE
+  if(enabled==s.offscreenSystemPanel)return;
+  if(!enabled)s.invalidateSystemModalPanelLive();
+  s.offscreenSystemPanel=enabled;s.surfaceWarmPending=!s.surfaces.empty();
+#else
+  (void)s;(void)enabled;
+#endif
+}
 bool View::configureRenderCache(uint16_t *storage,size_t pixels,size_t compressedPixels){return impl_->configureSurfaces(storage,pixels,compressedPixels);}
 bool View::configurePagerRenderCache(Id pager,uint16_t *storage,size_t pixels){
 #if NICE_GFX_UI_RETAINED_PAGER
@@ -7564,7 +7608,7 @@ Status View::tick(uint32_t now){
 #endif
   if(s.pendingPalette)applyPendingProjectPalette();
   if(s.projectLocalePending)applyPendingProjectLocale();
-  s.processing=true;s.advanceOpeningHomeSwipe();s.advanceHomeSwipeFinish(now);s.advanceHomeOverlayPause(now);s.advanceBehaviors(now);s.endProcessing();
+  s.processing=true;s.advanceOpeningHomeSwipe();s.advanceHomeSwipeFinish(now);s.advanceHomeOverlayPause(now);s.advanceSystemChromeDrag(now);s.advanceBehaviors(now);s.endProcessing();
   // Slow-refresh policy can change at runtime (for example, partial updates
   // disabled for cleanup). Keep its cadence current without adding capability
   // queries to the unchanged immediate/color hot path.

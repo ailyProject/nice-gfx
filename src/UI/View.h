@@ -506,6 +506,8 @@ class View {
   // Register contiguous clones of a complete source page after configuring chrome.
   bool configureSystemPanelClones(uint16_t sourcePage);
   Id systemPanelElement(Id source) const;
+  // True while the active route's system panel is opening, held, open or closing.
+  bool systemPanelOpen() const;
   // Optional borrowed RGB565 page surfaces. Call after mount(); keep storage
   // alive and unmodified until a successful clear/replacement or destruction,
   // after pending refreshes drain. It must be independent of writable display
@@ -515,6 +517,9 @@ class View {
   // compressedPixels optionally reserves part of this same storage as a
   // bounded RLE565 cold bank. At least two unpacked page slots must remain.
   // The default zero uses an uncompressed cache.
+  // Permit capturing an opaque system panel into a separate render-cache slot.
+  // Enable on full-display backends that implement composeOpaqueFrame.
+  void enableSystemPanelComposition(bool enabled);
   bool configureRenderCache(uint16_t *storage, size_t pixels, size_t compressedPixels = 0);
   // Borrow exclusive writable RGB565 storage for one compiled Pager. After
   // supported opaque panes warm while idle, their ordinary pixel output is

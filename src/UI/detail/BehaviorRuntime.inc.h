@@ -66,6 +66,7 @@ bool beginSystemChromeDrag() {
   if(!wasOpen&&(!systemChromeOpening||!startBehaviorState(*b)))return false;
   b=behavior(page().nodes[panel].id);
   if(!down||systemChromePanel!=panel||!b||!b->open||b->page!=history.back()||(!wasOpen&&b->closing)||!visible(page(),state(),panel,true))return false;
+  panelDrag={};
   systemChromeInitialOpen=originalTarget;systemChromeStartProgress=wasOpen?b->motionAxis.pixels():0;
   b->motionAxis.snap(systemChromeStartProgress);b->dragging=true;b->closing=false;b->running=true;b->paused=b->pending=false;
   systemChromeRevision=++b->revision;systemChromeDragging=true;updateBehaviorVisual(*b);return true;
@@ -84,12 +85,48 @@ bool updateSystemChromeDrag(int32_t deltaY) {
   }
   return true;
 }
+// Interpolate between confirmed low-rate touch reports. The panel never travels
+// beyond the last measured position, and a reversal or long pause starts fresh.
+bool sampleSystemChromeDrag(int32_t delta,uint32_t now) {
+  if(!offscreenSystemPanel)return updateSystemChromeDrag(delta);
+  const uint32_t interval=now-panelDrag.sampledAt;
+  const int32_t position=panelDrag.position(now);
+  const bool continuing=(delta>panelDrag.target && panelDrag.target>panelDrag.previous) ||
+                        (delta<panelDrag.target && panelDrag.target<panelDrag.previous);
+  // Sampling a 30 Hz controller on a 60 Hz render loop can deliver two
+  // adjacent reports 16 ms apart, then leave a 50 ms interval. Smooth the
+  // measured period so a single short report does not stall the next frame.
+  if(panelDrag.started && interval<=60){
+    panelDrag.period=panelDrag.period?(3*panelDrag.period+interval+2)/4:interval;
+  }else panelDrag.period=0;
+  const bool first=!panelDrag.started;
+  const bool interpolate=(first&&abs(delta)>6)||(continuing&&interval<=60);
+  // When the last measured point is already on screen, start the new
+  // segment with a real displacement even if a refresh edge is imminent.
+  int32_t from=position;
+  if(interpolate && (first || position==panelDrag.target)){
+    const int32_t distance=delta-position;
+    from+=clamp32((distance+(distance>0?1:-1))/2,-8,8);
+  }
+  panelDrag.previous=panelDrag.target;panelDrag.from=from;
+  panelDrag.target=delta;
+  panelDrag.sampledAt=now;panelDrag.started=true;panelDrag.duration=interpolate?std::max<uint32_t>(32,std::min<uint32_t>(56,panelDrag.period+16)):0;
+  return updateSystemChromeDrag(interpolate?panelDrag.from:delta);
+}
+void advanceSystemChromeDrag(uint32_t now) {
+  if(!panelDrag.duration)return;
+  if(systemChromeDragging && systemChromeDirect && down)
+    updateSystemChromeDrag(panelDrag.position(now));
+  else {panelDrag.duration=0;return;}
+  if(uint32_t(now-panelDrag.sampledAt)>=panelDrag.duration)panelDrag.duration=0;
+}
 void settleSystemPanelDrag(int panel,bool open,int32_t velocity) {
+  panelDrag.duration=0;
   if(!project||panel<0||systemChromePage!=history.back())return;
   auto *b=behavior(page().nodes[panel].id);
   if(!b||!b->open||!b->dragging||b->revision!=systemChromeRevision)return;
   b->dragging=false;b->motionAxis.velocity=int64_t(velocity)*256;b->motionAxis.clearRemainders();b->motionElapsed=0;b->motionFrom=b->motionAxis.pixels();
-  if(open){b->running=true;b->closing=false;b->motionAxis.aim(1024);if(!behaviorAnimated(*b)){b->motionAxis.snap(1024);updateBehaviorVisual(*b);}b->pending=true;}
+  if(open){b->running=true;b->closing=false;b->motionAxis.aim(1024);if(!behaviorAnimated(*b)){b->motionAxis.snap(1024);updateBehaviorVisual(*b);}b->pending=!offscreenSystemPanel||!b->started;}
   else {finishBehaviorState(*b,true);if(b->closing)b->pending=true;}
   refresh->invalidateAll();
 }
@@ -157,9 +194,18 @@ bool updateBehaviorVisual(BehaviorState &b) {
   if(b.desc.motion==DialogMotion::Spring){
     const int32_t progress=b.motionAxis.pixels();const int64_t distance=b.desc.kind==BehaviorKind::Toast||(b.desc.kind==BehaviorKind::Modal&&(b.desc.flags&BehaviorSystemFeedback))?-int64_t(b.full.y)-b.full.height:int64_t(page().height)-b.full.y;
     const int32_t offset=int32_t(distance*(1024-progress)/1024);const int node=find(b.desc.id);
+    const bool dimmedPanel=node>=0&&b.desc.dim&&registeredSystemPanel(b);
     const bool bounded=node>=0&&!b.desc.dim&&systemPanelMotionSafe(b);
     if(node>=0&&state()[node].animationY!=offset){
-      if(bounded){
+      if(dimmedPanel){
+        // The changing backdrop already invalidates every pixel in both poses.
+        const bool onlyPose=offscreenPreviousComposed&&offscreenMutation==surfaceMutationEpoch&&
+          systemModalPanelLive.root==node;
+        state()[node].animationY=offset;
+        surfaceWarmPending=!surfaces.empty();++surfaceMutationEpoch;
+        if(onlyPose)offscreenMutation=surfaceMutationEpoch;
+        refresh->invalidateAll();
+      }else if(bounded){
         const auto previous=state()[node].animationY;
         const auto bottom=int32_t(std::max<int64_t>(0,std::min<int64_t>(b.full.height,int64_t(b.full.height)+std::max(previous,offset))));
         state()[node].animationY=offset;
@@ -172,7 +218,7 @@ bool updateBehaviorVisual(BehaviorState &b) {
         invalidateSubtree(node,springOverlayInk);
       }
     }
-    b.reveal=1024;b.visual=b.full;b.visual.y+=offset;return bounded||isHomeOverlayBehavior(b);
+    b.reveal=1024;b.visual=b.full;b.visual.y+=offset;return dimmedPanel||bounded||isHomeOverlayBehavior(b);
   }
   const int32_t progress=clamp32(b.motionAxis.pixels(),0,1024);b.reveal=uint16_t(progress);
   const int32_t height=int32_t(int64_t(b.full.height)*progress/1024);b.visual={b.full.x,b.full.y,b.full.width,height};
@@ -327,6 +373,11 @@ void advanceBehaviors(uint32_t now) {
       const int32_t previous=b.motionAxis.pixels();
       if(b.desc.motion==DialogMotion::Circular){const uint32_t motionDt=menuMotionConfigured?uint32_t(double(std::min<uint32_t>(elapsed,menuMotionConfig.maxDeltaMs))*menuMotionConfig.speed):elapsed;b.motionElapsed=uint32_t(std::min<uint64_t>(b.desc.motionMs,uint64_t(b.motionElapsed)+motionDt));const double q=std::min(1.0,double(b.motionElapsed)/b.desc.motionMs);const double p=q<0.5?(1.0-std::sqrt(std::max(0.0,1.0-4*q*q)))/2.0:(std::sqrt(std::max(0.0,1.0-std::pow(-2*q+2,2)))+1)/2.0;const int32_t target=b.closing?0:1024;const int32_t next=b.motionFrom+int32_t((target-b.motionFrom)*p);if(q>=1)b.motionAxis.snap(target);else {b.motionAxis.position=int64_t(next)*256;b.motionAxis.target=int64_t(target)*256;}}
       else {MenuMotionConfig config=menuMotionConfig;config.mode=MenuMotionMode::Spring;config.responseMs=b.desc.motionMs;b.motionAxis.step(elapsed,config,config.overlay);}
+      // A full-height system panel has a hard screen edge at its destination.
+      // Once less than one display pixel remains, finish at that edge.
+      if(offscreenSystemPanel&&!b.closing&&b.motionAxis.target==1024*256&&registeredSystemPanel(b)&&
+         b.full.height>0&&(b.motionAxis.target-b.motionAxis.position)*b.full.height<=1024*256)
+        b.motionAxis.snap(1024);
       if(previous!=b.motionAxis.pixels()&&!updateBehaviorVisual(b))refresh->invalidateAll();
       // Once the clipped system panel has left the screen, its hidden spring
       // tail must not keep the backdrop or host input locked. Ordinary dialogs

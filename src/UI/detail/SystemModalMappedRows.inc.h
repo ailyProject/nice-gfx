@@ -10,7 +10,9 @@ Status copySystemModalMappedRows(PixelView source,size_t sourceBytes,Rect destin
      !canvas.targetsNativeFramebuffer(*nativeOverlayTarget))return Status::Unsupported;
   auto *backend=nice_gfx::detail::DisplayAccess::panel(display);
   const auto &target=*nativeOverlayTarget;
-  if(!backend||!backend->frameOpen()||backend->busy()||backend->supportsNativePresentationPipeline()||
+  // A portrait backend also exposes its unrotated staging surface through
+  // mapNativeFramebuffer(). Keep that surface on the staged copy path.
+  if(!target.fencedAtomicMipiRmw||!backend||!backend->frameOpen()||backend->busy()||backend->supportsNativePresentationPipeline()||
      destination.x||destination.y<0||destination.width<=0||destination.height<=0||sourceX||
      source.order!=PixelOrder::Native||target.stride!=target.width||
      source.stride!=source.width||source.width!=target.width||

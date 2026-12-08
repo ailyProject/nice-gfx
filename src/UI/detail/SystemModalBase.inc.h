@@ -13,6 +13,11 @@ struct SystemModalBaseLease {
   uint64_t owner=0,revision=0;
   bool clearAfterFrame=false;
 };
+bool offscreenSystemPanel=false;
+// Cached surfaces omit focus paint. An inactive style table has no pixels.
+bool modalFocusBlocksComposition() const {
+  return offscreenSystemPanel?styledFocus():focusStyleCount!=0;
+}
 SystemModalBaseLease systemModalBaseLive,systemModalBaseFrame;
 std::vector<uint8_t> systemModalBaseLiveKinds,systemModalBaseFrameKinds;
 bool systemModalBaseFramePainted=false;
@@ -157,9 +162,12 @@ void prepareSystemModalBaseFrame() {
   releaseSystemModalBaseFrame();
   pruneSystemModalPanelLive();
 #if NICE_GFX_UI_SYSTEM_MODAL_BASE_LEASE
+#if NICE_GFX_UI_MODAL_BASE_REQUIRES_OPT_IN
+  if(!offscreenSystemPanel){invalidateSystemModalBaseLive();return;}
+#endif
   const auto *backend=nice_gfx::detail::DisplayAccess::panel(display);
   if(!project||surfaces.empty()||snapshotTransition||rasterFrame.preview.page||snapshotInput||snapshotKeyboard.visible||
-     softInput.node>=0||suspendedSystemInput||editNode>=0||focusStyleCount||
+     softInput.node>=0||suspendedSystemInput||editNode>=0||modalFocusBlocksComposition()||
      buildingSurface||nativeCacheRepairing||foregroundCapture||groupMotion.active||backPrepared||backOffset||menuMoving()||
      !backend||!backend->supportsFrameBlit()){
     invalidateSystemModalBaseLive();return;
@@ -195,7 +203,7 @@ void prepareSystemModalBaseFrame() {
     invalidateSystemModalBaseLive();return;
   }
   const bool matchesLive=surface&&systemModalBaseLive.root==root&&systemModalBaseLive.bar==bar&&systemModalBaseLive.page==history.back();
-  const bool validLive=matchesLive&&validSystemModalBase(*surface,root,bar,systemModalBaseLiveKinds);
+  const bool validLive=matchesLive&&(offscreenPoseOnly||validSystemModalBase(*surface,root,bar,systemModalBaseLiveKinds));
   if(matchesLive&&behaviorVisualMoving()&&!validLive&&
      queueSystemModalBaseTextRepair(*surface,root,bar,false))return;
   if(!validLive){
@@ -213,7 +221,7 @@ void prepareSystemModalBaseFrame() {
         systemModalBaseLive={slot,uint16_t(history.back()),root,bar,frameSourceOwner,surfaces[slot].pixelsRevision,false};return;
       }
   }
-  if(surface&&behaviorVisualMoving()){
+  if(surface&&(behaviorVisualMoving()||offscreenSystemPanel)){
     systemModalBaseFrame=systemModalBaseLive;systemModalBaseFrameKinds=systemModalBaseLiveKinds;
   }
 #endif
@@ -322,8 +330,20 @@ Status paintSystemModalBase(const DirtyRect &area,bool &painted,bool &backdropFu
         if(rleStatus!=Status::Ok){
           if(!rawHost){const Status overlapStatus=overlap.finish();if(overlapStatus!=Status::Ok)return overlapStatus;}
           if(rleStatus!=Status::Unsupported)return rleStatus;
-          if(!detail::copyDimSystemModalRows(nativeOverlayTarget->pixels+outputOffset,nativeOverlayTarget->bytes/2-outputOffset,nativeOverlayTarget->stride,
-               surface->pixels+inputOffset,size_t(width)*height-inputOffset,width,size_t(r.width),size_t(r.height),cacheOrder,fusedDim))return Status::InvalidArgument;
+          auto *output=nativeOverlayTarget->pixels+outputOffset;
+          const auto *input=surface->pixels+inputOffset;
+          const size_t outputCapacity=nativeOverlayTarget->bytes/2-outputOffset,inputCapacity=size_t(width)*height-inputOffset;
+          Status dimStatus=Status::Unsupported;
+#if NICE_GFX_UI_SYSTEM_MODAL_DIM_PARALLEL
+          if(rawHost&&!overlap.active&&r.x==0&&r.width==width)
+            dimStatus=detail::tryCopyDimSystemModalRowsParallel(output,outputCapacity,nativeOverlayTarget->stride,
+              input,inputCapacity,width,size_t(r.width),size_t(r.height),fusedDim);
+#endif
+          if(dimStatus!=Status::Ok){
+            if(dimStatus!=Status::Unsupported)return dimStatus;
+            if(!detail::copyDimSystemModalRows(output,outputCapacity,nativeOverlayTarget->stride,input,inputCapacity,
+                 width,size_t(r.width),size_t(r.height),cacheOrder,fusedDim))return Status::InvalidArgument;
+          }
         }
         status=Status::Ok;stats.behaviorBackdropPixels+=uint64_t(r.width)*r.height;stats.behaviorBackdropSpans+=r.height;
       }
