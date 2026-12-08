@@ -1,4 +1,5 @@
 #pragma once
+#include "../../Core/BuildConfig.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -10,7 +11,9 @@
 #endif
 #endif
 
-#if NICE_GFX_UI_SYSTEM_MODAL_RLE_WORKER && (defined(ARDUINO_ARCH_ESP32) || NICE_GFX_NATIVE_IDF) && defined(CONFIG_IDF_TARGET_ESP32S31)
+#if (defined(ARDUINO_ARCH_ESP32) || NICE_GFX_NATIVE_IDF) && \
+    ((NICE_GFX_UI_SYSTEM_MODAL_RLE_WORKER && defined(CONFIG_IDF_TARGET_ESP32S31)) || \
+     (defined(CONFIG_IDF_TARGET_ESP32P4) && defined(NICE_GFX_S31_CACHED_FRAME_WORKER) && NICE_GFX_S31_CACHED_FRAME_WORKER))
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
@@ -18,9 +21,17 @@
 #include "esp_attr.h"
 #include "esp_memory_utils.h"
 #include <atomic>
-#if !defined(CONFIG_FREERTOS_UNICORE) && configNUMBER_OF_CORES>1 && configSUPPORT_STATIC_ALLOCATION && defined(CONFIG_CACHE_L1_DCACHE_LINE_SIZE) && CONFIG_CACHE_L1_DCACHE_LINE_SIZE==64
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+#define NICE_GFX_DETAIL_ROW_WORKER_CACHE_LINE_64 \
+  (CONFIG_CACHE_L1_CACHE_LINE_SIZE == 64 && CONFIG_CACHE_L2_CACHE_LINE_SIZE == 64)
+#else
+#define NICE_GFX_DETAIL_ROW_WORKER_CACHE_LINE_64 (CONFIG_CACHE_L1_DCACHE_LINE_SIZE == 64)
+#endif
+#if !defined(CONFIG_FREERTOS_UNICORE) && configNUMBER_OF_CORES>1 && configSUPPORT_STATIC_ALLOCATION && \
+    NICE_GFX_DETAIL_ROW_WORKER_CACHE_LINE_64
 #define NICE_GFX_DETAIL_SYSTEM_MODAL_ROW_WORKER 1
 #endif
+#undef NICE_GFX_DETAIL_ROW_WORKER_CACHE_LINE_64
 #endif
 #ifndef NICE_GFX_DETAIL_SYSTEM_MODAL_ROW_WORKER
 #define NICE_GFX_DETAIL_SYSTEM_MODAL_ROW_WORKER 0
@@ -58,8 +69,14 @@ inline bool ensureStarted(State &state){
   if(!state.requests)state.requests=xQueueCreateStatic(1,sizeof(Request),state.queueBytes,&state.queueControl);
   if(!state.done)state.done=xSemaphoreCreateBinaryStatic(&state.semaphoreControl);
   if(!state.requests||!state.done)return false;
+  constexpr UBaseType_t drawPriority=tskIDLE_PRIORITY+
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    2;
+#else
+    1;
+#endif
   state.task=xTaskCreateStaticPinnedToCore(taskEntry,"gfx-modal-rle",sizeof(state.stack),&state,
-    tskIDLE_PRIORITY+1,state.stack,&state.taskControl,0);
+    drawPriority,state.stack,&state.taskControl,0);
   return state.task!=nullptr;
 }
 #endif

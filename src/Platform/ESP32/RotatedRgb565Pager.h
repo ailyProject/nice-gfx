@@ -31,17 +31,18 @@ inline void rotatePagerPaneRgb565(uint16_t *target,size_t pitch,PixelView source
 // same logical band. A logical horizontal scroll shifts whole physical rows.
 // The caller has checked that every dirty rect is inside band and every pane
 // addressed by those rows is an exact immutable source for this frame.
-inline void composeRotatedPagerRgb565(uint16_t *target, size_t targetStride,
+inline void composeRotatedPagerRgb565(uint16_t *target, size_t targetWidth,
                                      const uint16_t *const *panes, size_t paneStride,
                                      const DirtyRect &band, int32_t scrollX,
-                                     const DirtyRect *damage, size_t count) {
+                                     const DirtyRect *damage, size_t count, size_t targetStride = 0) {
+  if (!targetStride) targetStride = targetWidth;
   const size_t width = size_t(band.width);
   for (size_t i=0; i<count; ++i) {
     const auto &area = damage[i];
     size_t contentX = size_t(scrollX) + size_t(area.x - band.x);
     size_t remaining = size_t(area.width);
     const size_t sourceColumn = size_t(band.y + band.height - area.y - area.height);
-    const size_t targetColumn = targetStride - size_t(area.y + area.height);
+    const size_t targetColumn = targetWidth - size_t(area.y + area.height);
     uint16_t *output = target + size_t(area.x) * targetStride + targetColumn;
     while (remaining) {
       const size_t sourceRow = contentX % width;

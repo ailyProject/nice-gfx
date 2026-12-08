@@ -10,7 +10,9 @@ namespace nice_gfx { namespace platform { namespace detail {
 // physical source images, and every declared logical damage rectangle.
 inline void composeRotatedSlide565(uint16_t *output, size_t stride, const uint16_t *const *sources,
                                    const CachedSlideSlice *slices, size_t sliceCount,
-                                   const DirtyRect *damage, size_t damageCount) {
+                                   const DirtyRect *damage, size_t damageCount,
+                                   size_t outputStride = 0) {
+  if (!outputStride) outputStride = stride;
   for (size_t i = 0; i < damageCount; ++i) {
     const auto &dirty = damage[i];
     for (size_t j = 0; j < sliceCount; ++j) {
@@ -25,7 +27,7 @@ inline void composeRotatedSlide565(uint16_t *output, size_t stride, const uint16
       const size_t bytes = size_t(bottom - top) * sizeof(uint16_t);
       const auto *source = sources[slice.source];
       for (size_t row = 0; row < size_t(right - left); ++row) {
-        std::memcpy(output + (size_t(left) + row) * stride + outColumn,
+        std::memcpy(output + (size_t(left) + row) * outputStride + outColumn,
                     source + (inRow + row) * stride + inColumn, bytes);
       }
     }

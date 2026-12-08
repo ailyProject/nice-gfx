@@ -145,8 +145,10 @@ inline size_t opaqueDeckBackdropBands(const CachedDeckComposition &composition, 
 #if defined(__GNUC__) && !defined(__clang__)
 __attribute__((noinline, optimize("O3")))
 #endif
-inline void composeRotatedDeck565(uint16_t *output, size_t stride, const CachedDeckComposition &composition,
-                                  const DirtyRect *damage, size_t damageCount, uint16_t *columns) {
+inline void composeRotatedDeck565(uint16_t *output, size_t width, const CachedDeckComposition &composition,
+                                  const DirtyRect *damage, size_t damageCount, uint16_t *columns,
+                                  size_t outputStride = 0) {
+  if (!outputStride) outputStride = width;
   const auto *background = reinterpret_cast<const uint16_t *>(composition.background.data);
   const auto &viewport = composition.area;
   for (size_t i = 0; i < damageCount; ++i) {
@@ -154,17 +156,17 @@ inline void composeRotatedDeck565(uint16_t *output, size_t stride, const CachedD
     // never apply a translucent layer more than once to the same output.
     const auto &dirty = damage[i];
     const int32_t dirtyBottom = dirty.y + dirty.height;
-    const size_t outColumn = stride - dirtyBottom;
+    const size_t outColumn = width - dirtyBottom;
     const size_t backgroundColumn = viewport.y + viewport.height - dirtyBottom;
     DeckBackdropBand opaque[4];
     const size_t bandCount = opaqueDeckBackdropBands(composition, dirty, opaque);
-    if (!bandCount && size_t(dirty.height) == stride && composition.background.stride == stride) {
+    if (!bandCount && size_t(dirty.height) == width && outputStride == width && composition.background.stride == width) {
       // The whole damage already forms one contiguous transfer.
-      std::memcpy(output + size_t(dirty.x) * stride, background + size_t(dirty.x - viewport.x) * stride,
-                  size_t(dirty.width) * stride * sizeof(uint16_t));
+      std::memcpy(output + size_t(dirty.x) * width, background + size_t(dirty.x - viewport.x) * width,
+                  size_t(dirty.width) * width * sizeof(uint16_t));
     } else {
       for (int32_t row = dirty.x; row < dirty.x + dirty.width; ++row) {
-        auto *destination = output + size_t(row) * stride + outColumn;
+        auto *destination = output + size_t(row) * outputStride + outColumn;
         const auto *source = background + size_t(row - viewport.x) * composition.background.stride + backgroundColumn;
         size_t from = 0;
         for (size_t band = 0; band < bandCount; ++band) {
@@ -191,10 +193,10 @@ inline void composeRotatedDeck565(uint16_t *output, size_t stride, const CachedD
       const bool unchangedContent = !to.width || (from.x == to.x && from.y == to.y && from.width == to.width && from.height == to.height);
       const bool direct = uint32_t(area.width) == sourceHeight && uint32_t(area.height) == sourceWidth && unchangedContent;
       const int32_t bottom = patch.y + patch.height;
-      const size_t first = stride - bottom, count = size_t(patch.height);
+      const size_t first = width - bottom, count = size_t(patch.height);
       bool contiguous = true;
       for (size_t column = first; !direct && column < first + count; ++column) {
-        const auto y = int32_t(stride - 1 - column);
+        const auto y = int32_t(width - 1 - column);
         const auto sourceY = sampleDeckAxis(y - area.y, sourceWidth, area.height, from.y, from.height, to.y, to.height);
         columns[column] = uint16_t(sourceWidth - 1 - sourceY);
         if (column > first) contiguous = contiguous && uint32_t(columns[column - 1]) + 1 == columns[column];
@@ -220,14 +222,14 @@ inline void composeRotatedDeck565(uint16_t *output, size_t stride, const CachedD
       uint32_t previousOpaqueRow = UINT32_MAX;
       for (int32_t row = patch.x; row < patch.x + patch.width; ++row) {
         const auto sourceRow = direct ? uint32_t(row - area.x) : sampleDeckAxis(row - area.x, sourceHeight, area.width, from.x, from.width, to.x, to.width);
-        auto *out = output + size_t(row) * stride + first;
+        auto *out = output + size_t(row) * outputStride + first;
         const auto *pixels = source + size_t(sourceRow) * layer.pixels.stride;
         const bool needAlpha = layer.alpha && (!corner || sourceRow < corner || sourceRow >= sourceHeight - corner);
         const auto *alpha = needAlpha ? layer.alpha + size_t(sourceRow) * sourceWidth : nullptr;
         if (!alpha && map && sourceRow == previousOpaqueRow) {
           // Enlarging a side card can select the same source row twice.
           // The previous opaque output already has the exact column mapping.
-          std::memcpy(out, out - stride, count * sizeof(uint16_t));
+          std::memcpy(out, out - outputStride, count * sizeof(uint16_t));
           continue;
         }
         if (alpha && corner) {
