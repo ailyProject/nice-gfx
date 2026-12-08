@@ -7641,7 +7641,8 @@ void View::pausePointerRepeat(bool paused){
 #endif
   impl_->homeOverlayContactUncertain=paused;
 }
-Status View::tick(uint32_t now){
+Status View::tick(uint32_t now){return tick(now,1);}
+Status View::tick(uint32_t now,uint16_t maxSteps){
   Impl &s=*impl_;Impl::NativeStageTickGuard stageTickGuard{s};if(!s.project)return Status::NotInitialized;if(s.processing)return Status::Busy;
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
   struct NativePollGuard {
@@ -7771,7 +7772,15 @@ Status View::tick(uint32_t now){
   if(starting&&status==Status::Ok){s.lastDisplayFrameAt=now;s.displayFrameStarted=true;}
   const uint64_t submitBefore=s.refresh->stats().submitMicros;
   const auto beforeDirect=s.refresh->stats();
-  {Impl::ProfileTimer refreshTimer(s,&RuntimeStats::refreshStepMicros);if(status==Status::Ok)status=s.refresh->step();}
+  if(status==Status::Ok){
+    Impl::ProfileTimer refreshTimer(s,&RuntimeStats::refreshStepMicros);
+    for(uint16_t step=0;;){
+      const size_t submitted=s.refresh->stats().submittedTiles;
+      status=s.refresh->step();
+      if(++step>=maxSteps || status!=Status::Busy || s.renderBudget.maxPixelsPerTick ||
+         submitted==s.refresh->stats().submittedTiles || timer.expired())break;
+    }
+  }
   s.nativeStageRefreshResult(status,!s.refresh->busy());
   s.stats.submitMicros+=s.refresh->stats().submitMicros-submitBefore;
   s.stats.directBlits+=s.refresh->stats().directBlits-beforeDirect.directBlits;

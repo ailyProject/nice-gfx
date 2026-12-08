@@ -824,6 +824,9 @@ class View {
   // can process full dirty regions; configureRenderBudget bounds raster work.
   // Busy is expected until a frame finishes. No hard real-time deadline.
   Status tick(uint32_t now = 0);
+  // Sample animation clocks once, then advance at most maxSteps of the
+  // same frame. Honors pixel/time budgets and yields on an outstanding DMA.
+  Status tick(uint32_t now, uint16_t maxSteps);
   // Drains UI composition/source reads. E-paper optical refresh advances via
   // tick(now) and may remain refreshing() after this call returns.
   Status finish();
