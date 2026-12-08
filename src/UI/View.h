@@ -477,6 +477,8 @@ class View {
   // only explicit overrideControls edge bindings can preempt them. Legacy
   // interaction uses edge-first order.
   bool configureNavigation(const NavigationDesc *config);
+  // The immutable rank tables must outlive the current navigation configuration.
+  bool configureTabSlides(const TabSlideGroup *groups, size_t count);
   // A forward route may use a visible same-page element as its ZoomIn
   // starting rectangle. The binding table is copied. Null/zero clears it.
   bool configureRouteAnchors(const RouteAnchor *anchors, size_t count);
@@ -818,6 +820,8 @@ class View {
   // Redraw only the supplied logical viewport area on the next tick.
   void invalidate(Rect area);
  private:
+  friend class TouchInput;
+  bool startsAnotherFixedTab(int32_t x,int32_t y) const;
   void applyPendingProjectPalette();
   void applyPendingProjectLocale();
   struct Impl;

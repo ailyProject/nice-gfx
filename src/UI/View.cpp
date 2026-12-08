@@ -1,6 +1,7 @@
 #include "../Core/BuildConfig.h"
 #include "detail/GeometryIram.h"
 #include "View.h"
+#include <cmath>
 #ifndef NICE_GFX_UI_KEYED_PIE
 #define NICE_GFX_UI_KEYED_PIE 0
 #endif
@@ -845,6 +846,8 @@ struct View::Impl {
     std::vector<MotionRuntime> outgoingMotions;
     uint32_t started=0;
     bool active=false,pending=false,reverse=false,zoomClosing=false,homeSwipe=false;
+    bool tabSlide=false, tabFollowUp=false;
+    uint32_t tabAccelerationStart=UINT32_MAX;
     TransitionPhase phase=TransitionPhase::Paired;
     TransitionDesc config{},paired{};
     const TransitionDesc *incoming=nullptr;
@@ -884,6 +887,8 @@ struct View::Impl {
   mutable std::vector<size_t> focusIndex;
   mutable std::vector<int> focusItems;
   const NavigationDesc *navigation=nullptr;
+  const TabSlideGroup *tabSlides=nullptr;
+  size_t tabSlideCount=0;
   const GestureBindingDesc *gesture=nullptr;
   int navigationDot=-1;bool navigationFooterContact=false;
   struct GroupMotion {
@@ -1173,6 +1178,21 @@ struct View::Impl {
       for(uint16_t j=0;j<g.count;++j)if(!strcmp(g.paths[j],path)){if(index)*index=j;return &g;}
     }
     return nullptr;
+  }
+  const TabSlideGroup *tabMenu(const char *from,const char *to,int &source,int &target) const {
+    if(!tabSlideCount)return nullptr;
+    const auto *group=navigationGroup(from,&source);
+    if(!group||navigationGroup(to,&target)!=group)return nullptr;
+    for(size_t i=0;i<tabSlideCount;++i){
+      const auto &menu=tabSlides[i];
+      if(menu.group==group->id&&menu.ranks[source]>=0&&menu.ranks[target]>=0)return &menu;
+    }
+    return nullptr;
+  }
+  bool tabNavigation(const char *path,RouteAction action) const {
+    if(!transition.active||!transition.tabSlide||action!=RouteAction::Replace)return false;
+    int source,target;
+    return tabMenu(page().path,path,source,target)!=nullptr;
   }
   Rect navigationViewport(const char *from,const char *to=nullptr) const {
     const auto *g=navigationGroup(from);
@@ -2247,6 +2267,14 @@ struct View::Impl {
     return best;
   }
   void queueNavigation(const char *path,RouteAction action,const TransitionDesc *config=nullptr,bool instant=false,Rect zoomStart={},Id launchTrigger=0) {
+    const bool followTab=!config&&!instant&&tabNavigation(path,action);
+    if(followTab&&!std::strcmp(page().path,path)){
+      // Tapping the currently arriving tab supersedes an earlier tab request.
+      if(transition.tabFollowUp)pendingNavigation=false;
+      transition.tabFollowUp=false;
+      return;
+    }
+    transition.tabFollowUp=followTab;
     pendingPath=path?path:"";pendingAction=action;pendingNavigation=true;
     pendingExplicitTransition=config!=nullptr;if(config)pendingTransition=*config;pendingInstant=instant;
     pendingZoomStart=zoomStart;pendingLaunchTrigger=launchTrigger;
@@ -2255,7 +2283,9 @@ struct View::Impl {
     processing=false;
     const bool canRetarget=pendingNavigation&&!pendingExplicitTransition&&!pendingInstant&&!refresh->busy()&&
       canRetargetAppZoom(pendingPath.c_str(),pendingAction);
-    if(pendingNavigation&&(!transition.active||sharedComponentDeparture()||canRetarget)&&!groupMotion.active) {
+    // A fixed tab may still be held when the terminal frame reaches the panel.
+    if(pendingNavigation&&!(transition.tabFollowUp&&down)&&
+       (!transition.active||sharedComponentDeparture()||canRetarget)&&!groupMotion.active) {
       const std::string path=pendingPath;const RouteAction action=pendingAction;const TransitionDesc config=pendingTransition;
       const bool explicitTransition=pendingExplicitTransition,instant=pendingInstant;const Rect zoomStart=pendingZoomStart;
       const Id launchTrigger=pendingLaunchTrigger;
@@ -2263,7 +2293,7 @@ struct View::Impl {
       navigate(path.c_str(),action,explicitTransition?&config:nullptr,instant,zoomStart,launchTrigger);
     }
   }
-  void commitRoute(int destination,RouteAction action,const char *from,bool playEnter=true,bool resumeLoops=false) {
+  void commitRoute(int destination,RouteAction action,const char *from,bool playEnter=true,bool resumeLoops=false,bool reuseOutgoingBody=false) {
     invalidateSystemModalBaseLive();
     const char *to=project->pages[destination].path;
     if(destination!=history.back()){
@@ -2276,7 +2306,15 @@ struct View::Impl {
     else if(action==RouteAction::Back) history.pop_back();
     else if(action==RouteAction::Replace) history.back()=uint16_t(destination);
     else history.push_back(uint16_t(destination));
-    initializeActive();restoreSystemPanelState(history.back());++inputEpoch;restoreFocus();enterAnimations(playEnter);enterSharedMedia();refresh->invalidateAll();
+    initializeActive();restoreSystemPanelState(history.back());++inputEpoch;restoreFocus();enterAnimations(playEnter);enterSharedMedia();
+    if(reuseOutgoingBody){
+      // At displacement zero the outgoing content is already on screen. Keep
+      // any earlier pending damage, and publish the incoming fixed chrome first.
+      const Rect v=transitionViewport();
+      const auto band=[&](int x,int y,int w,int h){if(w>0 && h>0)refresh->invalidate(DirtyRect(x,y,w,h));};
+      band(0,0,page().width,v.y);band(0,v.y+v.height,page().width,page().height-v.y-v.height);
+      band(0,v.y,v.x,v.height);band(v.x+v.width,v.y,page().width-v.x-v.width,v.height);
+    }else refresh->invalidateAll();
     // Preserve loop playback, while finite entry effects stay revealed. The
     // route callback runs last so the application can still pause these loops.
     if(resumeLoops)for(uint16_t i=0;i<page().count;++i){const auto &a=page().nodes[i].animation;
@@ -2301,7 +2339,9 @@ struct View::Impl {
     const TransitionPhaseSample s=sampleTransitionPhase(transition.config,elapsed,v.width,v.height,transition.phase==TransitionPhase::Enter,transition.reverse);
     return transition.phase==TransitionPhase::Exit?TransitionSample{s.x,s.y,0,0,s.opacity,s.active}:TransitionSample{0,0,s.x,s.y,s.opacity,s.active};
   }
-  void nextTransitionEpoch() {invalidateSystemModalBaseLive();if(!++transitionEpoch)++transitionEpoch;completedTransitionEpoch=0;transition.zoomBackdropPresented=transition.zoomPosePresented=false;}
+  void nextTransitionEpoch() {
+    transition.tabSlide=transition.tabFollowUp=false;transition.tabAccelerationStart=UINT32_MAX;
+    invalidateSystemModalBaseLive();if(!++transitionEpoch)++transitionEpoch;completedTransitionEpoch=0;transition.zoomBackdropPresented=transition.zoomPosePresented=false;}
   void pagePhase(TransitionPhase phase,const TransitionDesc &config) {
     nextTransitionEpoch();
     transition.zoomFull={};
@@ -2340,11 +2380,13 @@ struct View::Impl {
     commitDeparture();
   }
   bool sharedComponentDeparture() const {return transition.active&&transition.sharedComponents&&transition.phase==TransitionPhase::Components;}
-  int sharedNavigationHit(int32_t px,int32_t py) const {
-    if(!sharedComponentDeparture()||contains(transition.viewport,px,py))return -1;
+  int fixedNavigationHit(int32_t px,int32_t py) const {
+    if(!(sharedComponentDeparture()||transition.tabSlide)||contains(transition.viewport,px,py))return -1;
     const int index=hit(px,py),nav=nearestNavigation(index);
     if(nav<0)return -1;
-    const NodeDesc &n=page().nodes[nav];const int destination=routeIndex(n.route);
+    const NodeDesc &n=page().nodes[nav];
+    if(transition.tabSlide)return tabNavigation(n.route,n.routeAction)?index:-1;
+    const int destination=routeIndex(n.route);
     return destination>=0&&(destination==history.back()||sharesMediaWith(uint16_t(destination)))?index:-1;
   }
   void beginDeparture(int destination,RouteAction action,TransitionDesc paired,bool sequential,bool sharedComponents,Rect zoomStart,Id launchTrigger) {
@@ -2440,7 +2482,7 @@ struct View::Impl {
 #endif
     const bool retarget=!config&&!instant&&canRetargetAppZoom(path,action);
     if(transition.active&&!sharedComponentDeparture()&&!retarget){
-      if(config||instant||!canQueueAppZoom(path,action))return false;
+      if(config||instant||(!tabNavigation(path,action)&&!canQueueAppZoom(path,action)))return false;
       queueNavigation(path,action,config,instant,zoomStart,launchTrigger);return true;
     }
     if(retarget&&refresh->busy()){
@@ -2493,6 +2535,16 @@ struct View::Impl {
     // A shared backdrop stays in the same coordinate space while content is
     // replaced. Whole-page snapshots would move it twice and gate rapid tabs.
     const bool sharedContinuous=!same&&sharesMediaWith(uint16_t(destination));
+    TransitionDesc tabSlide{};
+    if (tabSlideCount && !config && !instant && !interactive && !sharedContinuous && action==RouteAction::Replace) {
+      int source=-1,target=-1;
+      const auto *menu=tabMenu(from,to,source,target);
+      if(menu&&menu->ranks[source]!=menu->ranks[target]){
+        const bool left=menu->ranks[target]>menu->ranks[source];
+        tabSlide={left?TransitionEffect::SlideLeft:TransitionEffect::SlideRight,AnimationEasing::Linear,menu->duration};
+        config=&tabSlide;
+      }
+    }
     const bool forward=action==RouteAction::Push||action==RouteAction::Replace;
     const auto *incoming=project->pages[destination].enterTransition;
     const bool zoomTarget=incoming&&incoming->effect==TransitionEffect::ZoomIn;
@@ -2536,12 +2588,16 @@ struct View::Impl {
       transition.zoomStart=intersect(zoomStart,transition.viewport);
       transition.zoomFull=closeZoom?intersect(swipeCloseFrom,transition.viewport):Rect{};
       transition.zoomClosing=closeZoom;transition.launchTrigger=launchTrigger;
+      transition.tabSlide=config==&tabSlide;
       transition.phase=TransitionPhase::Paired;transition.config=paired;
       transition.reverse=!config&&(action==RouteAction::Back||action==RouteAction::Home);
       transition.sample=pageSample(0);
     }
     if(launchTrigger&&size_t(destination)<routeLaunchTriggers.size())routeLaunchTriggers[destination]=launchTrigger;
-    commitRoute(destination,action,from,!instant&&!same&&!config&&!closeZoom&&!reverseClose,same&&!instant);
+    const Rect fixed=transitionViewport();
+    const bool keepBody=animated && config==&tabSlide && !refresh->busy() && !displayPolicy.slowRefresh &&
+      (fixed.x || fixed.y || fixed.width!=page().width || fixed.height!=page().height);
+    commitRoute(destination,action,from,!instant&&!same&&!config&&!closeZoom&&!reverseClose,same&&!instant,keepBody);
     // Navigation callbacks may schedule the next transition; tick consumes it.
     processing=false;
     return true;
@@ -6245,7 +6301,21 @@ bool View::configureNavigation(const NavigationDesc *config){
 #if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE
   if(!s.nativePipelineConfigurationReady())return false;
 #endif
-  s.processing=true;s.invalidateSystemModalBaseLive();s.cancel();s.navigation=config;s.refresh->invalidateAll();s.endProcessing();return true;
+  s.processing=true;s.invalidateSystemModalBaseLive();s.cancel();s.navigation=config;s.tabSlides=nullptr;s.tabSlideCount=0;s.refresh->invalidateAll();s.endProcessing();return true;
+}
+bool View::configureTabSlides(const TabSlideGroup *groups,size_t count){
+  auto &s=*impl_;
+  if(s.processing || (count && (!groups || !s.navigation || count>s.navigation->groupCount)))return false;
+  for(size_t i=0;i<count;++i){
+    const auto &menu=groups[i];
+    bool found=false;
+    for(uint16_t j=0;j<s.navigation->groupCount;++j){
+      const auto &group=s.navigation->groups[j];
+      if(group.id==menu.group && group.count==menu.count){found=true;break;}
+    }
+    if(!found || !menu.ranks || !menu.duration)return false;
+  }
+  s.tabSlides=groups;s.tabSlideCount=count;return true;
 }
 bool View::configureRouteAnchors(const RouteAnchor *anchors,size_t count){
   auto &s=*impl_;if(!s.project||s.processing||s.down||(count&&!anchors))return false;
@@ -7074,6 +7144,23 @@ int32_t View::pageIndex(Id id)const{return value(id);}
 void View::setEdgeBackEnabled(bool enabled){impl_->edgeBack=enabled;}
 void View::setSwipeHomeEnabled(bool enabled){impl_->swipeHome=enabled;}
 Rect View::bounds(Id id)const{int i=impl_->find(id);return i<0?Rect{0,0,0,0}:impl_->rect(i);}
+bool View::startsAnotherFixedTab(int32_t x,int32_t y) const {
+  const auto &s=*impl_;
+  if(!s.down||!s.tabSlideCount||s.canceled||s.moved||s.longPressed||s.drag!=Impl::Drag::None||
+     s.contactModal>=0||(s.transition.active&&!s.transition.tabSlide))return false;
+  // A short missing sample near the same finger belongs to the held gesture.
+  const int slop=s.coordinated()?8:7;
+  if(std::abs(int64_t(x)-s.x)<slop&&std::abs(int64_t(y)-s.y)<slop)return false;
+  const Rect body=s.navigationViewport(s.page().path);
+  if(contains(body,s.startX,s.startY)||contains(body,x,y))return false;
+  const int oldNav=s.nearestNavigation(s.target), newNav=s.nearestNavigation(s.hit(x,y));
+  if(oldNav<0||newNav<0||oldNav==newNav)return false;
+  const auto &oldNode=s.page().nodes[oldNav], &newNode=s.page().nodes[newNav];
+  if(oldNode.routeAction!=RouteAction::Replace||newNode.routeAction!=RouteAction::Replace)return false;
+  int current,previous,next;
+  const auto *menu=s.tabMenu(s.page().path,oldNode.route,current,previous);
+  return menu&&s.tabMenu(s.page().path,newNode.route,current,next)==menu&&menu->ranks[previous]!=menu->ranks[next];
+}
 Id View::hitTest(int32_t x,int32_t y)const{const auto &s=*impl_;if(!s.project||s.history.empty())return 0;const int i=s.hit(x,y);return i<0?0:s.page().nodes[i].id;}
 bool View::releasePage(const char *path){
   auto &s=*impl_;if(!s.project||!path||s.processing)return false;
@@ -7383,7 +7470,10 @@ void View::pointerDown(int32_t x,int32_t y,uint32_t now){
   }
   if(!systemBarContact)s.blurPortraitKeyboard(x,y);
 #endif
-  const bool navigating=s.pendingNavigation;
+  // A queued tab can also commit here just after the terminal scan. Hit-test
+  // the same fixed bar on the newly active page in that case.
+  const bool queuedTab=s.transition.tabFollowUp;
+  const bool navigating=s.pendingNavigation&&!queuedTab;
   s.endProcessing();
   if(navigating)return;
 #if NICE_GFX_UI_ENABLE_TEXT_INPUT
@@ -7394,7 +7484,7 @@ void View::pointerDown(int32_t x,int32_t y,uint32_t now){
   }s.keyboardPointer=false;s.keyboardFieldPointer=s.keyboardSpacePointer=s.keyboardTrackpad=s.keyboardPickerPointer=false;
 #endif
   const auto zoomContact=s.appZoomContactAt(x,y);
-  if(!s.backAnimation.active&&(!s.transition.active||zoomContact!=Impl::AppZoomContact::None||s.sharedNavigationHit(x,y)>=0)&&!s.groupMotion.settling)s.pointerDown(x,y,now,zoomContact);}
+  if(!s.backAnimation.active&&(!s.transition.active||zoomContact!=Impl::AppZoomContact::None||s.fixedNavigationHit(x,y)>=0)&&!s.groupMotion.settling)s.pointerDown(x,y,now,zoomContact);}
 void View::pointerMove(int32_t x,int32_t y,uint32_t now){auto &s=*impl_;if(s.processing)return;
 #if NICE_GFX_UI_ENABLE_TEXT_INPUT
   if(s.keyboardPointer){
@@ -7409,7 +7499,7 @@ void View::pointerMove(int32_t x,int32_t y,uint32_t now){auto &s=*impl_;if(s.pro
   const int i=s.keyboardHit(s.softInput,x,y);if(!s.keyboardPressed.empty()&&(i<0||s.softInput.keyAt(i).id!=s.keyboardPressed)){s.keyboardBackspaceRepeat=false;s.invalidateKeyboardPressed();s.keyboardPressed.clear();s.keyboardSpacePointer=false;s.invalidateKeyboardKey(s.softInput.keyFocus);}return;
   }
 #endif
-  if(!s.backAnimation.active&&(!s.transition.active||((s.sharedComponentDeparture()||s.transition.homeSwipe||s.appZoomContact!=Impl::AppZoomContact::None)&&s.down))&&!s.groupMotion.settling)s.pointerMove(x,y,now);}
+  if(!s.backAnimation.active&&(!s.transition.active||((s.sharedComponentDeparture()||s.transition.tabSlide||s.transition.homeSwipe||s.appZoomContact!=Impl::AppZoomContact::None)&&s.down))&&!s.groupMotion.settling)s.pointerMove(x,y,now);}
 void View::pointerUp(int32_t x,int32_t y,uint32_t now){auto &s=*impl_;if(s.processing)return;s.homeOverlayContactUncertain=false;
 #if NICE_GFX_UI_ENABLE_TEXT_INPUT
   if(s.keyboardPointer){
@@ -7418,7 +7508,7 @@ void View::pointerUp(int32_t x,int32_t y,uint32_t now){auto &s=*impl_;if(s.proce
   if(s.softInput.visible&&!trackpad&&!field&&i>=0&&s.softInput.keyAt(i).id==pressed&&pressed!="backspace")s.softPress(s.softInput.keyAt(i));s.endProcessing();return;
   }
 #endif
-  if(!s.backAnimation.active&&(!s.transition.active||((s.sharedComponentDeparture()||s.transition.homeSwipe||s.appZoomContact!=Impl::AppZoomContact::None)&&s.down))&&!s.groupMotion.settling)s.pointerUp(x,y,now);}
+  if(!s.backAnimation.active&&(!s.transition.active||((s.sharedComponentDeparture()||s.transition.tabSlide||s.transition.homeSwipe||s.appZoomContact!=Impl::AppZoomContact::None)&&s.down))&&!s.groupMotion.settling)s.pointerUp(x,y,now);}
 void View::pointerCancel(){Impl &s=*impl_;bool nested=s.processing;s.processing=true;s.homeOverlayContactUncertain=false;if(s.homeSwipeFinish==Impl::HomeSwipeFinish::Overview)s.homeSwipeFinish=Impl::HomeSwipeFinish::None;s.releaseKeyboardPointer();s.cancel(true);if(s.backAnimation.active){s.backAnimation.active=false;s.backOffset=0;s.backPrepared=false;s.refresh->invalidateAll();s.routeEvent(EventType::NavigationCancel,s.page().path,s.project->pages[s.history[s.history.size()-2]].path,RouteAction::Back);}if(!nested)s.endProcessing();}
 void View::stopPointerRepeat(){
 #if NICE_GFX_UI_ENABLE_TEXT_INPUT
@@ -7466,7 +7556,15 @@ Status View::tick(uint32_t now){
     else {
       if(s.transition.pending) {s.transition.started=now;s.transition.pending=false;}
       const TransitionSample old=s.transition.sample;
-      s.transition.sample=s.pageSample(uint32_t(now-s.transition.started));
+      uint32_t elapsed=now-s.transition.started;
+      if(s.transition.tabSlide&&elapsed<s.transition.config.duration){
+        // Continue from the sampled position. Repeated taps change the destination
+        // in the existing navigation slot without restarting either clock.
+        auto &anchor=s.transition.tabAccelerationStart;
+        if(anchor==UINT32_MAX&&s.transition.tabFollowUp)anchor=elapsed;
+        if(anchor!=UINT32_MAX)elapsed=anchor+3*(elapsed-anchor);
+      }
+      s.transition.sample=s.pageSample(elapsed);
       const auto &next=s.transition.sample;
       if(old.outX!=next.outX||old.outY!=next.outY||old.inX!=next.inX||old.inY!=next.inY||old.opacity!=next.opacity||old.active!=next.active){
         const Rect viewport=s.transitionViewport();

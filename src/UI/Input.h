@@ -17,6 +17,10 @@ class TouchInput {
   void update(View &view, TouchSample sample, int32_t x, int32_t y, uint32_t now) {
     if(sample==TouchSample::Error) { cancel(view);return; }
     if(sample==TouchSample::Pressed) {
+      // The next poll can already be a press when the release timer expires.
+      // A distinct fixed tab after a sampled lift also identifies a new tap.
+      if(releasing_&&(uint32_t(now-releasedAt_)>=releaseMs_||
+                      (down_&&view.startsAnotherFixedTab(x,y))))finishRelease(view);
       releasing_=false;
       if(blocked_)return; // Fault/home-key tails cannot start a new contact.
       view.pausePointerRepeat(false);
@@ -30,10 +34,13 @@ class TouchInput {
     // the existing release debounce completes; never synthesize another down.
     if(!releasing_) { releasing_=true;releasedAt_=now;view.pausePointerRepeat(true); }
     if(uint32_t(now-releasedAt_)<releaseMs_)return;
+    finishRelease(view);
+  }
+ private:
+  void finishRelease(View &view) {
     if(down_)view.pointerUp(x_,y_,releasedAt_);
     down_=blocked_=releasing_=false;
   }
- private:
   uint16_t releaseMs_;
   bool down_=false, blocked_=false, releasing_=false;
   int32_t x_=0,y_=0;

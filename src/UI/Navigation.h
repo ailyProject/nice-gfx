@@ -17,6 +17,12 @@ struct NavigationGroupDesc {
   // full-screen transitions.
   uint16_t insetLeft, insetTop, insetRight, insetBottom;
 };
+// Separate from the compiled navigation descriptor to preserve its binary ABI.
+struct TabSlideGroup {
+  Id group;
+  const int16_t *ranks;
+  uint16_t count, duration;
+};
 struct GestureBindingDesc {
   Id id; const char *source; SwipeDirection direction; SwipeEdge edge;
   RouteAction action; const char *route; uint16_t threshold, edgeSize;
