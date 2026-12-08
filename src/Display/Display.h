@@ -66,6 +66,7 @@ class OwnedDisplay : private detail::DisplayStorage<Bus,Controller>, public NICE
   OwnedDisplay(const OwnedDisplay&)=delete;
   OwnedDisplay &operator=(const OwnedDisplay&)=delete;
  protected:
+  const Bus &displayTransport() const { return Storage::bus; }
   template<class... Args> OwnedDisplay(int reset, Args&&... args)
       : Storage(reset,static_cast<Args&&>(args)...), NICE_GFX(Storage::panel) {}
   template<class... Args> OwnedDisplay(PanelOptions options,int reset,Args&&... args)

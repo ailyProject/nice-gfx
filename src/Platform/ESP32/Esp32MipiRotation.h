@@ -3,6 +3,7 @@
 #if defined(CONFIG_IDF_TARGET_ESP32P4) && SOC_MIPI_DSI_SUPPORTED && SOC_PPA_SUPPORTED
 #include "Rgb565Dma2dCopy.h"
 namespace nice_gfx {
+struct VerticalScrollComposition;
 // A native landscape render surface, published into the portrait DPI scanout
 // with PPA. All source reads finish before present/commit returns. Single
 // scanout only: this does not add an atomic VSYNC flip.
@@ -15,6 +16,9 @@ class Esp32MipiRotation : public Esp32Mipi {
   Status begin() override;
   void end() override;
   Status present() override;
+  Status selectOrientation(uint8_t quarterTurns);
+  uint8_t orientation()const{return rotation_;}
+  Status composeVerticalScrollFrame(const VerticalScrollComposition &job);
   Status beginFrame(const DirtyRect *,size_t) override;
   Status commitFrame() override;
   Status abortFrame() override;
@@ -59,6 +63,10 @@ class Esp32MipiRotation : public Esp32Mipi {
   uint16_t *scanout_=nullptr,*landscape_=nullptr;
   size_t nativeWidth_=0,nativeHeight_=0;
   uint8_t rotation_=1;
+  // Borrow the landscape allocation as a native-orientation circular image
+  // while scrolling. A subsequent logical map materializes from scanout.
+  DirtyRect scrollArea_{};
+  int scrollHead_=0;
   DirtyRect dirty_[16];size_t dirtyCount_=0;
   DirtyRect frameDamage_[16];size_t frameDamageCount_=0;
   bool landscapeCurrent_=true,mapped_=false,explicitFrame_=false;

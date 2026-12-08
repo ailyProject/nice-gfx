@@ -5,10 +5,13 @@
 #include <esp_timer.h>
 #include <esp_memory_utils.h>
 #include <algorithm>
+#include <cstring>
+#include <utility>
+#include "../../Display/Backend.h"
 namespace nice_gfx {
 Status Esp32MipiRotation::begin(){
   if(landscape_)return Status::Ok;
-  if(rotation_<1||rotation_>3)return Status::Unsupported;
+  if(rotation_>3)return Status::Unsupported;
   if(!nativeCopy2d_.configure(NICE_GFX_P4_DMA2D_COPY!=0,NICE_GFX_P4_DMA2D_COPY_ODD_ROI!=0))return Status::Busy;
   const Status s=Esp32Mipi::begin();if(s!=Status::Ok)return s;
   if(!rgbFramebuffer_||!ppaCopy_||!ppaCacheLine_)return fail(Status::Unsupported);
@@ -19,11 +22,11 @@ Status Esp32MipiRotation::begin(){
   landscape_=static_cast<uint16_t*>(heap_caps_aligned_calloc(ppaCacheLine_,1,bytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
   if(!landscape_){end();return Status::NoMemory;}
   rgbFramebuffer_=landscape_;
-  const Status resized=reshapeRaster(rotation_&1?nativeHeight_:nativeWidth_,rotation_&1?nativeWidth_:nativeHeight_);
+  const Status resized=reshapeRaster(rotation_&1?nativeHeight_:nativeWidth_,rotation_&1?nativeWidth_:nativeHeight_,nativeWidth_);
   if(resized!=Status::Ok){end();return resized;}
   // The base table was sized for portrait rows; logical landscape has fewer.
   if(mipiDirty_){
-    if((rotation_&1)&&nativeWidth_>nativeHeight_){heap_caps_free(mipiDirty_);mipiDirty_=static_cast<MipiDirtySpan*>(heap_caps_malloc(rasterHeight()*sizeof(MipiDirtySpan),MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));}
+    if(nativeWidth_>nativeHeight_){heap_caps_free(mipiDirty_);mipiDirty_=static_cast<MipiDirtySpan*>(heap_caps_malloc(nativeWidth_*sizeof(MipiDirtySpan),MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));}
     if(mipiDirty_)for(size_t y=0;y<rasterHeight();++y)mipiDirty_[y]={uint16_t(rasterWidth()),0};
     mipiDirtyTop_=rasterHeight();mipiDirtyBottom_=0;
   }
@@ -34,7 +37,25 @@ Status Esp32MipiRotation::begin(){
   damage({0,0,int32_t(rasterWidth()),int32_t(rasterHeight())});
   return present();
 }
+Status Esp32MipiRotation::selectOrientation(uint8_t turn){
+  if(turn>3)return Status::InvalidArgument;
+  if(!landscape_)return Status::NotInitialized;
+  if(turn==rotation_)return Status::Ok;
+  if(explicitFrame_ || busy())return Status::Busy;
+  const Status shown=present();
+  if(shown!=Status::Ok)return shown;
+  const size_t width=(turn&1)?nativeHeight_:nativeWidth_,height=(turn&1)?nativeWidth_:nativeHeight_;
+  const Status resized=reshapeRaster(width,height,nativeWidth_);
+  if(resized!=Status::Ok)return resized;
+  rotation_=turn;scrollArea_={};mapped_=false;landscapeCurrent_=false;
+  displayed_={};frameDamageCount_=dirtyCount_=0;
+  for(auto &slot:sources_)slot.source=nullptr;
+  if(mipiDirty_)for(size_t y=0;y<height;++y)mipiDirty_[y]={uint16_t(width),0};
+  mipiDirtyTop_=height;mipiDirtyBottom_=0;
+  return Status::Ok;
+}
 void Esp32MipiRotation::end(){
+  scrollArea_={};
   const Status copied=nativeCopy2d_.end();
   if(copied!=Status::Ok){recordVideoResult(copied);if(nativeCopy2d_.stats().ready||nativeCopy2d_.stats().pending)return;}
   if(blend_){if(ppa_unregister_client(blend_)!=ESP_OK)return;blend_=nullptr;}
@@ -64,6 +85,7 @@ void Esp32MipiRotation::damage(const DirtyRect &r){
   dirty_[dirtyCount_++]=merged;
 }
 Status Esp32MipiRotation::drawPixelView(int x,int y,PixelView view){
+  scrollArea_={};
   displayed_=CachedSource{};
   const uintptr_t source=reinterpret_cast<uintptr_t>(view.data),scan=reinterpret_cast<uintptr_t>(scanout_);
   const bool ram=esp_ptr_internal(view.data)||esp_ptr_external_ram(view.data);
@@ -79,6 +101,7 @@ Status Esp32MipiRotation::drawPixelView(int x,int y,PixelView view){
   if(s==Status::Ok)damage({x,y,int32_t(view.width),int32_t(view.height)});return s;
 }
 Status Esp32MipiRotation::drawFillRect(int x,int y,size_t w,size_t h,uint16_t color){
+  scrollArea_={};
   displayed_=CachedSource{};
   const Status ready=materialize();if(ready!=Status::Ok)return ready;
   const Status s=Esp32Mipi::drawFillRect(x,y,w,h,color);
@@ -92,11 +115,99 @@ Status Esp32MipiRotation::beginFrame(const DirtyRect *regions,size_t count){
   if(mapped_)for(size_t i=0;i<frameDamageCount_;++i)damage(frameDamage_[i]);return s;
 }
 Status Esp32MipiRotation::mapNativeFramebuffer(NativeFramebuffer &frame){
+  scrollArea_={};
   displayed_=CachedSource{};
   const Status s=materialize();if(s!=Status::Ok)return s;
   const Status mapped=Esp32Mipi::mapNativeFramebuffer(frame);
   if(mapped==Status::Ok){mapped_=true;if(explicitFrame_)for(size_t i=0;i<frameDamageCount_;++i)damage(frameDamage_[i]);}
   return mapped;
+}
+// Keep translated content in a ring in native scanout orientation. A scroll
+// changes the source row for presentation; it never shifts the whole list in
+// PSRAM. The physical framebuffer remains the authority for all other drawing.
+Status Esp32MipiRotation::composeVerticalScrollFrame(const VerticalScrollComposition &job){
+  const auto &r=job.viewport;
+  const int delta=job.deltaY;
+  if(!explicitFrame_ || !scanout_ || !landscape_ || mapped_ || dirtyCount_ || busy() ||
+     !job.renderStrip || !job.scratch || r.x<0 || r.y<0 || r.width<=0 || r.height<=0 ||
+     int64_t(r.x)+r.width>rasterWidth() || int64_t(r.y)+r.height>rasterHeight() ||
+     job.fixedRight>=r.width || job.scratchPixels<size_t(r.width) ||
+     !delta || delta<=-r.height || delta>=r.height) return Status::Unsupported;
+  const int moving=r.width-job.fixedRight, rows=std::abs(delta), kept=r.height-rows;
+  const DirtyRect area{r.x,r.y,moving,r.height};
+  // Physical rows are cache-line aligned by begin(). Cover complete rows so
+  // PPA and CPU never retain conflicting copies of a partially written line.
+  const auto physicalBand=[&](int x,int w){
+    const int first=rotation_==1 ? x : rotation_==3 ? int(nativeHeight_)-x-w : rotation_==2 ? int(nativeHeight_)-r.y-r.height : r.y;
+    const int count=(rotation_&1) ? w : r.height;
+    return std::make_pair(size_t(first)*nativeWidth_,size_t(count)*nativeWidth_*sizeof(uint16_t));
+  };
+  const auto band=physicalBand(r.x,moving);
+  int oldHead=0;
+  if(scrollArea_.x==area.x && scrollArea_.y==area.y && scrollArea_.width==area.width && scrollArea_.height==area.height){
+    oldHead=scrollHead_;
+  }else{
+    auto *dest=landscape_+band.first;
+    const auto *src=scanout_+band.first;
+    if(!copyContiguousGdma(dest,src,band.second))std::memcpy(dest,src,band.second);
+  }
+  scrollArea_={};
+  landscapeCurrent_=false;
+  displayed_={};
+  const int head=(oldHead+delta+r.height)%r.height;
+  auto paint=[&](int x,int y,int w,int h,bool gutter)->Status {
+    auto *target=gutter ? scanout_ : landscape_;
+    while(h>0){
+      const int storageRow=gutter ? y-r.y : (head+y-r.y)%r.height;
+      const int storageY=r.y+storageRow;
+      const int batch=std::min({h,int(r.height)-storageRow,int(std::min(job.scratchPixels/size_t(w),size_t(r.height)))});
+      const auto status=job.renderStrip(job.context,{x,y,w,batch},job.scratch,w);
+      if(status!=Status::Ok)return status==Status::Unsupported ? Status::IoError : status;
+      if(rotation_==0){
+        for(int row=0;row<batch;++row)
+          std::memcpy(target+(storageY+row)*nativeWidth_+x,job.scratch+size_t(row)*w,w*sizeof(uint16_t));
+      }else if(rotation_==2){
+        for(int row=0;row<batch;++row){
+          auto *dst=target+(nativeHeight_-1-storageY-row)*nativeWidth_+nativeWidth_-1-x;
+          for(int col=0;col<w;++col)dst[-col]=job.scratch[size_t(row)*w+col];
+        }
+      }else{
+        const int physicalX=rotation_==1 ? int(nativeWidth_)-1-storageY : storageY;
+        const int direction=rotation_==1 ? -1 : 1;
+        for(int col=0;col<w;++col){
+          const int physicalY=rotation_==1 ? x+col : int(nativeHeight_)-1-x-col;
+          auto *dst=target+size_t(physicalY)*nativeWidth_;
+          for(int row=0;row<batch;++row)dst[physicalX+row*direction]=job.scratch[size_t(row)*w+col];
+        }
+      }
+      y+=batch;h-=batch;
+    }
+    return Status::Ok;
+  };
+  auto status=paint(r.x,delta>0 ? r.y+kept : r.y,moving,rows,false);
+  if(status==Status::Ok && job.repair.width>0){
+    const auto &d=job.repair; const int to=r.y+std::max(-delta,0);
+    const int64_t left=std::max(r.x,d.x),right=std::min<int64_t>(r.x+moving,int64_t(d.x)+d.width);
+    const int64_t top=std::max<int64_t>(to,int64_t(d.y)-delta);
+    const int64_t bottom=std::min<int64_t>(to+kept,int64_t(d.y)+d.height-delta);
+    if(right>left && bottom>top)status=paint(left,top,right-left,bottom-top,false);
+  }
+  if(status!=Status::Ok)return status;
+  const auto sync=esp_cache_msync(landscape_+band.first,band.second,ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+  if(sync!=ESP_OK)return recordVideoResult(convert(sync));
+  CachedSource cached{};
+  cached.pixels=landscape_;
+  const int first=r.height-head;
+  status=copyCachedSource({r.x,r.y,moving,first},cached,r.x,r.y+head);
+  if(status==Status::Ok && head)status=copyCachedSource({r.x,r.y+first,moving,head},cached,r.x,r.y);
+  if(status==Status::Ok && job.fixedRight){
+    status=paint(r.x+moving,r.y,job.fixedRight,r.height,true);
+    const auto gutter=physicalBand(r.x+moving,job.fixedRight);
+    const auto synced=esp_cache_msync(scanout_+gutter.first,gutter.second,ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+    if(synced!=ESP_OK)return recordVideoResult(convert(synced));
+  }
+  if(status==Status::Ok){scrollArea_=area;scrollHead_=head;}
+  return status==Status::Unsupported ? Status::IoError : status;
 }
 Status Esp32MipiRotation::copySurfaceRows(const NativeFramebuffer &frame,int32_t y,PixelView source){
   const uintptr_t target=reinterpret_cast<uintptr_t>(frame.pixels);const size_t bytes=frame.bytes,owned=nativeWidth_*nativeHeight_*2;
@@ -117,10 +228,12 @@ Status Esp32MipiRotation::commitFrame(){
   const Status shown=s==Status::Ok?publish():s;if(shown==Status::Ok)mapped_=false;return shown;
 }
 Status Esp32MipiRotation::abortFrame(){
+  scrollArea_={};
   const Status s=Esp32Mipi::abortFrame();explicitFrame_=false;
   const Status shown=s==Status::Ok?publish():s;if(shown==Status::Ok)mapped_=false;return shown;
 }
 Status Esp32MipiRotation::rotateView(int x,int y,PixelView view){
+  scrollArea_={};
   displayed_=CachedSource{};
   if(!landscape_||!scanout_||!ppaCopy_)return Status::NotInitialized;
   const int64_t started=esp_timer_get_time();
@@ -134,7 +247,8 @@ Status Esp32MipiRotation::rotateView(int x,int y,PixelView view){
     op.in.block_w=view.width;op.in.block_h=view.height;op.in.srm_cm=PPA_SRM_COLOR_MODE_RGB565;
     op.out.buffer=scanout_;op.out.buffer_size=nativeWidth_*nativeHeight_*2;op.out.pic_w=nativeWidth_;op.out.pic_h=nativeHeight_;
     op.out.srm_cm=PPA_SRM_COLOR_MODE_RGB565;
-    if(rotation_==1){op.rotation_angle=PPA_SRM_ROTATION_ANGLE_270;op.out.block_offset_x=nativeWidth_-(y+view.height);op.out.block_offset_y=x;}
+    if(rotation_==0){op.rotation_angle=PPA_SRM_ROTATION_ANGLE_0;op.out.block_offset_x=x;op.out.block_offset_y=y;}
+    else if(rotation_==1){op.rotation_angle=PPA_SRM_ROTATION_ANGLE_270;op.out.block_offset_x=nativeWidth_-(y+view.height);op.out.block_offset_y=x;}
     else if(rotation_==2){op.rotation_angle=PPA_SRM_ROTATION_ANGLE_180;op.out.block_offset_x=nativeWidth_-(x+view.width);op.out.block_offset_y=nativeHeight_-(y+view.height);}
     else{op.rotation_angle=PPA_SRM_ROTATION_ANGLE_90;op.out.block_offset_x=y;op.out.block_offset_y=nativeHeight_-(x+view.width);}
     op.scale_x=op.scale_y=1;op.byte_swap=view.order==PixelOrder::Wire;op.mode=PPA_TRANS_MODE_BLOCKING;
@@ -154,11 +268,12 @@ Status Esp32MipiRotation::publish(){
   dirtyCount_=0;return recordVideoResult(Status::Ok);
 }
 Status Esp32MipiRotation::materialize(){
+  scrollArea_={};
   if(!landscape_||landscapeCurrent_)return Status::Ok;
   ppa_srm_oper_config_t op={};
   op.in.buffer=scanout_;op.in.pic_w=op.in.block_w=nativeWidth_;op.in.pic_h=op.in.block_h=nativeHeight_;op.in.srm_cm=PPA_SRM_COLOR_MODE_RGB565;
   op.out.buffer=landscape_;op.out.buffer_size=nativeWidth_*nativeHeight_*2;op.out.pic_w=rasterWidth();op.out.pic_h=rasterHeight();op.out.srm_cm=PPA_SRM_COLOR_MODE_RGB565;
-  op.rotation_angle=rotation_==1?PPA_SRM_ROTATION_ANGLE_90:rotation_==2?PPA_SRM_ROTATION_ANGLE_180:PPA_SRM_ROTATION_ANGLE_270;
+  op.rotation_angle=rotation_==0?PPA_SRM_ROTATION_ANGLE_0:rotation_==1?PPA_SRM_ROTATION_ANGLE_90:rotation_==2?PPA_SRM_ROTATION_ANGLE_180:PPA_SRM_ROTATION_ANGLE_270;
   op.scale_x=op.scale_y=1;op.mode=PPA_TRANS_MODE_BLOCKING;
   const auto error=ppa_do_scale_rotate_mirror(ppaCopy_,&op);if(error!=ESP_OK){++rotationFailures_;return recordVideoResult(convert(error));}
   const auto sync=esp_cache_msync(landscape_,op.out.buffer_size,ESP_CACHE_MSYNC_FLAG_DIR_M2C);
@@ -190,13 +305,13 @@ Esp32MipiRotation::CachedSource *Esp32MipiRotation::resolve(const FrameSource &s
   ppa_srm_oper_config_t op={};op.in.buffer=view.data;op.in.pic_w=view.stride;op.in.pic_h=view.height;
   op.in.srm_cm=PPA_SRM_COLOR_MODE_RGB565;
   op.out.buffer=slot->pixels;op.out.buffer_size=bytes;op.out.pic_w=nativeWidth_;op.out.pic_h=nativeHeight_;op.out.srm_cm=PPA_SRM_COLOR_MODE_RGB565;
-  op.rotation_angle=rotation_==1?PPA_SRM_ROTATION_ANGLE_270:rotation_==2?PPA_SRM_ROTATION_ANGLE_180:PPA_SRM_ROTATION_ANGLE_90;
+  op.rotation_angle=rotation_==0?PPA_SRM_ROTATION_ANGLE_0:rotation_==1?PPA_SRM_ROTATION_ANGLE_270:rotation_==2?PPA_SRM_ROTATION_ANGLE_180:PPA_SRM_ROTATION_ANGLE_90;
   op.scale_x=op.scale_y=1;op.byte_swap=view.order==PixelOrder::Wire;op.mode=PPA_TRANS_MODE_BLOCKING;
   const DirtyRect full(0,0,view.width,view.height);const size_t count=delta?source.damageCount:1;
   for(size_t i=0;i<count;++i){const auto &r=delta?source.damage[i]:full;
     op.in.block_offset_x=r.x;op.in.block_offset_y=r.y;op.in.block_w=r.width;op.in.block_h=r.height;
-    op.out.block_offset_x=rotation_==1?int(nativeWidth_)-r.y-r.height:rotation_==2?int(nativeWidth_)-r.x-r.width:r.y;
-    op.out.block_offset_y=rotation_==1?r.x:rotation_==2?int(nativeHeight_)-r.y-r.height:int(nativeHeight_)-r.x-r.width;
+    op.out.block_offset_x=rotation_==0?r.x:rotation_==1?int(nativeWidth_)-r.y-r.height:rotation_==2?int(nativeWidth_)-r.x-r.width:r.y;
+    op.out.block_offset_y=rotation_==0?r.y:rotation_==1?r.x:rotation_==2?int(nativeHeight_)-r.y-r.height:int(nativeHeight_)-r.x-r.width;
     const size_t offset=size_t(op.out.block_offset_y)*nativeWidth_,rows=rotation_&1?r.width:r.height;
     if(ppa_do_scale_rotate_mirror(ppaCopy_,&op)!=ESP_OK||esp_cache_msync(slot->pixels+offset,rows*nativeWidth_*2,ESP_CACHE_MSYNC_FLAG_DIR_M2C)!=ESP_OK){++rotationFailures_;if(copyStats_)++copyStats_->ppaFailures;return nullptr;}
   }
@@ -206,7 +321,7 @@ Esp32MipiRotation::CachedSource *Esp32MipiRotation::resolve(const FrameSource &s
 Status Esp32MipiRotation::cacheFrameSource(const FrameSource &source){return landscape_&&resolve(source)?Status::Ok:Status::Unsupported;}
 Status Esp32MipiRotation::composeOpaqueFrame(const OpaqueFrameComposition &composition){
   if(!landscape_||!scanout_||!ppaCopy_||!explicitFrame_||mapped_||dirtyCount_||busy()||
-     rotation_<1||rotation_>3||!nativeWidth_||!nativeHeight_||
+     rotation_>3||!nativeWidth_||!nativeHeight_||
      nativeWidth_>=0x2000||nativeHeight_>=0x4000||nativeHeight_>SIZE_MAX/nativeWidth_/2)
     return Status::Unsupported;
   const size_t width=rasterWidth(),height=rasterHeight(),bytes=nativeWidth_*nativeHeight_*2;
@@ -310,13 +425,14 @@ Status Esp32MipiRotation::blitFrameSource(const DirtyRect &r,const FrameSource &
   if(whole)rememberSource(source);return Status::Ok;
 }
 Status Esp32MipiRotation::copyCachedSource(const DirtyRect &r,const CachedSource &cached,int32_t sx,int32_t sy){
+  scrollArea_={};
   ppa_srm_oper_config_t op={};op.in.buffer=cached.pixels;op.in.pic_w=nativeWidth_;op.in.pic_h=nativeHeight_;op.in.srm_cm=PPA_SRM_COLOR_MODE_RGB565;
-  op.in.block_offset_x=rotation_==1?int(nativeWidth_)-sy-r.height:rotation_==2?int(nativeWidth_)-sx-r.width:sy;
-  op.in.block_offset_y=rotation_==1?sx:rotation_==2?int(nativeHeight_)-sy-r.height:int(nativeHeight_)-sx-r.width;
+  op.in.block_offset_x=rotation_==0?sx:rotation_==1?int(nativeWidth_)-sy-r.height:rotation_==2?int(nativeWidth_)-sx-r.width:sy;
+  op.in.block_offset_y=rotation_==0?sy:rotation_==1?sx:rotation_==2?int(nativeHeight_)-sy-r.height:int(nativeHeight_)-sx-r.width;
   op.in.block_w=rotation_&1?r.height:r.width;op.in.block_h=rotation_&1?r.width:r.height;
   op.out.buffer=scanout_;op.out.buffer_size=nativeWidth_*nativeHeight_*2;op.out.pic_w=nativeWidth_;op.out.pic_h=nativeHeight_;op.out.srm_cm=PPA_SRM_COLOR_MODE_RGB565;
-  op.out.block_offset_x=rotation_==1?int(nativeWidth_)-r.y-r.height:rotation_==2?int(nativeWidth_)-r.x-r.width:r.y;
-  op.out.block_offset_y=rotation_==1?r.x:rotation_==2?int(nativeHeight_)-r.y-r.height:int(nativeHeight_)-r.x-r.width;
+  op.out.block_offset_x=rotation_==0?r.x:rotation_==1?int(nativeWidth_)-r.y-r.height:rotation_==2?int(nativeWidth_)-r.x-r.width:r.y;
+  op.out.block_offset_y=rotation_==0?r.y:rotation_==1?r.x:rotation_==2?int(nativeHeight_)-r.y-r.height:int(nativeHeight_)-r.x-r.width;
   if(!op.in.block_offset_x&&!op.out.block_offset_x&&op.in.block_w==nativeWidth_&&size_t(op.in.block_w)*op.in.block_h>=2048&&
      copyContiguousGdma(scanout_+size_t(op.out.block_offset_y)*nativeWidth_,cached.pixels+size_t(op.in.block_offset_y)*nativeWidth_,size_t(op.in.block_w)*op.in.block_h*2)){
     landscapeCurrent_=false;return recordVideoResult(Status::Ok);
@@ -343,6 +459,7 @@ Status Esp32MipiRotation::copyCachedSource(const DirtyRect &r,const CachedSource
   if(synced!=ESP_OK)return recordVideoResult(convert(synced));landscapeCurrent_=false;return recordVideoResult(Status::Ok);
 }
 Status Esp32MipiRotation::blendFrame(const DirtyRect &r,const FrameSource &front,const FrameSource &back,uint8_t alpha,uint16_t solid){
+  scrollArea_={};
   if(!landscape_||mapped_||dirtyCount_||r.x<0||r.y<0||r.width<=0||r.height<=0||int64_t(r.x)+r.width>rasterWidth()||int64_t(r.y)+r.height>rasterHeight())return Status::Unsupported;
   if(alpha==255)return blitFrameSource(r,front,r.x,r.y);
   if(!alpha&&back.pixels.data)return blitFrameSource(r,back,r.x,r.y);
@@ -351,8 +468,8 @@ Status Esp32MipiRotation::blendFrame(const DirtyRect &r,const FrameSource &front
   const bool solidBackground=!back.pixels.data;
   auto *bg=solidBackground?nullptr:resolve(back,fg);if(!solidBackground&&!bg)return Status::Unsupported;
   if(!blend_){ppa_client_config_t config={};config.oper_type=PPA_OPERATION_BLEND;config.max_pending_trans_num=1;if(ppa_register_client(&config,&blend_)!=ESP_OK)return Status::Unsupported;}
-  const int x=rotation_==1?int(nativeWidth_)-r.y-r.height:rotation_==2?int(nativeWidth_)-r.x-r.width:r.y;
-  const int y=rotation_==1?r.x:rotation_==2?int(nativeHeight_)-r.y-r.height:int(nativeHeight_)-r.x-r.width;
+  const int x=rotation_==0?r.x:rotation_==1?int(nativeWidth_)-r.y-r.height:rotation_==2?int(nativeWidth_)-r.x-r.width:r.y;
+  const int y=rotation_==0?r.y:rotation_==1?r.x:rotation_==2?int(nativeHeight_)-r.y-r.height:int(nativeHeight_)-r.x-r.width;
   const int w=rotation_&1?r.height:r.width,h=rotation_&1?r.width:r.height;
   ppa_blend_oper_config_t op={};
   op.in_bg.buffer=solidBackground?fg->pixels:bg->pixels;op.in_bg.pic_w=nativeWidth_;op.in_bg.pic_h=nativeHeight_;

@@ -13,6 +13,8 @@ struct VerticalScrollComposition {
   size_t scratchPixels = 0;
   RenderStrip renderStrip = nullptr;
   void *context = nullptr;
+  DirtyRect repair{}; // Pre-scroll damage, translated and clipped to the copied overlap.
+  uint16_t fixedRight = 0; // Redraw these stationary scrollbar columns at their current position.
 };
 
 // Display-region contract, independent of controller protocol and UI. Existing
