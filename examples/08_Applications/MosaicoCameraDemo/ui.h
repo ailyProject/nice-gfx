@@ -4,6 +4,8 @@
 #define NICE_GFX_UI_HEADER <UI/View.h>
 #endif
 #ifndef NICE_GFX_FONTS_HEADER
+#include <Fonts/GfxMonoLatin16.h>
+#include <NICE_Font_GfxSansCN16.h>
 #define NICE_GFX_FONTS_HEADER <Fonts/Builtin.h>
 #endif
 #include NICE_GFX_UI_HEADER
@@ -56,8 +58,8 @@ inline const nice_gfx::htmlui::ProjectDesc &project() {
   #if !defined(NICE_GFX_MONO_FALLBACK_VERSION) || NICE_GFX_MONO_FALLBACK_VERSION < 1
   #error "Font fallback requires the updated NICE_GFX runtime; export the complete Arduino project."
   #endif
-  static const nice_gfx::MonoFont font_fallback_GfxTerm8x16 = nice_gfx::detail::withMonoFallback(&nice_gfx::fonts::GfxTerm8x16, &nice_gfx::fonts::UnifontCN16);
-  static const nice_gfx::MonoFont font_fallback_GfxTermBold8x16 = nice_gfx::detail::withMonoFallback(&nice_gfx::fonts::GfxTermBold8x16, &nice_gfx::fonts::UnifontCN16);
+  static const nice_gfx::MonoFont font_fallback_GfxTerm8x16 = nice_gfx::detail::withMonoFallback(&nice_gfx::fonts::GfxMonoLatin16, &nice_gfx::fonts::GfxSansCN16);
+  static const nice_gfx::MonoFont font_fallback_GfxTermBold8x16 = nice_gfx::detail::withMonoFallback(&nice_gfx::fonts::GfxMonoLatin16, &nice_gfx::fonts::GfxSansCN16);
   static const ShapeDesc shape_0 = {ShapeType::Rect,0,64205,2,2,0,100,100,nullptr};
   static const ShapeDesc shape_1 = {ShapeType::Rect,0,22386,2,2,0,100,100,nullptr};
   static const ShapeDesc shape_2 = {ShapeType::Rect,0,21855,2,2,0,100,100,nullptr};

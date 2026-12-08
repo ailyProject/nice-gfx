@@ -11,7 +11,7 @@ void setup(){
   if(!screen.begin())return;
   screen.startWrite();screen.fillScreen(GFX_WHITE);
   screen.drawRect(8,8,screen.width()-16,screen.height()-16,GFX_BLACK);
-  screen.setFont(nice_gfx::fonts::Fixed6x13);
+  screen.setFont(nice_gfx::fonts::GfxMonoLatin16);
   screen.setTextColor(GFX_BLACK,GFX_WHITE);screen.drawString("Seeed ePaper",20,20);
   screen.endWrite();
 }

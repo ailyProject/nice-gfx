@@ -23,6 +23,8 @@
   ###### DON'T FORGET TO UPDATE THE Hardware.h FILE IN THIS SKETCH ######
   #########################################################################
  */
+#include <NICE_Font_GfxMonoLatin24.h>
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <SPI.h>
 
@@ -37,7 +39,7 @@ unsigned long drawTime = 0;
 void setup(void) {
   gfx.begin();
 
-  gfx.setFont(nice_gfx::fonts::TomThumb4x6);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);
   gfx.setRotation(1);
 }
 
@@ -45,7 +47,7 @@ void loop() {
   int x = 240;
   int y = 60;
   byte decimal_places = 1;
-  const nice_gfx::MonoFont *font = &nice_gfx::fonts::Spleen12x24;
+  const nice_gfx::MonoFont *font = &nice_gfx::fonts::GfxMonoLatin24;
   uint8_t fontScale = 3;
   
   gfx.fillScreen(GFX_BLACK);
@@ -62,14 +64,14 @@ void loop() {
   
   gfx.setTextPadding(0); // Setting to zero switches off padding
 
-  // Print all numbers from 49.9 to 0.0 in Spleen12x24 at 3x to show the problem
+  // Print all numbers from 49.9 to 0.0 in GfxMonoLatin24 at 3x to show the problem
   
   for (int i = 199; i >= 0; i--) {
     yield(); nice_gfx::text::decimal(gfx, i/10.0, decimal_places, x, y, *font, fontScale);
   }
 
   //>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  // Now set padding width to be 3 digits plus decimal point wide in Spleen12x24 at 3x
+  // Now set padding width to be 3 digits plus decimal point wide in GfxMonoLatin24 at 3x
   // Padding height is set automatically, all numeric digits are the same width
   // in fonts 1 to 8. The value on screen will now be correct as all digits are over-printed
 
@@ -98,14 +100,14 @@ void loop() {
 
   gfx.setTextPadding(0); // Setting to zero switches off padding
 
-  // Print all numbers from 49.9 to 0.0 in Spleen12x24 at 3x to show the problem
+  // Print all numbers from 49.9 to 0.0 in GfxMonoLatin24 at 3x to show the problem
   
   for (int i = 199; i >= 0; i--) {
     yield(); nice_gfx::text::number(gfx, i, x, y, *font, fontScale);
   }
 
   //>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  // Now set padding width to be 3 digits wide in Spleen12x24 at 3x
+  // Now set padding width to be 3 digits wide in GfxMonoLatin24 at 3x
   // Padding height is set automatically, all numeric digits are the same width
   // in fonts 1 to 8
   // The value on screen will now be correct as all digits are over-printed
@@ -135,14 +137,14 @@ void loop() {
 
   gfx.setTextPadding(0); // Setting to zero switches off padding
 
-  // Print all numbers from 49.9 to 0.0 in Spleen12x24 at 3x to show the problem
+  // Print all numbers from 49.9 to 0.0 in GfxMonoLatin24 at 3x to show the problem
   
   for (int i = 199; i >= 0; i--) {
     yield(); nice_gfx::text::number(gfx, i, x, y, *font, fontScale);
   }
 
   //>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-  // Now set padding width to be 3 digits wide in Spleen12x24 at 3x
+  // Now set padding width to be 3 digits wide in GfxMonoLatin24 at 3x
   // Padding height is set automatically, all numeric digits are the same width
   // in fonts 1 to 8
   // The value on screen will now be correct as all digits are over-printed
@@ -174,15 +176,15 @@ void loop() {
 
   gfx.setTextPadding(0); // Setting to zero switches off padding
 
-  nice_gfx::text::draw(gfx, "Quick brown", x, y, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::draw(gfx, "Quick brown", x, y, nice_gfx::fonts::GfxMonoLatin24, 1);
   delay(2000);
-  nice_gfx::text::draw(gfx, "fox", x, y, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::draw(gfx, "fox", x, y, nice_gfx::fonts::GfxMonoLatin24, 1);
 
   delay(2000);
   
   // Now set padding width to longest string
   // Previous text will automatically be wiped by a shorter string!
-  font = &nice_gfx::fonts::Spleen12x24; fontScale = 1;
+  font = &nice_gfx::fonts::GfxMonoLatin24; fontScale = 1;
 
   padding = nice_gfx::text::width(gfx, "Quick brown", *font, fontScale); // get the width of the widest text in pixels
                                                 // could set this to any number up to screen width
@@ -203,7 +205,7 @@ void header(const char *string)
   gfx.setTextSize(1);
   gfx.setTextColor(GFX_MAGENTA, GFX_BLACK);
   gfx.setTextDatum(TC_DATUM);
-  nice_gfx::text::draw(gfx, string, 240, 10, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::draw(gfx, string, 240, 10, nice_gfx::fonts::GfxMonoLatin24, 1);
  
 }
 

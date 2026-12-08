@@ -21,6 +21,9 @@ nice_gfx::Status NICE_GFX::selectBackend(nice_gfx::Backend &panel) {
 
 NICE_GFX::NICE_GFX(int16_t w, int16_t h)
 {
+#if !defined(NICE_GFX_NO_BUILTIN_FONT)
+  _monoFont = &nice_gfx::fonts::GfxMonoLatin16;
+#endif
   _init_width  = _width  = w;
   _init_height = _height = h;
 

@@ -21,6 +21,7 @@
 #define WAIT 0 // Delay between tests, set to 0 to demo speed, 2000 to see what it does!
 
 #define CENTRE 240
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -58,9 +59,9 @@ void loop()
   gfx.fillRect(0, 305, 480, 320, GFX_GREY);
   gfx.setTextColor(GFX_BLACK,GFX_RED);
 
-  nice_gfx::text::center(gfx, "* NICE_GFX *", CENTRE, 3, nice_gfx::fonts::TomThumb4x6, 1);
+  nice_gfx::text::center(gfx, "* NICE_GFX *", CENTRE, 3, nice_gfx::fonts::GfxMonoLatin14, 1);
   gfx.setTextColor(GFX_YELLOW,GFX_GREY);
-  nice_gfx::text::center(gfx, "NICE_GFX", CENTRE, 309, nice_gfx::fonts::TomThumb4x6, 1);
+  nice_gfx::text::center(gfx, "NICE_GFX", CENTRE, 309, nice_gfx::fonts::GfxMonoLatin14, 1);
 
   gfx.drawRect(0, 14, 479, 305-14, GFX_BLUE);
 
@@ -74,21 +75,21 @@ void loop()
 
 // Draw sin-, cos- and tan-lines  
   gfx.setTextColor(GFX_CYAN);
-  nice_gfx::text::draw(gfx, "Sin", 5, 15, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::draw(gfx, "Sin", 5, 15, nice_gfx::fonts::GfxMonoLatin16, 1);
   for (int i=1; i<478; i++)
   {
     gfx.drawPixel(i,159+(sin(((i*1.13)*3.14)/180)*95),GFX_CYAN);
   }
   
   gfx.setTextColor(GFX_RED);
-  nice_gfx::text::draw(gfx, "Cos", 5, 30, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::draw(gfx, "Cos", 5, 30, nice_gfx::fonts::GfxMonoLatin16, 1);
   for (int i=1; i<478; i++)
   {
     gfx.drawPixel(i,159+(cos(((i*1.13)*3.14)/180)*95),GFX_RED);
   }
 
   gfx.setTextColor(GFX_YELLOW);
-  nice_gfx::text::draw(gfx, "Tan", 5, 45, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::draw(gfx, "Tan", 5, 45, nice_gfx::fonts::GfxMonoLatin16, 1);
   for (int i=1; i<478; i++)
   {
     gfx.drawPixel(i,159+(tan(((i*1.13)*3.14)/180)),GFX_YELLOW);
@@ -313,15 +314,15 @@ int col = 0;
   gfx.fillRoundRect(160, 70, 319-160, 169-70, 3,GFX_RED);
   
   gfx.setTextColor(GFX_WHITE,GFX_RED);
-  nice_gfx::text::center(gfx, "That's it!", CENTRE, 93, nice_gfx::fonts::GfxTerm8x16, 1);
-  nice_gfx::text::center(gfx, "Restarting in a", CENTRE, 119, nice_gfx::fonts::GfxTerm8x16, 1);
-  nice_gfx::text::center(gfx, "few seconds...", CENTRE, 132, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::center(gfx, "That's it!", CENTRE, 93, nice_gfx::fonts::GfxMonoLatin16, 1);
+  nice_gfx::text::center(gfx, "Restarting in a", CENTRE, 119, nice_gfx::fonts::GfxMonoLatin16, 1);
+  nice_gfx::text::center(gfx, "few seconds...", CENTRE, 132, nice_gfx::fonts::GfxMonoLatin16, 1);
 
   gfx.setTextColor(GFX_GREEN,GFX_BLUE);
-  nice_gfx::text::center(gfx, "Runtime: (msecs)", CENTRE, 280, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::center(gfx, "Runtime: (msecs)", CENTRE, 280, nice_gfx::fonts::GfxMonoLatin16, 1);
   gfx.setTextDatum(TC_DATUM);
   runTime = millis()-runTime;
-  nice_gfx::text::number(gfx, runTime, CENTRE, 300, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::number(gfx, runTime, CENTRE, 300, nice_gfx::fonts::GfxMonoLatin16, 1);
   gfx.setTextDatum(TL_DATUM);
   delay (10000);
 }

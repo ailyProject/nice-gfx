@@ -5,6 +5,7 @@
 // Note: a high number of floating point calculations are needed
 // for each pixel so rendering will be quite slow.
 // For best performance use a Teensy 4.x (600MHz CPU clock).
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <NICE_GFX.h>       // Hardware-specific library
 #include "Hardware.h"
@@ -22,10 +23,10 @@ static float zoom = 0.5;
 void setup() {
 /* Initialise l'écran LCD */
   gfx.begin();
-  gfx.setFont(nice_gfx::fonts::TomThumb4x6);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);
   gfx.setRotation(1);
   gfx.fillScreen(GFX_BLACK);
-  gfx.setFont(nice_gfx::fonts::GfxTerm8x16);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin16);
 }
 
 /* Fonction loop() */

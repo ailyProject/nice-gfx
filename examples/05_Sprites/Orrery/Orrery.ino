@@ -5,6 +5,7 @@
 // Flicker free sprite example for NICE_GFX:
 // Sketch coded by Bodmer
 // Uses astronomy engine created by Don Cross
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -46,7 +47,7 @@ void setup() {
   Serial.begin(115200);
   gfx.begin();
 
-  gfx.setFont(nice_gfx::fonts::TomThumb4x6);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);
 
   gfx.setRotation(1);
   gfx.fillScreen(GFX_BLACK);
@@ -117,7 +118,7 @@ void showTime(astro_time_t time)
         exit(1);
     }
     
-    nice_gfx::text::draw(gfx, text, 0, 0, nice_gfx::fonts::GfxTerm8x16, 1);
+    nice_gfx::text::draw(gfx, text, 0, 0, nice_gfx::fonts::GfxMonoLatin16, 1);
 }
 
 // =========================================================================

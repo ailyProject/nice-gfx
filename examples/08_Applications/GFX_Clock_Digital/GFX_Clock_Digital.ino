@@ -32,6 +32,7 @@ code	color
 0xF81F	Pink
 
  */
+#include <NICE_Font_GfxMonoLatin24.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -93,12 +94,12 @@ void loop() {
     if (omm != mm) { // Redraw hours and minutes time every minute
       omm = mm;
       // Draw hours and minutes
-      if (hh < 10) xpos += nice_gfx::text::glyph(gfx, '0', xpos, ypos, nice_gfx::fonts::Spleen12x24, 3); // Add hours leading zero for 24 hr clock
-      xpos += nice_gfx::text::number(gfx, hh, xpos, ypos, nice_gfx::fonts::Spleen12x24, 3);             // Draw hours
+      if (hh < 10) xpos += nice_gfx::text::glyph(gfx, '0', xpos, ypos, nice_gfx::fonts::GfxMonoLatin24, 3); // Add hours leading zero for 24 hr clock
+      xpos += nice_gfx::text::number(gfx, hh, xpos, ypos, nice_gfx::fonts::GfxMonoLatin24, 3);             // Draw hours
       xcolon = xpos; // Save colon coord for later to flash on/off later
-      xpos += nice_gfx::text::glyph(gfx, ':', xpos, ypos - 8, nice_gfx::fonts::Spleen12x24, 3);
-      if (mm < 10) xpos += nice_gfx::text::glyph(gfx, '0', xpos, ypos, nice_gfx::fonts::Spleen12x24, 3); // Add minutes leading zero
-      xpos += nice_gfx::text::number(gfx, mm, xpos, ypos, nice_gfx::fonts::Spleen12x24, 3);             // Draw minutes
+      xpos += nice_gfx::text::glyph(gfx, ':', xpos, ypos - 8, nice_gfx::fonts::GfxMonoLatin24, 3);
+      if (mm < 10) xpos += nice_gfx::text::glyph(gfx, '0', xpos, ypos, nice_gfx::fonts::GfxMonoLatin24, 3); // Add minutes leading zero
+      xpos += nice_gfx::text::number(gfx, mm, xpos, ypos, nice_gfx::fonts::GfxMonoLatin24, 3);             // Draw minutes
       xsecs = xpos; // Sae seconds 'x' position for later display updates
     }
     if (oss != ss) { // Redraw seconds time every second
@@ -107,18 +108,18 @@ void loop() {
 
       if (ss % 2) { // Flash the colons on/off
         gfx.setTextColor(0x39C4, GFX_BLACK);        // Set colour to grey to dim colon
-        nice_gfx::text::glyph(gfx, ':', xcolon, ypos - 8, nice_gfx::fonts::Spleen12x24, 3);     // Hour:minute colon
-        xpos += nice_gfx::text::glyph(gfx, ':', xsecs, ysecs, nice_gfx::fonts::Spleen12x24, 2); // Seconds colon
+        nice_gfx::text::glyph(gfx, ':', xcolon, ypos - 8, nice_gfx::fonts::GfxMonoLatin24, 3);     // Hour:minute colon
+        xpos += nice_gfx::text::glyph(gfx, ':', xsecs, ysecs, nice_gfx::fonts::GfxMonoLatin24, 2); // Seconds colon
         gfx.setTextColor(GFX_YELLOW, GFX_BLACK);    // Set colour back to yellow
       }
       else {
-        nice_gfx::text::glyph(gfx, ':', xcolon, ypos - 8, nice_gfx::fonts::Spleen12x24, 3);     // Hour:minute colon
-        xpos += nice_gfx::text::glyph(gfx, ':', xsecs, ysecs, nice_gfx::fonts::Spleen12x24, 2); // Seconds colon
+        nice_gfx::text::glyph(gfx, ':', xcolon, ypos - 8, nice_gfx::fonts::GfxMonoLatin24, 3);     // Hour:minute colon
+        xpos += nice_gfx::text::glyph(gfx, ':', xsecs, ysecs, nice_gfx::fonts::GfxMonoLatin24, 2); // Seconds colon
       }
 
       //Draw seconds
-      if (ss < 10) xpos += nice_gfx::text::glyph(gfx, '0', xpos, ysecs, nice_gfx::fonts::Spleen12x24, 2); // Add leading zero
-      nice_gfx::text::number(gfx, ss, xpos, ysecs, nice_gfx::fonts::Spleen12x24, 2);                     // Draw seconds
+      if (ss < 10) xpos += nice_gfx::text::glyph(gfx, '0', xpos, ysecs, nice_gfx::fonts::GfxMonoLatin24, 2); // Add leading zero
+      nice_gfx::text::number(gfx, ss, xpos, ysecs, nice_gfx::fonts::GfxMonoLatin24, 2);                     // Draw seconds
     }
   }
 }

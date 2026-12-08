@@ -1,7 +1,7 @@
 /*
   Example animated analogue meters using a ILI9341 TFT LCD screen
 
-  Needs GfxTerm8x16 (also Spleen12x24 if using large scale label)
+  Needs GfxMonoLatin16 (also GfxMonoLatin24 if using large scale label)
 
   Make sure all the display driver and pin connections are correct by
   editing the Hardware.h file in this sketch folder.
@@ -10,6 +10,7 @@
   ###### DON'T FORGET TO UPDATE THE Hardware.h FILE IN THIS SKETCH ######
   #########################################################################
 */
+#include <NICE_Font_GfxMonoLatin24.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -149,11 +150,11 @@ void analogMeter()
       x0 = sx * (100 + tl + 10) + 120;
       y0 = sy * (100 + tl + 10) + 140;
       switch (i / 25) {
-        case -2: nice_gfx::text::center(gfx, "0", x0, y0 - 12, nice_gfx::fonts::GfxTerm8x16, 1); break;
-        case -1: nice_gfx::text::center(gfx, "25", x0, y0 - 9, nice_gfx::fonts::GfxTerm8x16, 1); break;
-        case 0: nice_gfx::text::center(gfx, "50", x0, y0 - 6, nice_gfx::fonts::GfxTerm8x16, 1); break;
-        case 1: nice_gfx::text::center(gfx, "75", x0, y0 - 9, nice_gfx::fonts::GfxTerm8x16, 1); break;
-        case 2: nice_gfx::text::center(gfx, "100", x0, y0 - 12, nice_gfx::fonts::GfxTerm8x16, 1); break;
+        case -2: nice_gfx::text::center(gfx, "0", x0, y0 - 12, nice_gfx::fonts::GfxMonoLatin16, 1); break;
+        case -1: nice_gfx::text::center(gfx, "25", x0, y0 - 9, nice_gfx::fonts::GfxMonoLatin16, 1); break;
+        case 0: nice_gfx::text::center(gfx, "50", x0, y0 - 6, nice_gfx::fonts::GfxMonoLatin16, 1); break;
+        case 1: nice_gfx::text::center(gfx, "75", x0, y0 - 9, nice_gfx::fonts::GfxMonoLatin16, 1); break;
+        case 2: nice_gfx::text::center(gfx, "100", x0, y0 - 12, nice_gfx::fonts::GfxMonoLatin16, 1); break;
       }
     }
 
@@ -166,8 +167,8 @@ void analogMeter()
     if (i < 50) gfx.drawLine(x0, y0, x1, y1, GFX_BLACK);
   }
 
-  nice_gfx::text::draw(gfx, "%RH", 5 + 230 - 40, 119 - 20, nice_gfx::fonts::GfxTerm8x16, 1); // Units at bottom right
-  nice_gfx::text::center(gfx, "%RH", 120, 70, nice_gfx::fonts::Spleen12x24, 1); // Comment out to avoid Spleen12x24
+  nice_gfx::text::draw(gfx, "%RH", 5 + 230 - 40, 119 - 20, nice_gfx::fonts::GfxMonoLatin16, 1); // Units at bottom right
+  nice_gfx::text::center(gfx, "%RH", 120, 70, nice_gfx::fonts::GfxMonoLatin24, 1); // Comment out to avoid GfxMonoLatin24
   gfx.drawRect(5, 3, 230, 119, GFX_BLACK); // Draw bezel line
 
   plotNeedle(0, 0); // Put meter needle at 0
@@ -184,7 +185,7 @@ void plotNeedle(int value, byte ms_delay)
 {
   gfx.setTextColor(GFX_BLACK, GFX_WHITE);
   char buf[8]; dtostrf(value, 4, 0, buf);
-  nice_gfx::text::right(gfx, buf, 40, 119 - 20, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::right(gfx, buf, 40, 119 - 20, nice_gfx::fonts::GfxMonoLatin16, 1);
 
   if (value < -10) value = -10; // Limit value to emulate needle end stops
   if (value > 110) value = 110;
@@ -211,7 +212,7 @@ void plotNeedle(int value, byte ms_delay)
 
     // Re-plot text under needle
     gfx.setTextColor(GFX_BLACK);
-    nice_gfx::text::center(gfx, "%RH", 120, 70, nice_gfx::fonts::Spleen12x24, 1); // // Comment out to avoid Spleen12x24
+    nice_gfx::text::center(gfx, "%RH", 120, 70, nice_gfx::fonts::GfxMonoLatin24, 1); // // Comment out to avoid GfxMonoLatin24
 
     // Store new needle end coords for next erase
     ltx = tx;
@@ -241,7 +242,7 @@ void plotLinear(char *label, int x, int y)
   gfx.drawRect(x, y, w, 155, GFX_GREY);
   gfx.fillRect(x + 2, y + 19, w - 3, 155 - 38, GFX_WHITE);
   gfx.setTextColor(GFX_CYAN, GFX_BLACK);
-  nice_gfx::text::center(gfx, label, x + w / 2, y + 2, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::center(gfx, label, x + w / 2, y + 2, nice_gfx::fonts::GfxMonoLatin16, 1);
 
   for (int i = 0; i < 110; i += 10)
   {
@@ -256,7 +257,7 @@ void plotLinear(char *label, int x, int y)
   gfx.fillTriangle(x + 3, y + 127, x + 3 + 16, y + 127, x + 3, y + 127 - 5, GFX_RED);
   gfx.fillTriangle(x + 3, y + 127, x + 3 + 16, y + 127, x + 3, y + 127 + 5, GFX_RED);
 
-  nice_gfx::text::center(gfx, "---", x + w / 2, y + 155 - 18, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::center(gfx, "---", x + w / 2, y + 155 - 18, nice_gfx::fonts::GfxMonoLatin16, 1);
 }
 
 // #########################################################################
@@ -273,7 +274,7 @@ void plotPointer(void)
   for (int i = 0; i < 6; i++)
   {
     char buf[8]; dtostrf(value[i], 4, 0, buf);
-    nice_gfx::text::right(gfx, buf, i * 40 + 36 - 5, 187 - 27 + 155 - 18, nice_gfx::fonts::GfxTerm8x16, 1);
+    nice_gfx::text::right(gfx, buf, i * 40 + 36 - 5, 187 - 27 + 155 - 18, nice_gfx::fonts::GfxMonoLatin16, 1);
 
     int dx = 3 + 40 * i;
     if (value[i] < 0) value[i] = 0; // Limit value to emulate needle end stops

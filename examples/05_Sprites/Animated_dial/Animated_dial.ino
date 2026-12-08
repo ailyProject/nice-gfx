@@ -25,6 +25,8 @@
 #define DIAL_CENTRE_Y 120
 
 // The meter reading uses a Flash-resident font descriptor.
+#include <NICE_Font_GfxMonoLatin24.h>
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -72,10 +74,10 @@ void setup()   {
 
   gfx.begin();
 
-  gfx.setFont(nice_gfx::fonts::TomThumb4x6);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);
 
 
-  spr.setFont(nice_gfx::fonts::TomThumb4x6);
+  spr.setFont(nice_gfx::fonts::GfxMonoLatin14);
   gfx.setRotation(0);
   gfx.fillScreen(GFX_BLACK);
 
@@ -84,7 +86,7 @@ void setup()   {
   gfx.drawCircle(DIAL_CENTRE_X, DIAL_CENTRE_Y, NEEDLE_RADIUS-NEEDLE_LENGTH, GFX_DARKGREY);
 
   // Load the font and create the Sprite for reporting the value
-  spr.setFont(nice_gfx::fonts::Spleen12x24);
+  spr.setFont(nice_gfx::fonts::GfxMonoLatin24);
   spr_width = spr.textWidth("777"); // 7 is widest numeral in this font
   spr.createSprite(spr_width, spr.fontHeight());
   bg_color = gfx.readPixel(120, 120); // Get colour from dial centre
@@ -98,7 +100,7 @@ void setup()   {
   // Plot the label text
   gfx.setTextColor(GFX_WHITE, bg_color);
   gfx.setTextDatum(MC_DATUM);
-  nice_gfx::text::draw(gfx, "(degrees)", DIAL_CENTRE_X, DIAL_CENTRE_Y + 48, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::draw(gfx, "(degrees)", DIAL_CENTRE_X, DIAL_CENTRE_Y + 48, nice_gfx::fonts::GfxMonoLatin16, 1);
 
   // Define where the needle pivot point is on the TFT before
   // creating the needle so boundary calculation is correct

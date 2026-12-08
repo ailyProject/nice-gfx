@@ -16,6 +16,7 @@
   ###### DON'T FORGET TO UPDATE THE Hardware.h FILE IN THIS SKETCH ######
   #########################################################################
 */
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -57,9 +58,9 @@ void loop()
   myGLCD.fillRect(0, GFX_H - 14, GFX_W - 1, 14, GFX_GREY);
 
   myGLCD.setTextColor(GFX_BLACK, GFX_RED);
-  nice_gfx::text::center(myGLCD, "* GFX_S6D02A1 *", GFX_W / 2, 4, nice_gfx::fonts::TomThumb4x6, 1);
+  nice_gfx::text::center(myGLCD, "* GFX_S6D02A1 *", GFX_W / 2, 4, nice_gfx::fonts::GfxMonoLatin14, 1);
   myGLCD.setTextColor(GFX_YELLOW, GFX_GREY);
-  nice_gfx::text::center(myGLCD, "NICE_GFX", GFX_W / 2, GFX_H - 12, nice_gfx::fonts::TomThumb4x6, 1);
+  nice_gfx::text::center(myGLCD, "NICE_GFX", GFX_W / 2, GFX_H - 12, nice_gfx::fonts::GfxMonoLatin14, 1);
 
   myGLCD.drawRect(0, 14, GFX_W - 1, GFX_H - 28, GFX_BLUE);
 
@@ -73,19 +74,19 @@ void loop()
 
   // Draw sin-, cos- and tan-lines
   myGLCD.setTextColor(GFX_CYAN);
-  nice_gfx::text::draw(myGLCD, "Sin", 5, 15, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::draw(myGLCD, "Sin", 5, 15, nice_gfx::fonts::GfxMonoLatin16, 1);
   for (int i = 1; i < GFX_W - 2; i++)
   {
     myGLCD.drawPixel(i, GFX_H / 2 - 1 + (sin(((i * 2.26) * 3.14) / 180) * 48), GFX_CYAN);
   }
   myGLCD.setTextColor(GFX_RED);
-  nice_gfx::text::draw(myGLCD, "Cos", 5, 30, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::draw(myGLCD, "Cos", 5, 30, nice_gfx::fonts::GfxMonoLatin16, 1);
   for (int i = 1; i < GFX_W - 2; i++)
   {
     myGLCD.drawPixel(i, GFX_H / 2 - 1 + (cos(((i * 2.26) * 3.14) / 180) * 48), GFX_RED);
   }
   myGLCD.setTextColor(GFX_YELLOW);
-  nice_gfx::text::draw(myGLCD, "Tan", 5, 45, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::draw(myGLCD, "Tan", 5, 45, nice_gfx::fonts::GfxMonoLatin16, 1);
   for (int i = 1; i < GFX_W - 2; i++)
   {
     myGLCD.drawPixel(i, GFX_H / 2 - 1 + (tan(((i * 2.26) * 3.14) / 180)), GFX_YELLOW);
@@ -331,14 +332,14 @@ void loop()
   myGLCD.fillRoundRect(20, 20, GFX_W - 40, GFX_H - 60, 6, GFX_RED);
 
   myGLCD.setTextColor(GFX_WHITE, GFX_RED);
-  nice_gfx::text::center(myGLCD, "That's it!", GFX_W / 2 - 1, 23, nice_gfx::fonts::GfxTerm8x16, 1);
-  nice_gfx::text::center(myGLCD, "Restarting in a", GFX_W / 2 - 1, 40, nice_gfx::fonts::GfxTerm8x16, 1);
-  nice_gfx::text::center(myGLCD, "few seconds...", GFX_W / 2 - 1, 57, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::center(myGLCD, "That's it!", GFX_W / 2 - 1, 23, nice_gfx::fonts::GfxMonoLatin16, 1);
+  nice_gfx::text::center(myGLCD, "Restarting in a", GFX_W / 2 - 1, 40, nice_gfx::fonts::GfxMonoLatin16, 1);
+  nice_gfx::text::center(myGLCD, "few seconds...", GFX_W / 2 - 1, 57, nice_gfx::fonts::GfxMonoLatin16, 1);
 
   runTime = millis() - runTime;
   myGLCD.setTextColor(GFX_GREEN, GFX_BLUE);
-  nice_gfx::text::center(myGLCD, "Draw time: (msecs)", GFX_W / 2, GFX_H - 34, nice_gfx::fonts::GfxTerm8x16, 1);
-  nice_gfx::text::number(myGLCD, runTime - 11 * DELAY, GFX_W / 2 - 20, GFX_H - 17, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::center(myGLCD, "Draw time: (msecs)", GFX_W / 2, GFX_H - 34, nice_gfx::fonts::GfxMonoLatin16, 1);
+  nice_gfx::text::number(myGLCD, runTime - 11 * DELAY, GFX_W / 2 - 20, GFX_H - 17, nice_gfx::fonts::GfxMonoLatin16, 1);
   delay (5000);
 }
 

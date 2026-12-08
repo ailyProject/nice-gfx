@@ -72,7 +72,7 @@ void loop() {
   graph1.drawFastVLine(127,60-graphVal,2,GFX_YELLOW); // draw 2 pixel point on graph
 
   // Draw number in stext1 sprite at 31,63 (bottom right datum set)
-  nice_gfx::text::number(stext1, graphVal, 31, 63, nice_gfx::fonts::GfxTerm8x16, 1); // plot value in GfxTerm8x16
+  nice_gfx::text::number(stext1, graphVal, 31, 63, nice_gfx::fonts::GfxMonoLatin16, 1); // plot value in GfxMonoLatin16
 
   // Push the sprites onto the TFT at specified coordinates
   graph1.pushSprite(0, 0);
@@ -111,7 +111,7 @@ void loop() {
   if (tcount <=0)
   { // If we have scrolled 40 pixels the redraw text
     tcount = 40;
-    nice_gfx::text::draw(stext2, "Hello World", 6, 0, nice_gfx::fonts::GfxTerm8x16, 1); // draw at 6,0 in sprite, GfxTerm8x16
+    nice_gfx::text::draw(stext2, "Hello World", 6, 0, nice_gfx::fonts::GfxMonoLatin16, 1); // draw at 6,0 in sprite, GfxMonoLatin16
   }
 
 } // Loop back and do it all again

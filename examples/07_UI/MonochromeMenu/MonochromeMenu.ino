@@ -20,9 +20,9 @@ void drawMenu() {
   screen.setTextColor(GFX_WHITE,GFX_BLACK);
   screen.drawString(confirmed?"Selected":"Menu",2,0);
   for(uint8_t i=0;i<3;++i){
-    const int y=16+int(i)*15;
+    const int y=(1+int(i))*screen.fontHeight();
     const uint16_t background=i==selected?GFX_WHITE:GFX_BLACK;
-    screen.fillRect(0,y,128,14,background);
+    screen.fillRect(0,y,128,screen.fontHeight(),background);
     screen.setTextColor(i==selected?GFX_BLACK:GFX_WHITE,background);
     screen.drawString(items[i],3,y);
   }
@@ -33,7 +33,6 @@ void setup() {
   const int pins[]={kPrevious,kNext,kConfirm};
   for(int pin : pins)if(pin>=0)pinMode(pin,INPUT_PULLUP);
   ready=screen.begin();if(!ready)return;
-  screen.setFont(nice_gfx::fonts::Fixed6x13);
 }
 void loop() {
   if(!ready)return;

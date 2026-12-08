@@ -2,13 +2,15 @@
  An example analogue meter using a ST7735 TFT LCD screen
 
  This example uses the hardware SPI only
- Needs GfxTerm8x16 (also Spleen12x24 if using large scale label)
+ Needs GfxMonoLatin16 (also GfxMonoLatin24 if using large scale label)
 
  Variable-size meter example by Bodmer
 */
 
 // Define meter size
 #define M_SIZE 0.667
+#include <NICE_Font_GfxMonoLatin24.h>
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -127,11 +129,11 @@ void analogMeter()
       x0 = sx * (M_SIZE*100 + tl + 10) + M_SIZE*120;
       y0 = sy * (M_SIZE*100 + tl + 10) + M_SIZE*150;
       switch (i / 25) {
-        case -2: nice_gfx::text::center(gfx, "0", x0+4, y0-4, nice_gfx::fonts::TomThumb4x6, 1); break;
-        case -1: nice_gfx::text::center(gfx, "25", x0+2, y0, nice_gfx::fonts::TomThumb4x6, 1); break;
-        case 0: nice_gfx::text::center(gfx, "50", x0, y0, nice_gfx::fonts::TomThumb4x6, 1); break;
-        case 1: nice_gfx::text::center(gfx, "75", x0, y0, nice_gfx::fonts::TomThumb4x6, 1); break;
-        case 2: nice_gfx::text::center(gfx, "100", x0-2, y0-4, nice_gfx::fonts::TomThumb4x6, 1); break;
+        case -2: nice_gfx::text::center(gfx, "0", x0+4, y0-4, nice_gfx::fonts::GfxMonoLatin14, 1); break;
+        case -1: nice_gfx::text::center(gfx, "25", x0+2, y0, nice_gfx::fonts::GfxMonoLatin14, 1); break;
+        case 0: nice_gfx::text::center(gfx, "50", x0, y0, nice_gfx::fonts::GfxMonoLatin14, 1); break;
+        case 1: nice_gfx::text::center(gfx, "75", x0, y0, nice_gfx::fonts::GfxMonoLatin14, 1); break;
+        case 2: nice_gfx::text::center(gfx, "100", x0-2, y0-4, nice_gfx::fonts::GfxMonoLatin14, 1); break;
       }
     }
 
@@ -144,8 +146,8 @@ void analogMeter()
     if (i < 50) gfx.drawLine(x0, y0, x1, y1, GFX_BLACK);
   }
 
-  nice_gfx::text::draw(gfx, "%RH", M_SIZE*(3 + 230 - 40), M_SIZE*(119 - 20), nice_gfx::fonts::GfxTerm8x16, 1); // Units at bottom right
-  nice_gfx::text::center(gfx, "%RH", M_SIZE*120, M_SIZE*75, nice_gfx::fonts::Spleen12x24, 1); // Comment out to avoid Spleen12x24
+  nice_gfx::text::draw(gfx, "%RH", M_SIZE*(3 + 230 - 40), M_SIZE*(119 - 20), nice_gfx::fonts::GfxMonoLatin16, 1); // Units at bottom right
+  nice_gfx::text::center(gfx, "%RH", M_SIZE*120, M_SIZE*75, nice_gfx::fonts::GfxMonoLatin24, 1); // Comment out to avoid GfxMonoLatin24
   gfx.drawRect(1, M_SIZE*3, M_SIZE*236, M_SIZE*126, GFX_BLACK); // Draw bezel line
 
   plotNeedle(0, 0); // Put meter needle at 0
@@ -162,7 +164,7 @@ void plotNeedle(int value, byte ms_delay)
 {
   gfx.setTextColor(GFX_BLACK, GFX_WHITE);
   char buf[8]; dtostrf(value, 4, 0, buf);
-  nice_gfx::text::right(gfx, buf, 33, M_SIZE*(119 - 20), nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::right(gfx, buf, 33, M_SIZE*(119 - 20), nice_gfx::fonts::GfxMonoLatin16, 1);
 
   if (value < -10) value = -10; // Limit value to emulate needle end stops
   if (value > 110) value = 110;
@@ -189,7 +191,7 @@ void plotNeedle(int value, byte ms_delay)
 
     // Re-plot text under needle
     gfx.setTextColor(GFX_BLACK, GFX_WHITE);
-    nice_gfx::text::center(gfx, "%RH", M_SIZE*120, M_SIZE*75, nice_gfx::fonts::Spleen12x24, 1); // // Comment out to avoid Spleen12x24
+    nice_gfx::text::center(gfx, "%RH", M_SIZE*120, M_SIZE*75, nice_gfx::fonts::GfxMonoLatin24, 1); // // Comment out to avoid GfxMonoLatin24
 
     // Store new needle end coords for next erase
     ltx = tx;

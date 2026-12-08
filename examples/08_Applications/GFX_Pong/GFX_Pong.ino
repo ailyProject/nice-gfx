@@ -9,6 +9,7 @@
 #define BLACK 0x0000
 #define WHITE 0xFFFF
 #define GREY  0x5AEB
+#include <NICE_Font_GfxMonoLatin24.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -102,7 +103,7 @@ void initgame() {
 
   gfx.setTextDatum(TC_DATUM);
   gfx.setTextColor(WHITE,GREY);
-  nice_gfx::text::draw(gfx, "NICE_GFX example", w/2, h-26, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::draw(gfx, "NICE_GFX example", w/2, h-26, nice_gfx::fonts::GfxMonoLatin24, 1);
 }
 
 void midline() {

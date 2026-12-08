@@ -21,6 +21,7 @@
 // in a fixed position can be relocated anywhere on the screen. (see plotBox() below). This
 // makes it easier to reposition groups of graphical objects (for example GUI buttons) that have
 // fixed relative positions.
+#include <NICE_Font_GfxMonoLatin24.h>
 
 #include <SPI.h>
 #include <NICE_GFX.h>
@@ -99,7 +100,7 @@ void drawX(void)
 
   gfx.setTextDatum(MC_DATUM);
   gfx.setTextColor(GFX_WHITE, gfx.color565(25,25,25));
-  nice_gfx::text::draw(gfx, "Hello World!", gfx.width()/2, gfx.height()/2, nice_gfx::fonts::Spleen12x24, 1); // Spleen12x24
+  nice_gfx::text::draw(gfx, "Hello World!", gfx.width()/2, gfx.height()/2, nice_gfx::fonts::GfxMonoLatin24, 1); // GfxMonoLatin24
 }
 
 void plotBox(void)
@@ -111,5 +112,5 @@ void plotBox(void)
   gfx.drawRect(0,0, 40,40, GFX_BLUE);
   gfx.setTextDatum(MC_DATUM);
   gfx.setTextColor(GFX_WHITE);
-  nice_gfx::text::number(gfx, random(100), 20, 23, nice_gfx::fonts::Spleen12x24, 1); // Number in Spleen12x24
+  nice_gfx::text::number(gfx, random(100), 20, 23, nice_gfx::fonts::GfxMonoLatin24, 1); // Number in GfxMonoLatin24
 }

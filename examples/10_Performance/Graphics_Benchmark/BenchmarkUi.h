@@ -4,7 +4,7 @@
 #pragma once
 
 #include <UI/View.h>
-#include <Fonts/Fixed6x13.h>
+#include <Fonts/GfxMonoLatin16.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -50,7 +50,7 @@ inline Style style(uint16_t background = Panel, uint16_t color = 0xffff) {
   s.disabledColor = 0x4208;
   s.radius = 5;
   s.fontSize = 1;
-  s.font = &nice_gfx::fonts::Fixed6x13;
+  s.font = &nice_gfx::fonts::GfxMonoLatin16;
   s.trackSize = 5;
   s.thumbWidth = s.thumbHeight = 16;
   s.thumbRadius = 8;

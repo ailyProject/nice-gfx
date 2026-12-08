@@ -12,6 +12,8 @@
   ###### DON'T FORGET TO UPDATE THE Hardware.h FILE IN THIS SKETCH ######
   #########################################################################
 */
+#include <NICE_Font_GfxMonoLatin24.h>
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -29,7 +31,7 @@ unsigned int colour = red << 11;
 
 void setup(void) {
   gfx.begin();
-  gfx.setFont(nice_gfx::fonts::TomThumb4x6);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);
   gfx.setRotation(1);
   gfx.fillScreen(GFX_BLACK);
 
@@ -91,23 +93,23 @@ void loop() {
       colour = red << 11 | green << 5 | blue;
     }
 
-    // The TomThumb4x6 bitmap font still works as before
+    // The GfxMonoLatin14 bitmap font still works as before
     gfx.setTextColor(GFX_BLACK);
     gfx.setCursor (12, 5);
-    gfx.print("TomThumb4x6 font");
+    gfx.print("GfxMonoLatin14 font");
 
     // The new larger fonts do not use the .setCursor call, coords are embedded
     gfx.setTextColor(GFX_BLACK, GFX_BLACK); // Do not plot the background colour
 
     // Overlay the black text on top of the rainbow plot (the advantage of not drawing the background colour!)
-    nice_gfx::text::center(gfx, "GfxTerm8x16", 80, 14, nice_gfx::fonts::GfxTerm8x16, 1); // Draw text centre at position 80, 12 using GfxTerm8x16
+    nice_gfx::text::center(gfx, "GfxMonoLatin16", 80, 14, nice_gfx::fonts::GfxMonoLatin16, 1); // Draw text centre at position 80, 12 using GfxMonoLatin16
 
 
-    nice_gfx::text::center(gfx, "Spleen12x24", 80, 30, nice_gfx::fonts::Spleen12x24, 1); // Draw text centre at position 80, 24 using Spleen12x24
+    nice_gfx::text::center(gfx, "GfxMonoLatin24", 80, 30, nice_gfx::fonts::GfxMonoLatin24, 1); // Draw text centre at position 80, 24 using GfxMonoLatin24
 
-    nice_gfx::text::center(gfx, "12.34", 80, 54, nice_gfx::fonts::Spleen12x24, 2); // Draw text centre at position 80, 24 using Spleen12x24 at 2x
+    nice_gfx::text::center(gfx, "12.34", 80, 54, nice_gfx::fonts::GfxMonoLatin24, 2); // Draw text centre at position 80, 24 using GfxMonoLatin24 at 2x
 
-    nice_gfx::text::center(gfx, "12.34 is in Spleen12x24 at 2x", 80, 92, nice_gfx::fonts::GfxTerm8x16, 1); // Draw text centre at position 80, 90 using GfxTerm8x16
+    nice_gfx::text::center(gfx, "12.34 is in GfxMonoLatin24 at 2x", 80, 92, nice_gfx::fonts::GfxMonoLatin16, 1); // Draw text centre at position 80, 90 using GfxMonoLatin16
 
     // Note the x position is the top left of the font!
 
@@ -116,7 +118,7 @@ void loop() {
     int precision = 3;  // Number of digits after decimal point
     int xpos = 50;      // x position
     int ypos = 110;     // y position
-    const nice_gfx::MonoFont *font = &nice_gfx::fonts::GfxTerm8x16;
+    const nice_gfx::MonoFont *font = &nice_gfx::fonts::GfxMonoLatin16;
   uint8_t fontScale = 1;       // Select the font descriptor explicitly with setFont().
     xpos += nice_gfx::text::decimal(gfx, pi, precision, xpos, ypos, *font, fontScale); // Draw rounded number and return new xpos delta for next print position
     nice_gfx::text::draw(gfx, " is pi", xpos, ypos, *font, fontScale); // Continue printing from new x position

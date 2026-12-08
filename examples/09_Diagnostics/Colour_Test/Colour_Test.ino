@@ -45,6 +45,7 @@
     gfx.invertDisplay( invert ); // Where invert is true or false
 
 */
+#include <NICE_Font_GfxMonoLatin24.h>
 
 #include <SPI.h>
 
@@ -60,8 +61,8 @@ void setup(void) {
   gfx.fillScreen(GFX_BLACK);
   gfx.drawRect(0, 0, gfx.width(), gfx.height(), GFX_GREEN);
 
-  // Set "cursor" at top left corner of display (0,0) and select Spleen12x24
-  nice_gfx::text::cursor(gfx, 0, 4, nice_gfx::fonts::Spleen12x24, 1);
+  // Set "cursor" at top left corner of display (0,0) and select GfxMonoLatin24
+  nice_gfx::text::cursor(gfx, 0, 4, nice_gfx::fonts::GfxMonoLatin24, 1);
 
   // Set the font colour to be white with a black background
   gfx.setTextColor(GFX_WHITE);
@@ -90,7 +91,7 @@ void loop() {
   gfx.fillScreen(GFX_BLACK);
   gfx.drawRect(0, 0, gfx.width(), gfx.height(), GFX_GREEN);
 
-  nice_gfx::text::cursor(gfx, 0, 4, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::cursor(gfx, 0, 4, nice_gfx::fonts::GfxMonoLatin24, 1);
 
   gfx.setTextColor(GFX_WHITE);
   gfx.println(" Invert OFF\n");
@@ -115,7 +116,7 @@ void loop() {
   gfx.fillScreen(GFX_BLACK);
   gfx.drawRect(0, 0, gfx.width(), gfx.height(), GFX_GREEN);
 
-  nice_gfx::text::cursor(gfx, 0, 4, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::cursor(gfx, 0, 4, nice_gfx::fonts::GfxMonoLatin24, 1);
 
   gfx.setTextColor(GFX_WHITE);
   gfx.println(" Invert ON\n");

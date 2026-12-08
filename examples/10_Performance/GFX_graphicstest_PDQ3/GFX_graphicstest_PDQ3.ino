@@ -1,7 +1,7 @@
 /*
  Adapted from the Adafruit and Xark's PDQ graphicstest sketch.
 
- This sketch uses the TomThumb4x6 bitmap font only.
+ This sketch uses the GfxMonoLatin14 bitmap font only.
 
  Make sure all the display driver and pin connections are correct by
  editing the Hardware.h file in this sketch folder.
@@ -13,6 +13,7 @@
  ###### DON'T FORGET TO UPDATE THE Hardware.h FILE IN THIS SKETCH ######
  #########################################################################
  */
+#include <NICE_Font_GfxMonoLatin14.h>
 
 
 #include <NICE_GFX.h> // Hardware-specific library
@@ -34,7 +35,7 @@ void setup()
   Serial.println(F("TFT 1.8\" SPI TFT Test!     ")); 
  
   gfx.begin();
-  gfx.setFont(nice_gfx::fonts::TomThumb4x6);            // initialize LCD
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);            // initialize LCD
 }
 
 // NOTE: This demo should run, but may look odd on 128x128 LCD (vs 128x160)

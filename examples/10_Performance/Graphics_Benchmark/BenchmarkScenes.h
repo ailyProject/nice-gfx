@@ -1,4 +1,5 @@
 #pragma once
+#include <Fonts/GfxMonoLatin16.h>
 #include <Graphics/Sprite.h>
 #include <Fonts/Builtin.h>
 #include <algorithm>
@@ -14,14 +15,14 @@ static const char *const sceneNames[] = {
 };
 static const uint16_t colors[] = {GFX_CYAN, GFX_ORANGE, GFX_MAGENTA, GFX_GREEN, GFX_YELLOW, GFX_SKYBLUE};
 
-// The compact Latin fonts contain printable ASCII. Add a tiny original degree
-// glyph so the UTF-8 sample also exercises the public font fallback mechanism.
+// Restrict the primary face to printable ASCII so the degree sign exercises fallback.
 inline const nice_gfx::MonoFont &temperatureFont() {
   static const uint16_t index[] PROGMEM = {0x00b0};
   static const uint8_t bitmap[] PROGMEM = {0x00,0x30,0x48,0x48,0x30,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00};
   static const nice_gfx::MonoFont symbol = {bitmap, index, 1, 6, 13, 11, nullptr, 1};
   static const nice_gfx::MonoFont font = [] {
-    nice_gfx::MonoFont result = nice_gfx::fonts::GfxSansLatin16;
+    nice_gfx::MonoFont result = nice_gfx::fonts::GfxMonoLatin16;
+    result.count = 95;
     result.fallback = &symbol;
     return result;
   }();
@@ -63,7 +64,7 @@ inline uint64_t drawScene(NICE_GFX &target, Scene scene, int w, int h, uint32_t 
                            frame%360, frame%360+140, GFX_WHITE, GFX_BLACK, true);
       break;
     case Text: {
-      target.setFont(nice_gfx::fonts::Fixed6x13);
+      target.setFont(nice_gfx::fonts::GfxMonoLatin16);
       target.setTextSize(1);
       for (int y = 2; y + 13 < h - 28; y += 17) {
         char line[48];
@@ -94,7 +95,7 @@ inline bool createAnimation(GFX_Sprite &sprite, int w, int h) {
   sprite.setAttribute(PSRAM_ENABLE, false);
   for (int sw = std::min(w, 192), sh = std::min(h, 120); sw >= 64 && sh >= 48; sw /= 2, sh /= 2) {
     if (sprite.createSprite(sw, sh)) {
-      sprite.setFont(nice_gfx::fonts::Fixed6x13);
+      sprite.setFont(nice_gfx::fonts::GfxMonoLatin16);
       return true;
     }
   }

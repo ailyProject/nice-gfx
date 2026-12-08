@@ -13,6 +13,8 @@
   ######           TO SELECT THE FONTS AND PINS YOU USE              ######
   #########################################################################
  */
+#include <NICE_Font_GfxMonoLatin24.h>
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <SPI.h>
 
@@ -44,19 +46,19 @@ void loop() {
 
     rainbow_fill(); // Fill the screen with rainbow colours
 
-    // The TomThumb4x6 bitmap font still works as before
+    // The GfxMonoLatin14 bitmap font still works as before
     gfx.setTextColor(GFX_BLACK); // Background is not defined so it is transparent
     gfx.setCursor (100, 5);
-    nice_gfx::text::select(gfx, nice_gfx::fonts::TomThumb4x6, 1);        // Select the font descriptor explicitly with setFont().
-    gfx.print("TomThumb4x6 font");
+    nice_gfx::text::select(gfx, nice_gfx::fonts::GfxMonoLatin14, 1);        // Select the font descriptor explicitly with setFont().
+    gfx.print("GfxMonoLatin14 font");
 
     // The new larger fonts do not need to use the .setCursor call, coords are embedded
     gfx.setTextColor(GFX_BLACK); // Do not plot the background colour
     // Overlay the black text on top of the rainbow plot (the advantage of not drawing the background colour!)
-    nice_gfx::text::center(gfx, "GfxTerm8x16", 160, 14, nice_gfx::fonts::GfxTerm8x16, 1); // Draw text centre at position 120, 14 using GfxTerm8x16
-    nice_gfx::text::center(gfx, "Spleen12x24", 160, 30, nice_gfx::fonts::Spleen12x24, 1); // Draw text centre at position 120, 30 using Spleen12x24
-    nice_gfx::text::center(gfx, "12.34", 160, 54, nice_gfx::fonts::Spleen12x24, 2);       // Draw text centre at position 120, 54 using Spleen12x24 at 2x
-    nice_gfx::text::center(gfx, "12.34 is in Spleen12x24 at 2x", 160, 92, nice_gfx::fonts::GfxTerm8x16, 1); // Draw text centre at position 120, 92 using GfxTerm8x16
+    nice_gfx::text::center(gfx, "GfxMonoLatin16", 160, 14, nice_gfx::fonts::GfxMonoLatin16, 1); // Draw text centre at position 120, 14 using GfxMonoLatin16
+    nice_gfx::text::center(gfx, "GfxMonoLatin24", 160, 30, nice_gfx::fonts::GfxMonoLatin24, 1); // Draw text centre at position 120, 30 using GfxMonoLatin24
+    nice_gfx::text::center(gfx, "12.34", 160, 54, nice_gfx::fonts::GfxMonoLatin24, 2);       // Draw text centre at position 120, 54 using GfxMonoLatin24 at 2x
+    nice_gfx::text::center(gfx, "12.34 is in GfxMonoLatin24 at 2x", 160, 92, nice_gfx::fonts::GfxMonoLatin16, 1); // Draw text centre at position 120, 92 using GfxMonoLatin16
     // Note the x, y position is the top left corner of the first character printed!
 
     // draw a floating point number
@@ -64,7 +66,7 @@ void loop() {
     int precision = 3;  // Number of digits after decimal point
     int xpos = 130;     // x position
     int ypos = 110;     // y position
-    const nice_gfx::MonoFont *font = &nice_gfx::fonts::GfxTerm8x16;
+    const nice_gfx::MonoFont *font = &nice_gfx::fonts::GfxMonoLatin16;
   uint8_t fontScale = 1;       // font number 2
     xpos += nice_gfx::text::decimal(gfx, pi, precision, xpos, ypos, *font, fontScale); // Draw rounded number and return new xpos delta for next print position
     nice_gfx::text::draw(gfx, " is pi", xpos, ypos, *font, fontScale);             // Continue printing from new x position
@@ -72,14 +74,14 @@ void loop() {
     gfx.setTextSize(1);           // We are using a text size multiplier of 1
 
     gfx.setTextColor(GFX_BLACK);  // Set text colour to black, no background (so transparent)
-    nice_gfx::text::cursor(gfx, 76, 150, nice_gfx::fonts::Spleen12x24, 1);    // Set cursor to x = 76, y = 150 and use Spleen12x24
+    nice_gfx::text::cursor(gfx, 76, 150, nice_gfx::fonts::GfxMonoLatin24, 1);    // Set cursor to x = 76, y = 150 and use GfxMonoLatin24
     gfx.println("Transparent...");  // As we use println, the cursor moves to the next line
 
     gfx.setCursor(70, 175);    // Set cursor to x = 70, y = 175
     gfx.setTextColor(GFX_WHITE, GFX_BLACK);  // Set text colour to white and background to black
     gfx.println("White on black");
 
-    nice_gfx::text::select(gfx, nice_gfx::fonts::Spleen12x24, 1);        // Select Spleen12x24 without moving cursor
+    nice_gfx::text::select(gfx, nice_gfx::fonts::GfxMonoLatin24, 1);        // Select GfxMonoLatin24 without moving cursor
     gfx.setCursor(00, 210);    // Set cursor to x = 90, y = 210 without changing the font
     gfx.setTextColor(GFX_WHITE);
     
@@ -88,15 +90,15 @@ void loop() {
     gfx.println(48879, HEX);  // print and move cursor to next line
 
     gfx.setTextColor(GFX_GREEN, GFX_BLACK); // This time we will use green text on a black background
-    nice_gfx::text::select(gfx, nice_gfx::fonts::GfxTerm8x16, 1); // Select GfxTerm8x16
+    nice_gfx::text::select(gfx, nice_gfx::fonts::GfxMonoLatin16, 1); // Select GfxMonoLatin16
     //Text will wrap to the next line if needed, by luck it breaks the lines at a space..
     gfx.println(" Ode to a Small Lump of Green Putty I Found in My Armpit One Midsummer Morning ");
 
-    nice_gfx::text::center(gfx, "34.56", 160, 300, nice_gfx::fonts::Spleen12x24, 2);       // Draw text centre at position 120, 54 using Spleen12x24 at 2x
-    nice_gfx::text::center(gfx, "34.56 is in Spleen12x24 at 2x", 160, 350, nice_gfx::fonts::GfxTerm8x16, 1); // Draw text centre at position 120, 92 using GfxTerm8x16
+    nice_gfx::text::center(gfx, "34.56", 160, 300, nice_gfx::fonts::GfxMonoLatin24, 2);       // Draw text centre at position 120, 54 using GfxMonoLatin24 at 2x
+    nice_gfx::text::center(gfx, "34.56 is in GfxMonoLatin24 at 2x", 160, 350, nice_gfx::fonts::GfxMonoLatin16, 1); // Draw text centre at position 120, 92 using GfxMonoLatin16
 
-    nice_gfx::text::center(gfx, "78.90", 160, 370, nice_gfx::fonts::Spleen12x24, 3);       // Draw text centre at position 120, 54 using Spleen12x24 at 2x
-    nice_gfx::text::center(gfx, "78.90 is in Spleen12x24 at 3x", 160, 450, nice_gfx::fonts::GfxTerm8x16, 1); // Draw text centre at position 120, 92 using GfxTerm8x16
+    nice_gfx::text::center(gfx, "78.90", 160, 370, nice_gfx::fonts::GfxMonoLatin24, 3);       // Draw text centre at position 120, 54 using GfxMonoLatin24 at 2x
+    nice_gfx::text::center(gfx, "78.90 is in GfxMonoLatin24 at 3x", 160, 450, nice_gfx::fonts::GfxMonoLatin16, 1); // Draw text centre at position 120, 92 using GfxMonoLatin16
   }
 }
 

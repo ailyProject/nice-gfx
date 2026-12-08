@@ -61,7 +61,7 @@ template<class Canvas> void pattern(Canvas &c) {
   c.fillRoundRect(130,140,80,48,8,GFX_ORANGE);
   c.fillRectVGradient(15,145,80,35,GFX_RED,GFX_BLUE);
   c.drawSmoothCircle(230,140,18,GFX_WHITE,GFX_NAVY);
-  c.setFont(nice_gfx::fonts::Fixed6x13);
+  c.setFont(nice_gfx::fonts::GfxMonoLatin16);
   c.setTextColor(GFX_WHITE,GFX_NAVY);
   c.drawString("Wio 0123456789",12,200);
 }
@@ -185,7 +185,6 @@ void runValidation() {
   if(gfx.lastError()!=Status::Ok)return;
   rotations(); images(); sprites(); soak();
   gfx.setRotation(3);gfx.fillScreen(failures?GFX_RED:GFX_DARKGREEN);
-  gfx.setFont(nice_gfx::fonts::Fixed6x13);gfx.setTextColor(GFX_WHITE);
   gfx.drawString(failures?"VALIDATION FAILED":"VALIDATION PASSED",30,80);
   Serial.print("VALIDATE_DONE checks=");Serial.print(checks);
   Serial.print(" failures=");Serial.println(failures);

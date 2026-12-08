@@ -23,7 +23,7 @@ void setup(void) {
   gfx.setRotation(3);
   gfx.fillScreen((0xFFFF));
 
-  nice_gfx::text::cursor(gfx, 20, 0, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::cursor(gfx, 20, 0, nice_gfx::fonts::GfxMonoLatin16, 1);
   gfx.setTextColor(GFX_BLACK, GFX_WHITE);  gfx.setTextSize(1);
   gfx.println("calibration run");
 
@@ -69,9 +69,9 @@ void loop() {
 
   if (gfx.getTouch(&x, &y)) {
 
-    nice_gfx::text::cursor(gfx, 5, 5, nice_gfx::fonts::GfxTerm8x16, 1);
+    nice_gfx::text::cursor(gfx, 5, 5, nice_gfx::fonts::GfxMonoLatin16, 1);
     gfx.printf("x: %i     ", x);
-    nice_gfx::text::cursor(gfx, 5, 20, nice_gfx::fonts::GfxTerm8x16, 1);
+    nice_gfx::text::cursor(gfx, 5, 20, nice_gfx::fonts::GfxMonoLatin16, 1);
     gfx.printf("y: %i    ", y);
 
     gfx.drawPixel(x, y, color);

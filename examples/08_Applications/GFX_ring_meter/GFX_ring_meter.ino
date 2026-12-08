@@ -2,7 +2,7 @@
  An example showing 'ring' analogue meter on a TFT
  colour screen
 
- Needs Fonts 2, 4 and 7 (also Spleen12x24 at 2x if using a large size meter)
+ Needs Fonts 2, 4 and 7 (also GfxMonoLatin24 at 2x if using a large size meter)
  */
 
 // Meter colour schemes
@@ -14,6 +14,8 @@
 #define RED2GREEN 5
 
 #define GFX_GREY 0x2104 // Dark grey 16-bit colour
+#include <NICE_Font_GfxMonoLatin24.h>
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include "Alert.h" // Out of range alert icon
 
@@ -34,7 +36,7 @@ int8_t ramp = 1;
 void setup(void) {
   gfx.begin();
 
-  gfx.setFont(nice_gfx::fonts::TomThumb4x6);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);
   //Serial.begin(9600);
   gfx.setRotation(1);
 
@@ -164,21 +166,21 @@ int ringMeter(int value, int vmin, int vmax, int x, int y, int r, const char *un
   // Uncomment next line to set the text colour to the last segment value!
   gfx.setTextColor(colour, GFX_BLACK);
   gfx.setTextDatum(MC_DATUM);
-  // Print value, if the meter is large then use big Spleen12x24 at 3x, othewise use 4
+  // Print value, if the meter is large then use big GfxMonoLatin24 at 3x, othewise use 4
   if (r > 84) {
     gfx.setTextPadding(55*3); // Allow for 3 digits each 55 pixels wide
-    nice_gfx::text::draw(gfx, buf, x, y, nice_gfx::fonts::Spleen12x24, 3); // Value in middle
+    nice_gfx::text::draw(gfx, buf, x, y, nice_gfx::fonts::GfxMonoLatin24, 3); // Value in middle
   }
   else {
     gfx.setTextPadding(3 * 14); // Allow for 3 digits each 14 pixels wide
-    nice_gfx::text::draw(gfx, buf, x, y, nice_gfx::fonts::Spleen12x24, 1); // Value in middle
+    nice_gfx::text::draw(gfx, buf, x, y, nice_gfx::fonts::GfxMonoLatin24, 1); // Value in middle
   }
   gfx.setTextSize(1);
   gfx.setTextPadding(0);
-  // Print units, if the meter is large then use big Spleen12x24, othewise use 2
+  // Print units, if the meter is large then use big GfxMonoLatin24, othewise use 2
   gfx.setTextColor(GFX_WHITE, GFX_BLACK);
-  if (r > 84) nice_gfx::text::draw(gfx, units, x, y + 60, nice_gfx::fonts::Spleen12x24, 1); // Units display
-  else nice_gfx::text::draw(gfx, units, x, y + 15, nice_gfx::fonts::GfxTerm8x16, 1); // Units display
+  if (r > 84) nice_gfx::text::draw(gfx, units, x, y + 60, nice_gfx::fonts::GfxMonoLatin24, 1); // Units display
+  else nice_gfx::text::draw(gfx, units, x, y + 15, nice_gfx::fonts::GfxMonoLatin16, 1); // Units display
 
   // Calculate and return right hand side x coordinate
   return x + r;

@@ -41,6 +41,7 @@
 
 // Pause in milliseconds to set scroll speed
 #define WAIT 0
+#include <NICE_Font_GfxMonoLatin24.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -114,7 +115,7 @@ void build_banner(String msg, int xpos)
 
   // Now print text on top of the graphics
   img.setTextSize(1);           // Font size scaling is x1
-  nice_gfx::text::select(img, nice_gfx::fonts::Spleen12x24, 1);           // Spleen12x24 selected
+  nice_gfx::text::select(img, nice_gfx::fonts::GfxMonoLatin24, 1);           // GfxMonoLatin24 selected
   img.setTextColor(GFX_BLACK);  // Black text, no background colour
   img.setTextWrap(false);       // Turn of wrap so we can print past end of sprite
 
@@ -143,7 +144,7 @@ void numberBox(int num, int x, int y)
 
   // Set the font parameters
   img.setTextSize(1);           // Font size scaling is x1
-  img.setFont(nice_gfx::fonts::Spleen12x24); // Fixed-width large numerals
+  img.setFont(nice_gfx::fonts::GfxMonoLatin24); // Fixed-width large numerals
   img.setTextColor(GFX_WHITE);  // White text, no background colour
 
   // Set text coordinate datum to middle centre

@@ -40,8 +40,8 @@ uint16_t *gfxPtr; // Pointer to start of graphics sprite memory area
 void setup() {
   Serial.begin(115200);
   screen.begin();
-  gfx.setFont(nice_gfx::fonts::GfxTerm8x16);
-  fb.setFont(nice_gfx::fonts::GfxTerm8x16);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin16);
+  fb.setFont(nice_gfx::fonts::GfxMonoLatin16);
   screen.fillScreen(GFX_BLACK);
 
   screen.setRotation(1);
@@ -87,7 +87,7 @@ uint32_t tnow = millis();
   //fb.setBitmapColor(GFX_WHITE, GFX_BLUE );
   fb.pushSprite(120, 0);     // Plot frame buffer onto the TFT screen
 
-  nice_gfx::text::draw(fb, "Hello", 30, 20, nice_gfx::fonts::GfxTerm8x16, 1); // Plot hello in frame buffer
+  nice_gfx::text::draw(fb, "Hello", 30, 20, nice_gfx::fonts::GfxMonoLatin16, 1); // Plot hello in frame buffer
   //fb.setBitmapColor(GFX_BLACK, GFX_GREEN);
   fb.pushSprite(60, 0);      // Plot frame buffer in middle of other two
 
@@ -112,7 +112,7 @@ void drawGraphics(void)
   if ( radius > 25 ) grow = false;
   if ( radius <  1 ) grow = true;
 
-  nice_gfx::text::draw(gfx, "World", 30, 40, nice_gfx::fonts::GfxTerm8x16, 1);   // Plot hello in frame buffer
+  nice_gfx::text::draw(gfx, "World", 30, 40, nice_gfx::fonts::GfxMonoLatin16, 1);   // Plot hello in frame buffer
 }
 
 //==========================================================================================

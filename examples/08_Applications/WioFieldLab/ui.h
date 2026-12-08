@@ -4,6 +4,8 @@
 #define NICE_GFX_UI_HEADER <UI/View.h>
 #endif
 #ifndef NICE_GFX_FONTS_HEADER
+#include <Fonts/GfxMonoLatin16.h>
+#include <NICE_Font_GfxMonoLatin14.h>
 #define NICE_GFX_FONTS_HEADER <Fonts/Builtin.h>
 #endif
 #include NICE_GFX_UI_HEADER
@@ -1109,8 +1111,8 @@ inline const nice_gfx::htmlui::ProjectDesc &project() {
   #if !defined(NICE_GFX_MONO_FALLBACK_VERSION) || NICE_GFX_MONO_FALLBACK_VERSION < 1
   #error "Font fallback requires the updated NICE_GFX runtime; export the complete Arduino project."
   #endif
-  static const nice_gfx::MonoFont font_fallback_ProFont6x12 = nice_gfx::detail::withMonoFallback(&nice_gfx::fonts::ProFont6x12, &font_subset_UnifontCN16);
-  static const nice_gfx::MonoFont font_fallback_GfxTermBold8x16 = nice_gfx::detail::withMonoFallback(&nice_gfx::fonts::GfxTermBold8x16, &font_subset_UnifontCN16);
+  static const nice_gfx::MonoFont font_fallback_ProFont6x12 = nice_gfx::detail::withMonoFallback(&nice_gfx::fonts::GfxMonoLatin14, &font_subset_UnifontCN16);
+  static const nice_gfx::MonoFont font_fallback_GfxTermBold8x16 = nice_gfx::detail::withMonoFallback(&nice_gfx::fonts::GfxMonoLatin16, &font_subset_UnifontCN16);
   static const int32_t instrument_0_data_0[] = {80,1500,200,3200,1000,80,2600,1700,750,200,1800,90,2100,420,1160,240};
   static const ChartSeriesDesc instrument_0_series[] = {{"P-P",36355,16,instrument_0_data_0}};
   static const ChartStyleDesc instrument_0_chartStyle = {1,1,45,8,0,0,2,0,0,3,2,false,false,false,0,nullptr};

@@ -4,6 +4,7 @@
 #define NICE_GFX_UI_HEADER <UI/View.h>
 #endif
 #ifndef NICE_GFX_FONTS_HEADER
+#include <NICE_Font_GfxSansCN16.h>
 #define NICE_GFX_FONTS_HEADER <Fonts/Builtin.h>
 #endif
 #include NICE_GFX_UI_HEADER
@@ -71,15 +72,15 @@ inline const nice_gfx::htmlui::ProjectDesc &project() {
   alignas(64) static constexpr NodeDesc page_0_nodes[] = {
     { NoParent, 2343899447u, Kind::Container, {0, 0, 480, 480}, {63423, 4358, 52924, 52924, 8989, 65535, 63423, 63423, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr, 65535}, "", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
     { 0, 3536372366u, Kind::Container, {0, 0, 480, 480}, {0, 4358, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 24, 24, 24, 24, 6, 20, 20, 10, nullptr, nullptr, 65535}, "", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 2556802313u, Kind::Text, {24, 24, 432, 24}, {0, 4358, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &nice_gfx::fonts::UnifontCN16, nullptr, 65535}, "Device image updates", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 2556802313u, Kind::Text, {24, 24, 432, 24}, {0, 4358, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &nice_gfx::fonts::GfxSansCN16, nullptr, 65535}, "Device image updates", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
     { 1, 2166822627u, Kind::Media, {24, 60, 432, 240}, {0, 4358, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr, 65535}, "", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, &detail::MediaStorage<>::media_0, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 1, 3125508079u, Kind::Text, {24, 312, 432, 24}, {0, 4358, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &nice_gfx::fonts::UnifontCN16, nullptr, 65535}, "Authored fallback", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 1, 3125508079u, Kind::Text, {24, 312, 432, 24}, {0, 4358, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, &nice_gfx::fonts::GfxSansCN16, nullptr, 65535}, "Authored fallback", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
     { 1, 2260011352u, Kind::Container, {24, 348, 432, 44}, {0, 4358, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr, 65535}, "", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 5, 1330812590u, Kind::Button, {24, 348, 216, 44}, {8989, 65535, 52924, 52924, 8989, 65535, 6779, 38167, 0, 8, 1, 1, 8, 12, 8, 12, 6, 20, 20, 10, &nice_gfx::fonts::UnifontCN16, nullptr, 65535}, "Generate", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 5, 702513141u, Kind::Button, {248, 348, 216, 44}, {8989, 65535, 52924, 52924, 8989, 65535, 6779, 38167, 0, 8, 1, 1, 8, 12, 8, 12, 6, 20, 20, 10, &nice_gfx::fonts::UnifontCN16, nullptr, 65535}, "Resource", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 5, 1330812590u, Kind::Button, {24, 348, 216, 44}, {8989, 65535, 52924, 52924, 8989, 65535, 6779, 38167, 0, 8, 1, 1, 8, 12, 8, 12, 6, 20, 20, 10, &nice_gfx::fonts::GfxSansCN16, nullptr, 65535}, "Generate", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 5, 702513141u, Kind::Button, {248, 348, 216, 44}, {8989, 65535, 52924, 52924, 8989, 65535, 6779, 38167, 0, 8, 1, 1, 8, 12, 8, 12, 6, 20, 20, 10, &nice_gfx::fonts::GfxSansCN16, nullptr, 65535}, "Resource", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
     { 1, 2209678495u, Kind::Container, {24, 404, 432, 44}, {0, 4358, 52924, 52924, 8989, 65535, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 20, 20, 10, nullptr, nullptr, 65535}, "", 0, 0, 100, 1, 6160, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 8, 1550717474u, Kind::Button, {24, 404, 216, 44}, {8989, 65535, 52924, 52924, 8989, 65535, 6779, 38167, 0, 8, 1, 1, 8, 12, 8, 12, 6, 20, 20, 10, &nice_gfx::fonts::UnifontCN16, nullptr, 65535}, "Clear", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
-    { 8, 1695364032u, Kind::Button, {248, 404, 216, 44}, {8989, 65535, 52924, 52924, 8989, 65535, 6779, 38167, 0, 8, 1, 1, 8, 12, 8, 12, 6, 20, 20, 10, &nice_gfx::fonts::UnifontCN16, nullptr, 65535}, "Reset", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 8, 1550717474u, Kind::Button, {24, 404, 216, 44}, {8989, 65535, 52924, 52924, 8989, 65535, 6779, 38167, 0, 8, 1, 1, 8, 12, 8, 12, 6, 20, 20, 10, &nice_gfx::fonts::GfxSansCN16, nullptr, 65535}, "Clear", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
+    { 8, 1695364032u, Kind::Button, {248, 404, 216, 44}, {8989, 65535, 52924, 52924, 8989, 65535, 6779, 38167, 0, 8, 1, 1, 8, 12, 8, 12, 6, 20, 20, 10, &nice_gfx::fonts::GfxSansCN16, nullptr, 65535}, "Reset", 0, 0, 100, 1, 0, "", RouteAction::None, 0u, {}, {}, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr },
   };
   static const PageDesc pages[] = {
     { "/", page_0_nodes, 11, 480, 480, 63423, nullptr, nullptr },

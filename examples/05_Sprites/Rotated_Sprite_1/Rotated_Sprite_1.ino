@@ -26,6 +26,8 @@
 
 // Created by Bodmer 6/1/19; adapted for NICE_GFX:
 #include <NICE_GFX.h>
+#include <NICE_Font_GfxMonoLatin24.h>
+#include <NICE_Font_GfxMonoLatin14.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
 #include "Hardware.h"
 
@@ -42,9 +44,9 @@ void setup()   {
 
   gfx.begin();
 
-  gfx.setFont(nice_gfx::fonts::TomThumb4x6);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);
 
-  spr.setFont(nice_gfx::fonts::TomThumb4x6);  // initialize
+  spr.setFont(nice_gfx::fonts::GfxMonoLatin14);  // initialize
   gfx.setRotation(0);
 }
 
@@ -70,7 +72,7 @@ void loop() {
 
   spr.setTextColor(GFX_GREEN);        // Green text
   spr.setTextDatum(MC_DATUM);         // Middle centre datum
-  nice_gfx::text::draw(spr, "Hello", 32, 15, nice_gfx::fonts::Spleen12x24, 1); // Plot text, Spleen12x24, in Sprite at 30, 15
+  nice_gfx::text::draw(spr, "Hello", 32, 15, nice_gfx::fonts::GfxMonoLatin24, 1); // Plot text, GfxMonoLatin24, in Sprite at 30, 15
 
   spr.pushRotated(0);
   spr.pushRotated(90);
@@ -136,7 +138,7 @@ void loop() {
   for (int16_t angle = 30; angle <= 360; angle += 30)
   {
     spr.fillSprite(GFX_BLACK);         // Clear the Sprite
-    nice_gfx::text::number(spr, num, 20, 15, nice_gfx::fonts::Spleen12x24, 1);    // Plot number, in Sprite at 20,15 and with Spleen12x24
+    nice_gfx::text::number(spr, num, 20, 15, nice_gfx::fonts::GfxMonoLatin24, 1);    // Plot number, in Sprite at 20,15 and with GfxMonoLatin24
     spr.pushRotated(angle, GFX_BLACK); // Plot rotated Sprite, black being transparent
     num++;
   }
@@ -147,7 +149,7 @@ void loop() {
   for (int16_t angle = -90; angle < 270; angle += 30)
   {
     spr.fillSprite(GFX_BLACK);           // Clear the Sprite
-    nice_gfx::text::number(spr, angle+90, 20, 15, nice_gfx::fonts::Spleen12x24, 1); // Plot number, in Sprite at 20,15 and with Spleen12x24
+    nice_gfx::text::number(spr, angle+90, 20, 15, nice_gfx::fonts::GfxMonoLatin24, 1); // Plot number, in Sprite at 20,15 and with GfxMonoLatin24
     spr.pushRotated(angle, GFX_BLACK);   // Plot rotated Sprite, black being transparent
     num++;
   }
@@ -182,7 +184,7 @@ void showMessage(String msg)
 
   gfx.setTextDatum(TC_DATUM);      // Set new datum
 
-  nice_gfx::text::draw(gfx, msg, gfx.width()/2, 2, nice_gfx::fonts::GfxTerm8x16, 1); // Message in GfxTerm8x16
+  nice_gfx::text::draw(gfx, msg, gfx.width()/2, 2, nice_gfx::fonts::GfxMonoLatin16, 1); // Message in GfxMonoLatin16
 
   gfx.setTextDatum(td); // Restore old datum
 }

@@ -9,6 +9,7 @@
  
  Authors: Gilchrist, Bodmer
  */
+#include <NICE_Font_GfxMonoLatin24.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -75,7 +76,7 @@ void setup(void) {
   gfx.fillCircle(65, 65, 3, GFX_RED);
 
   // Draw text at position 64,125 using fonts 4
-  nice_gfx::text::center(gfx, "Time flies", 64, 130, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::center(gfx, "Time flies", 64, 130, nice_gfx::fonts::GfxMonoLatin24, 1);
 
   targetTime = millis() + 1000; 
 }

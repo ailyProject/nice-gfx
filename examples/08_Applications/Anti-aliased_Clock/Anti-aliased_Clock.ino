@@ -74,7 +74,7 @@ void setup() {
   face.createSprite(FACE_W, FACE_H);
 
   // The clock labels use a fixed-width Flash font
-  face.setFont(nice_gfx::fonts::GfxTerm8x16);
+  face.setFont(nice_gfx::fonts::GfxMonoLatin16);
 
   // Draw the whole clock - NTP time not available yet
   renderFace(time_secs);

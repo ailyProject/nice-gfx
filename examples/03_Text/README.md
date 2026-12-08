@@ -1,6 +1,6 @@
 # Font descriptor examples
 
-All sketches select
+Only `GfxMonoLatin16` comes with NICE_GFX. For sketches including `NICE_Font_*.h`, install the optional `nice_gfx_fonts` library alongside NICE_GFX. All sketches select
 Flash-resident `MonoFont` objects with `setFont()`; no font files or build
 flags are required.
 
@@ -16,6 +16,7 @@ flags are required.
 - SD_Card reads UTF-8 text from `font-demo.txt` on a card. Its font stays in
   Flash. Change `SD_CS` to match your hardware.
 
-Text uses one-bit bitmap glyphs; graphics such as arcs and clock hands can
-still use the library's antialiased drawing functions. These examples do not
-claim antialiased font rendering.
+`GfxSansCN` and `GfxSerifCN` use four-bit coverage. Flash-constrained builds
+can select one-bit Sans glyphs project-wide with `-DNICE_GFX_SANS_CN_MONO=1`.
+`GfxMonoLatin` uses four-bit coverage on non-AVR
+targets and one-bit glyphs on AVR. Each face has seven native cell heights.

@@ -21,6 +21,7 @@
 
 // Created by Bodmer 6/1/19; adapted for NICE_GFX:
 #include <NICE_GFX.h>
+#include <NICE_Font_GfxMonoLatin14.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
 #include "Hardware.h"
 
@@ -43,7 +44,7 @@ void setup()   {
   gfx.begin();
 
 
-  dial.setFont(nice_gfx::fonts::TomThumb4x6);
+  dial.setFont(nice_gfx::fonts::GfxMonoLatin14);
 
   gfx.setRotation(1);
 
@@ -136,8 +137,8 @@ void drawEmptyDial(String label, int16_t val)
   dial.drawPixel(45, 45, GFX_WHITE);        // For demo only, mark pivot point with a while pixel
 
   dial.setTextDatum(TC_DATUM);              // Draw dial text
-  nice_gfx::text::draw(dial, label, 45, 15, nice_gfx::fonts::GfxTerm8x16, 1);
-  nice_gfx::text::number(dial, val, 45, 60, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::draw(dial, label, 45, 15, nice_gfx::fonts::GfxMonoLatin16, 1);
+  nice_gfx::text::number(dial, val, 45, 60, nice_gfx::fonts::GfxMonoLatin16, 1);
 }
 
 // =======================================================================================

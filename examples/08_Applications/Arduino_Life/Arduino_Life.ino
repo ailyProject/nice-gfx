@@ -5,6 +5,7 @@
 // See license at end of file.
 
 // Adapted by Bodmer
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <NICE_GFX.h> // Hardware-specific library
 #include "Hardware.h"
@@ -41,7 +42,7 @@ void setup()   {
 
   //Set up the display
   gfx.begin();
-  gfx.setFont(nice_gfx::fonts::TomThumb4x6);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);
   gfx.setRotation(3);
   gfx.fillScreen(GFX_BLACK);
   gfx.setTextSize(1);

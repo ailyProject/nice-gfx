@@ -67,7 +67,7 @@ void setup() {
   
   gfx.setTextColor(GFX_WHITE, GFX_BLUE);
   gfx.fillRect(0,0,240,16, GFX_BLUE);
-  nice_gfx::text::center(gfx, " Serial Terminal - 9600 baud ", 120, 0, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::center(gfx, " Serial Terminal - 9600 baud ", 120, 0, nice_gfx::fonts::GfxMonoLatin16, 1);
 
   // Change colour for scrolling zone text
   gfx.setTextColor(GFX_WHITE, GFX_BLACK);
@@ -99,7 +99,7 @@ void loop(void) {
       yDraw = scroll_line(); // It can take 13ms to scroll and blank 16 pixel lines
     }
     if (data > 31 && data < 128) {
-      xPos += nice_gfx::text::glyph(gfx, data, xPos, yDraw, nice_gfx::fonts::GfxTerm8x16, 1);
+      xPos += nice_gfx::text::glyph(gfx, data, xPos, yDraw, nice_gfx::fonts::GfxMonoLatin16, 1);
       blank[(18+(yStart-TOP_FIXED_AREA)/TEXT_HEIGHT)%19]=xPos; // Keep a record of line lengths
     }
     //change_colour = 1; // Line to indicate buffer is being emptied

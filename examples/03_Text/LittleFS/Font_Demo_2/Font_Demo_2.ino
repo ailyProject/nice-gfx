@@ -1,6 +1,7 @@
 // Font descriptors live in Flash and are selected explicitly with setFont().
 // The existing example path is retained; these examples need no font files.
 #include <NICE_GFX.h>
+#include <NICE_Font_GfxMonoLatin24.h>
 #include "Hardware.h"
 
 ExampleDisplay gfx;
@@ -8,13 +9,13 @@ void setup() {
   Serial.begin(115200);
   gfx.begin();
   gfx.setRotation(1);
-  gfx.setFont(nice_gfx::fonts::GfxTerm8x16);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin16);
   gfx.setTextSize(1);
 }
 
 void loop() {
   gfx.fillScreen(GFX_NAVY);
-  gfx.setFont(nice_gfx::fonts::GfxTerm8x16);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin16);
   gfx.setTextColor(GFX_WHITE, GFX_NAVY);
   const int x = gfx.width() / 2, y = gfx.height() / 2;
   const uint8_t datums[] = {TL_DATUM, TC_DATUM, TR_DATUM, ML_DATUM,
@@ -30,7 +31,7 @@ void loop() {
   }
   gfx.setTextDatum(TC_DATUM);
   gfx.fillScreen(GFX_NAVY);
-  gfx.setFont(nice_gfx::fonts::Spleen12x24);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin24);
   gfx.drawString("Measured padding", x, 8);
   gfx.setTextPadding(gfx.textWidth("999.99"));
   for (int value = 0; value <= 200; ++value) {

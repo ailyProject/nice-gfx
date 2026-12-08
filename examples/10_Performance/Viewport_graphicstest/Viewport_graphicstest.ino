@@ -3,7 +3,7 @@
  viewport (aka window) within the TFT screen area, with a frame drawn outside
  the viewport.
 
- This sketch uses the TomThumb4x6 bitmap font only.
+ This sketch uses the GfxMonoLatin14 bitmap font only.
 
  Make sure all the display driver and pin connections are correct by
  editing the Hardware.h file in this sketch folder.
@@ -12,6 +12,7 @@
  ###### DON'T FORGET TO UPDATE THE Hardware.h FILE IN THIS SKETCH ######
  #########################################################################
 */
+#include <NICE_Font_GfxMonoLatin14.h>
 
 
 #include "SPI.h"
@@ -30,7 +31,7 @@ void setup() {
   Serial.println("NICE_GFX library test!");
 
   gfx.begin();
-  gfx.setFont(nice_gfx::fonts::TomThumb4x6);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);
 
   tn = micros();
   gfx.fillScreen(GFX_BLACK);

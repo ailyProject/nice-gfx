@@ -38,6 +38,8 @@
 // Version: 0.07
 
 // MIT licence applies, all text above must be included in derivative works
+#include <NICE_Font_GfxMonoLatin24.h>
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -81,18 +83,18 @@ void loop() {
       gfx.setTextDatum(TC_DATUM);  // Top Centre datum
       int xpos = gfx.width() / 2;  // Centre of screen
 
-      nice_gfx::text::select(gfx, nice_gfx::fonts::TomThumb4x6, 1);        // Select font 0 which is the TomThumb4x6 bitmap font
-      gfx.drawString("TomThumb4x6 font", xpos, 5);
+      nice_gfx::text::select(gfx, nice_gfx::fonts::GfxMonoLatin14, 1);        // Select font 0 which is the GfxMonoLatin14 bitmap font
+      gfx.drawString("GfxMonoLatin14 font", xpos, 5);
 
       // The new larger fonts do not need to use the .setCursor call, coords are embedded
       gfx.setTextColor(GFX_BLACK); // Do not plot the background colour
 
       // Overlay the black text on top of the rainbow plot (the advantage of not drawing the background colour!)
-      nice_gfx::text::draw(gfx, "GfxTerm8x16", xpos, 14, nice_gfx::fonts::GfxTerm8x16, 1); // Draw text centre at position xpos, 14 using GfxTerm8x16
-      nice_gfx::text::draw(gfx, "Spleen12x24", xpos, 30, nice_gfx::fonts::Spleen12x24, 1); // Draw text centre at position xpos, 30 using Spleen12x24
-      nice_gfx::text::draw(gfx, "12.34", xpos, 54, nice_gfx::fonts::Spleen12x24, 2);       // Draw text centre at position xpos, 54 using Spleen12x24 at 2x
+      nice_gfx::text::draw(gfx, "GfxMonoLatin16", xpos, 14, nice_gfx::fonts::GfxMonoLatin16, 1); // Draw text centre at position xpos, 14 using GfxMonoLatin16
+      nice_gfx::text::draw(gfx, "GfxMonoLatin24", xpos, 30, nice_gfx::fonts::GfxMonoLatin24, 1); // Draw text centre at position xpos, 30 using GfxMonoLatin24
+      nice_gfx::text::draw(gfx, "12.34", xpos, 54, nice_gfx::fonts::GfxMonoLatin24, 2);       // Draw text centre at position xpos, 54 using GfxMonoLatin24 at 2x
 
-      nice_gfx::text::draw(gfx, "12.34 is in Spleen12x24 at 2x", xpos, 92, nice_gfx::fonts::GfxTerm8x16, 1); // Draw text centre at position xpos, 92 using GfxTerm8x16
+      nice_gfx::text::draw(gfx, "12.34 is in GfxMonoLatin24 at 2x", xpos, 92, nice_gfx::fonts::GfxMonoLatin16, 1); // Draw text centre at position xpos, 92 using GfxMonoLatin16
       // Note the x position is the top of the font!
 
       // draw a floating point number
@@ -103,24 +105,24 @@ void loop() {
 
       gfx.setTextDatum(TR_DATUM); // Top Right datum so text butts neatly to xpos (right justified)
 
-      nice_gfx::text::decimal(gfx, pi, precision, xpos, ypos, nice_gfx::fonts::GfxTerm8x16, 1); // Draw rounded number and return new xpos delta for next print position
+      nice_gfx::text::decimal(gfx, pi, precision, xpos, ypos, nice_gfx::fonts::GfxMonoLatin16, 1); // Draw rounded number and return new xpos delta for next print position
 
       gfx.setTextDatum(TL_DATUM);  // Top Left datum so text butts neatly to xpos (left justified)
 
-      nice_gfx::text::draw(gfx, " is pi", xpos, ypos, nice_gfx::fonts::GfxTerm8x16, 1);
+      nice_gfx::text::draw(gfx, " is pi", xpos, ypos, nice_gfx::fonts::GfxMonoLatin16, 1);
 
       gfx.setTextSize(1);           // We are using a font size multiplier of 1
       gfx.setTextDatum(TC_DATUM);   // Top Centre datum
       gfx.setTextColor(GFX_BLACK);  // Set text colour to black, no background (so transparent)
 
-      nice_gfx::text::draw(gfx, "Transparent...", xpos, 125, nice_gfx::fonts::Spleen12x24, 1);  // Spleen12x24
+      nice_gfx::text::draw(gfx, "Transparent...", xpos, 125, nice_gfx::fonts::GfxMonoLatin24, 1);  // GfxMonoLatin24
 
       gfx.setTextColor(GFX_WHITE, GFX_BLACK);          // Set text colour to white and background to black
-      nice_gfx::text::draw(gfx, "White on black", xpos, 150, nice_gfx::fonts::Spleen12x24, 1);  // Spleen12x24
+      nice_gfx::text::draw(gfx, "White on black", xpos, 150, nice_gfx::fonts::GfxMonoLatin24, 1);  // GfxMonoLatin24
 
       gfx.setTextColor(GFX_GREEN, GFX_BLACK); // This time we will use green text on a black background
 
-      nice_gfx::text::select(gfx, nice_gfx::fonts::GfxTerm8x16, 1); // Select GfxTerm8x16, now we do not need to specify the font in drawString()
+      nice_gfx::text::select(gfx, nice_gfx::fonts::GfxMonoLatin16, 1); // Select GfxMonoLatin16, now we do not need to specify the font in drawString()
 
       // An easier way to position text and blank old text is to set the datum and use width padding
       gfx.setTextDatum(BC_DATUM);          // Bottom centre for text datum

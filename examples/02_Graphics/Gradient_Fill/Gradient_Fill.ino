@@ -18,7 +18,7 @@ void setup(void) {
   gfx.begin();
   gfx.setRotation(1);
   gfx.fillScreen(GFX_DARKGREY);
-  nice_gfx::text::select(gfx, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::select(gfx, nice_gfx::fonts::GfxMonoLatin16, 1);
 }
 
 // -------------------------------------------------------------------------

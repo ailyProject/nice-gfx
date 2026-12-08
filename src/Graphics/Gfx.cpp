@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "Gfx.h"
+#include "../Fonts/Builtin.h"
 #include "Clip.h"
 #include "Raster.h"
 

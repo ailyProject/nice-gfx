@@ -66,7 +66,7 @@ void setup()
     Serial.println("Display initialization failed");
     return;
   }
-  gfx.setFont(nice_gfx::fonts::GfxTerm8x16);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin16);
   gfx.setRotation(0);
   drawStaticScreen();
 }

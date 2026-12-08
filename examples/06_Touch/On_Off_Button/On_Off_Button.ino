@@ -10,6 +10,7 @@
 // the NICE_GFX library.
 
 // Calibration data is stored in SPIFFS so we need to include it
+#include <NICE_Font_GfxMonoLatin14.h>
 #include "FS.h"
 #if defined(ESP32)
 #include <SPIFFS.h>
@@ -152,13 +153,13 @@ void touch_calibrate()
     // data not valid so recalibrate
     gfx.fillScreen(GFX_BLACK);
     gfx.setCursor(20, 0);
-    nice_gfx::text::select(gfx, nice_gfx::fonts::GfxTerm8x16, 1);
+    nice_gfx::text::select(gfx, nice_gfx::fonts::GfxMonoLatin16, 1);
     gfx.setTextSize(1);
     gfx.setTextColor(GFX_WHITE, GFX_BLACK);
 
     gfx.println("Touch corners as indicated");
 
-    nice_gfx::text::select(gfx, nice_gfx::fonts::TomThumb4x6, 1);
+    nice_gfx::text::select(gfx, nice_gfx::fonts::GfxMonoLatin14, 1);
     gfx.println();
 
     if (REPEAT_CAL) {

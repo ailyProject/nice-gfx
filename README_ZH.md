@@ -40,7 +40,6 @@ ILI9341_240x320_SPI gfx(5, 2, 4, 18, 23, 19);
 void setup() {
   if (!gfx.begin()) return;
   gfx.fillScreen(GFX_BLACK);
-  gfx.setFont(nice_gfx::fonts::Fixed6x13);
   gfx.setTextColor(GFX_WHITE, GFX_BLACK);
   gfx.drawString("Hello NICE_GFX", 8, 8);
 }
@@ -91,6 +90,12 @@ void loop() {}
 
 屏幕电源、时序、色序和引脚应与实际模组匹配。电子纸应先查看产品目录中的协议实现与实屏验证状态。[刷新示例](examples/09_Diagnostics/EpaperRefresh/README.md) 展示如何通过 `pollDisplay()` 推进刷新；`wait()` 完成传输不代表面板的光学刷新已经结束。
 
+ESP32-P4X-C5-Function-EV-Board 的原配 RGB565 预设在匹配的 ESP-IDF 6.1.1 和 postv3 构建上默认请求三缓冲。显示任务应固定在核 1。三缓冲分配失败时，预设会尝试双缓冲。应用可通过 `copyStats().framebufferCount` 确认实际使用的缓冲数量。
+
+固定画布小于面板时，可用 [MIPI 视口](src/Platform/ESP32/MipiViewportBackend.h) 指定画布位置。它把逻辑脏区映射到原生缓冲，保留实际行跨度供竖屏和缓存合成使用。
+
+P4 竖屏合成器在 PSRAM 余量充足时保留第三份旋转后的页面缓存，可同时保留桌面、控制中心和最近使用的页面。缓存以页面像素版本校验，内存不足时继续使用两份缓存。
+
 ### LCD 背光与亮度
 
 外接 LCD 带有 BL 控制端时，先用 `gfx.setBacklightPin(pin, activeHigh)` 指定 GPIO 和有效电平。此调用仅保存配置。默认高电平点亮，低电平点亮的模组请传 `false`。带背光 GPIO 的板级预设会在 `begin()` 时自动配置引脚和极性。
@@ -119,9 +124,9 @@ Arduino 的中间亮度（1–254）需要开发板支持 PWM 的引脚。使用
 
 ## 字体与 Sprite
 
-内置字体包含点阵、灰度、中文、拉丁文及数字专用字体。主头文件提供的字体见 [字体声明](src/Fonts/Builtin.h)，使用方法见 [字体说明](src/Fonts/README.md) 和 [文字示例](examples/03_Text/README.md)。
+主库默认使用 `GfxMonoLatin16`（思源等宽英文子集，含可打印 ASCII 和 `°`）。安装 `nice_gfx_fonts` 后，还可按需选用思源等宽黑体简中版 `GfxMonoSansCN` 等字体。详见[字体使用指南](FONTS.md)。
 
-屏幕与各个 Sprite 分别通过 `setFont()` 选择字体。文字采用 UTF-8，`setTextSize(1..7)` 使用整数倍缩放。默认不选择字体；未引用字模可由链接器裁剪，中文子集可减少 Flash 占用。
+屏幕与每个 Sprite 都自动选用默认字体，也可分别通过 `setFont()` 切换。文字采用 UTF-8，`setTextSize(1..7)` 使用整数倍缩放。`setFont(nullptr)` 清除选择；ESP-IDF 显式排除内置字模时仍从空字体启动。
 
 `GFX_Sprite` 提供 1/4/8/16 位离屏画布。下面片段用于已经初始化的显示对象 `gfx`：
 
@@ -130,7 +135,6 @@ GFX_Sprite sprite(&gfx);
 sprite.setColorDepth(16);
 if (sprite.createSprite(120, 48)) {
   sprite.fillSprite(GFX_BLACK);
-  sprite.setFont(nice_gfx::fonts::Fixed6x13);
   sprite.setTextColor(GFX_WHITE, GFX_BLACK);
   sprite.drawString("Ready", 4, 4);
   sprite.pushSprite(8, 8);
@@ -153,7 +157,28 @@ NICE GFX Studio 可导出页面、组件、主题、路由和硬件配置，生�
 
 生成资源、适配器与运行库须保持兼容。资源版本由 [UI/Compiled.h](src/UI/Compiled.h) 中的 `ResourceVersion` 定义，并由生成头文件检查。完整接入方式见 [GfxTouchDemo](examples/07_UI/GfxTouchDemo/README.md)，渲染、输入、资源所有权与动效 API 见 [UI 运行库说明](src/UI/README.md)。
 
+### ESP32-P4 旋转 MIPI 屏的纵向列表
+
+使用 `MipiRotatedDisplay` 时，NICE GFX 可以直接在屏幕原生方向上移动相邻帧共有的列表像素，只绘制新露出的行、需要修复的按压区域和内置滚动条。驱动复用现有绘制缓冲区，支持 90°、180° 和 270° 旋转。
+
+对于内容随列表一起移动、底色均匀的页面，在页面显示时调用 `view.setStaticScrollLayer(ui_config::id("list-scroll"))`，将示例 ID 换成项目中的纵向滚动容器 ID。固定侧栏和标题应放在滚动区域之外，区域内可使用内置滚动条。切换页面时登记新容器，或调用 `view.setStaticScrollLayer(0)` 清除声明。发生其他绘制损伤或过渡动画时，运行库会按需重绘。可通过 `view.runtimeStats().verticalScrollReuseFrames` 检查实际复用的帧数。
+
 ## 资源要求
+
+### ESP32-P4 与 ESP-IDF 6.1.1
+
+ESP32-P4 的以下路径同时支持 ESP-IDF 5.5.5 和 6.1.1。使用 CMake 组件时由库声明 SDK 依赖。
+
+| 功能 | 启用条件 |
+| --- | --- |
+| 系统面板缓存、背景混合和移动 | 满足 P4 硬件与内存条件时编译。带视口的全屏显示后端需转发 `composeOpaqueFrame`，提供额外的 RGB565 缓存后调用 `View::enableSystemPanelComposition(true)`。 |
+| RGB565 DMA2D 矩形拷贝、PPA 混合与填充 | 检查源和目标的内存类型、对齐、加密与缓冲区所有权。奇数坐标或宽度还需所用路径允许奇数区域。 |
+| MIPI 局部帧继承、预取与原生呈现 | 原子显示根据缓冲数与后端能力选择路径。预取由 `NICE_GFX_P4_MIPI_INHERIT_PREFETCH` 单独控制。原生 IDF 构建按 DPI 驱动源码指纹选择由 SDK 完成帧提交写回，驱动不同则由库显式写回。 |
+| JPEG/PJPG 输出缓冲 | 对齐且解码覆盖整个分配区的编译期双平面 PJPG 可以省去预清零。P4 压缩输入继续使用解码器的 DMA 暂存区。 |
+| 布局、文字、轮廓、图表和绘制暂存 | 对最低目标修订为 v3 或更高的 P4，可在**整个固件**的编译选项中设置 `NICE_GFX_P4_PERFORMANCE_PROFILE=1`。该配置启用几何与文字缓存、轮廓绘制加速及原生暂存和呈现，按需使用更多内存。 |
+
+`nice_gfx_game` 的 JC4880 RGB565 缩放显示接口也支持两个 SDK，使用 PPA 缩放，以及显示驱动的整帧完成回调交还缓冲区。支持的 SDK 版本集中在 [BuildConfig.h](src/Core/BuildConfig.h)，具体设备继续使用自己的屏幕预设。
+
 
 | 资源 | 使用要求 |
 | --- | --- |
@@ -172,7 +197,7 @@ UI 采用分块绘制和可配置缓存。可通过 `runtimeStats()`、`memorySt
 | 入口 | 内容 |
 | --- | --- |
 | [示例说明](examples/README.md) 与 [索引](examples/CATALOG.md) | 草图选择、接线与依赖 |
-| [字体说明](src/Fonts/README.md) | 字体选择、字符覆盖与子集 |
+| [字体使用指南](FONTS.md) | 内置字体、扩展安装、中文示例与旧项目迁移 |
 | [UI 运行库](src/UI/README.md) | 资源、渲染、输入、导航与动画 |
 | [GfxTouchDemo](examples/07_UI/GfxTouchDemo/README.md) | 设计器工程、生成资源与事件回调 |
 | [DynamicImageDemo](examples/07_UI/DynamicImageDemo/README.md) | 运行时图片更新与所有权 |
@@ -204,3 +229,7 @@ NICE_GFX 的自有代码采用 [Apache License 2.0](LICENSE)，可免费用于�
 NICE GFX Studio 及 AI 设计服务是另行授权的收费产品。运行库使用权与设计器订阅相互独立；订阅结束后，已导出的应用仍可继续运行和商业分发。其中复制的运行库、字体、图标和其他第三方材料继续遵守各自许可。
 
 顶层 Apache 许可不替换第三方代码和素材的原许可。详见 [第三方声明](THIRD_PARTY_NOTICES.md)、[许可索引](LICENSES/README.md)、[字体许可](src/Fonts/licenses)、[图标许可](src/Graphics/LICENSE-Font-Awesome.txt) 和 [绘图许可](src/Graphics/LICENSE-Bodmer.txt)。部分历史示例和图片另有许可或权利尚待核实，已在第三方声明中列明，不因本次 Apache 授权自动取得额外权利。
+
+## 可选：内联彩色 emoji
+
+独立扩展 **nice_gfx_emoji** 支持 Arduino 和原生 ESP-IDF。包含 `<NICE_GFX_Emoji.h>`，在启动时调用一次 `nice_gfx::emoji::enable()`，屏幕及 Sprite 的 `drawString`、`print` 和 `textWidth` 即可混排普通 UTF-8 文字与 😀 ❤️ ⭐ 🔥 ✅ ☀️。每枚占当前字体行高宽，中文覆盖仍由所选字体决定；不组合旗帜、肤色或 ZWJ 字簇。主库默认不链接 emoji 图像。详见同级扩展的 [README、许可及示例](../nice_gfx_emoji/README.md)。

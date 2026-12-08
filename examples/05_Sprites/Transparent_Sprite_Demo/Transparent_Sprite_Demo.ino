@@ -19,6 +19,7 @@
   (width * height) bytes in RAM, so larger sprites can be
   created, or the RAM required is halved.
 */
+#include <NICE_Font_GfxMonoLatin24.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -131,8 +132,8 @@ void numberBox(int x, int y, float num )
   // Set text coordinate datum to middle right
   img.setTextDatum(MR_DATUM);
 
-  // Draw the number to 3 decimal places at 70,20 in Spleen12x24
-  nice_gfx::text::decimal(img, num, 3, 70, 20, nice_gfx::fonts::Spleen12x24, 1);
+  // Draw the number to 3 decimal places at 70,20 in GfxMonoLatin24
+  nice_gfx::text::decimal(img, num, 3, 70, 20, nice_gfx::fonts::GfxMonoLatin24, 1);
 
   // Push sprite to TFT screen CGRAM at coordinate x,y (top left corner)
   // All black pixels will not be drawn hence will show as "transparent"

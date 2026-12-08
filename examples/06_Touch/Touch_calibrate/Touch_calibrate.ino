@@ -4,6 +4,7 @@
 
   The sketch has been tested on the ESP8266 and screen with XPT2046 driver.
 */
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <SPI.h>
 #include <NICE_GFX.h>
@@ -38,7 +39,7 @@ void setup() {
 
   // Clear the screen
   gfx.fillScreen(GFX_BLACK);
-  nice_gfx::text::center(gfx, "Touch screen to test!", gfx.width()/2, gfx.height()/2, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::center(gfx, "Touch screen to test!", gfx.width()/2, gfx.height()/2, nice_gfx::fonts::GfxMonoLatin16, 1);
 }
 
 //------------------------------------------------------------------------------------------
@@ -70,13 +71,13 @@ void touch_calibrate()
   // Calibrate
   gfx.fillScreen(GFX_BLACK);
   gfx.setCursor(20, 0);
-  nice_gfx::text::select(gfx, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::select(gfx, nice_gfx::fonts::GfxMonoLatin16, 1);
   gfx.setTextSize(1);
   gfx.setTextColor(GFX_WHITE, GFX_BLACK);
 
   gfx.println("Touch corners as indicated");
 
-  nice_gfx::text::select(gfx, nice_gfx::fonts::TomThumb4x6, 1);
+  nice_gfx::text::select(gfx, nice_gfx::fonts::GfxMonoLatin14, 1);
   gfx.println();
 
   gfx.calibrateTouch(calData, GFX_MAGENTA, GFX_BLACK, 15);

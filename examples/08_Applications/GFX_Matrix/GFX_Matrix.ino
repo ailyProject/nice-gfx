@@ -2,7 +2,7 @@
 // Screen will flicker initially until fully drawn
 // then scroll smoothly
 
-// Needs TomThumb4x6 bitmap font
+// Needs GfxMonoLatin14 bitmap font
 
 /*
  Make sure all the display driver and pin connections are correct by
@@ -12,6 +12,7 @@
  ###### DON'T FORGET TO UPDATE THE Hardware.h FILE IN THIS SKETCH ######
  #########################################################################
 */
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -48,7 +49,7 @@ void loop(void) {
       if ((random(20) == 1) && (j<400)) pos[i] = 63; // ~1 in 20 probability of a new character
       gfx.setTextColor(pos[i] << 5, GFX_BLACK); // Set the green character brightness
       if (pos[i] == 63) gfx.setTextColor(GFX_WHITE, GFX_BLACK); // Draw white character
-      xPos += nice_gfx::text::glyph(gfx, random(32, 128), xPos, yDraw, nice_gfx::fonts::TomThumb4x6, 1); // Draw the character
+      xPos += nice_gfx::text::glyph(gfx, random(32, 128), xPos, yDraw, nice_gfx::fonts::GfxMonoLatin14, 1); // Draw the character
     }
     yDraw = scroll_slow(TEXT_HEIGHT, 14); // Scroll, 14ms per pixel line
     xPos = 0;

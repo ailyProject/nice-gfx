@@ -1,6 +1,8 @@
 // Font styles are selected with setFont(); no build flags or font registry.
 // Change this display and its pins to match your hardware before uploading.
 #include <NICE_GFX.h>
+#include <NICE_Font_GfxMonoLatin14.h>
+#include <NICE_Font_GfxSansCN14.h>
 
 ILI9341_240x320_SPI gfx(5, 2, 4, 18, 23, 19);
 
@@ -13,13 +15,10 @@ struct FontDemo {
 // This demo intentionally retains every listed font. Production programs should
 // reference just the fonts they need, or generate a small Chinese text subset.
 const FontDemo demos[] = {
-  { &nice_gfx::fonts::GfxTerm8x16, "GfxTerm8x16", false },
+  { &nice_gfx::fonts::GfxMonoLatin16, "GfxMonoLatin16", false },
 #if !defined(__AVR__)
-  { &nice_gfx::fonts::Cozette6x13, "Cozette6x13", false },
-  { &nice_gfx::fonts::GfxTermBold8x16, "GfxTermBold8x16", false },
-  { &nice_gfx::fonts::GfxSansCN16, "GfxSansCN16", true },
-  { &nice_gfx::fonts::GfxSansCN24, "GfxSansCN24", true },
-  { &nice_gfx::fonts::GfxSerifCN24, "GfxSerifCN24", true },
+  { &nice_gfx::fonts::GfxMonoLatin14, "GfxMonoLatin14", false },
+  { &nice_gfx::fonts::GfxSansCN14, "GfxSansCN14", true },
 #endif
 };
 
@@ -32,7 +31,7 @@ void showFont() {
   gfx.fillScreen(GFX_BLACK);
   gfx.setTextSize(1);
   gfx.setTextColor(GFX_CYAN, GFX_BLACK);
-  gfx.setFont(nice_gfx::fonts::GfxTerm8x16);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin16);
   gfx.drawString(demo.name, 8, 12);
   gfx.setFont(*demo.font);
   gfx.setTextColor(GFX_WHITE, GFX_BLACK);

@@ -40,7 +40,6 @@ ILI9341_240x320_SPI gfx(5, 2, 4, 18, 23, 19);
 void setup() {
   if (!gfx.begin()) return;
   gfx.fillScreen(GFX_BLACK);
-  gfx.setFont(nice_gfx::fonts::Fixed6x13);
   gfx.setTextColor(GFX_WHITE, GFX_BLACK);
   gfx.drawString("Hello NICE_GFX", 8, 8);
 }
@@ -119,9 +118,9 @@ On supported monochrome controllers, `gfx.setContrast()` adjusts panel contrast.
 
 ## Fonts and Sprites
 
-Built-in fonts include bitmap, grayscale, Chinese, Latin, and specialized numeric faces. Fonts exposed by the main header are listed in the [font declarations](src/Fonts/Builtin.h); see the [font guide](src/Fonts/README.md) and [text examples](examples/03_Text/README.md) for usage.
+Displays and Sprites start with `GfxMonoLatin16`, the printable ASCII and degree-sign subset of Source Han Mono. Other faces, including the Chinese monospaced sans `GfxMonoSansCN`, are available in the optional `nice_gfx_fonts` library. See the [font guide](FONTS.md).
 
-Select fonts independently for the display and each Sprite with `setFont()`. Text uses UTF-8, and `setTextSize(1..7)` applies integer scaling. No font is selected by default. Unreferenced font data can be removed by the linker; Chinese subsets help reduce Flash usage.
+Select fonts independently for the display and each Sprite with `setFont()`. Text uses UTF-8, and `setTextSize(1..7)` applies integer scaling. `setFont(nullptr)` clears the selection. ESP-IDF builds that explicitly omit bundled fonts start without a font.
 
 `GFX_Sprite` provides 1/4/8/16-bit off-screen canvases. With `gfx` already initialized:
 
@@ -130,7 +129,6 @@ GFX_Sprite sprite(&gfx);
 sprite.setColorDepth(16);
 if (sprite.createSprite(120, 48)) {
   sprite.fillSprite(GFX_BLACK);
-  sprite.setFont(nice_gfx::fonts::Fixed6x13);
   sprite.setTextColor(GFX_WHITE, GFX_BLACK);
   sprite.drawString("Ready", 4, 4);
   sprite.pushSprite(8, 8);

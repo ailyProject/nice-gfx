@@ -12,6 +12,8 @@
  ###### DON'T FORGET TO UPDATE THE Hardware.h FILE IN THIS SKETCH ######
  #########################################################################
  */
+#include <NICE_Font_GfxMonoLatin24.h>
+#include <NICE_Font_GfxMonoLatin14.h>
 
 
 #include <NICE_GFX.h>
@@ -36,16 +38,16 @@ void loop() {
   drawTime = millis();
 
   for (int i = 0; i < 1000; i++) {
-    yield();nice_gfx::text::number(gfx, i, 100, 80, nice_gfx::fonts::TomThumb4x6, 1);
+    yield();nice_gfx::text::number(gfx, i, 100, 80, nice_gfx::fonts::GfxMonoLatin14, 1);
   }
 
   drawTime = millis() - drawTime;
 
   gfx.setTextColor(GFX_RED, GFX_BLACK);
   int xpos = 20;
-  xpos += nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, xpos, 180, nice_gfx::fonts::Spleen12x24, 1);
-  nice_gfx::text::draw(gfx, " ms per character", xpos, 180, nice_gfx::fonts::Spleen12x24, 1);
-  if (drawTime < 100) nice_gfx::text::draw(gfx, "Font 1 not loaded!", 50, 210, nice_gfx::fonts::Spleen12x24, 1);
+  xpos += nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, xpos, 180, nice_gfx::fonts::GfxMonoLatin24, 1);
+  nice_gfx::text::draw(gfx, " ms per character", xpos, 180, nice_gfx::fonts::GfxMonoLatin24, 1);
+  if (drawTime < 100) nice_gfx::text::draw(gfx, "Font 1 not loaded!", 50, 210, nice_gfx::fonts::GfxMonoLatin24, 1);
   
   delay(4000);
   gfx.fillScreen(GFX_BLACK);
@@ -53,16 +55,16 @@ void loop() {
     drawTime = millis();
 
   for (int i = 0; i < 1000; i++) {
-    yield();nice_gfx::text::number(gfx, i, 100, 80, nice_gfx::fonts::GfxTerm8x16, 1);
+    yield();nice_gfx::text::number(gfx, i, 100, 80, nice_gfx::fonts::GfxMonoLatin16, 1);
   }
 
   drawTime = millis() - drawTime;
 
   gfx.setTextColor(GFX_RED, GFX_BLACK);
   xpos = 20;
-  xpos += nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, xpos, 180, nice_gfx::fonts::Spleen12x24, 1);
-  nice_gfx::text::draw(gfx, " ms per character", xpos, 180, nice_gfx::fonts::Spleen12x24, 1);
-  if (drawTime < 200) nice_gfx::text::draw(gfx, "GfxTerm8x16 not loaded!", 50, 210, nice_gfx::fonts::Spleen12x24, 1);
+  xpos += nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, xpos, 180, nice_gfx::fonts::GfxMonoLatin24, 1);
+  nice_gfx::text::draw(gfx, " ms per character", xpos, 180, nice_gfx::fonts::GfxMonoLatin24, 1);
+  if (drawTime < 200) nice_gfx::text::draw(gfx, "GfxMonoLatin16 not loaded!", 50, 210, nice_gfx::fonts::GfxMonoLatin24, 1);
   
   delay(4000);
   gfx.fillScreen(GFX_BLACK);
@@ -70,16 +72,16 @@ void loop() {
     drawTime = millis();
 
   for (int i = 0; i < 1000; i++) {
-    yield();nice_gfx::text::number(gfx, i, 100, 80, nice_gfx::fonts::Spleen12x24, 1);
+    yield();nice_gfx::text::number(gfx, i, 100, 80, nice_gfx::fonts::GfxMonoLatin24, 1);
   }
 
   drawTime = millis() - drawTime;
 
   gfx.setTextColor(GFX_RED, GFX_BLACK);
   xpos = 20;
-  xpos += nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, xpos, 180, nice_gfx::fonts::Spleen12x24, 1);
-  nice_gfx::text::draw(gfx, " ms per character", xpos, 180, nice_gfx::fonts::Spleen12x24, 1);
-  if (drawTime < 200) nice_gfx::text::draw(gfx, "Spleen12x24 not loaded!", 50, 210, nice_gfx::fonts::Spleen12x24, 1);
+  xpos += nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, xpos, 180, nice_gfx::fonts::GfxMonoLatin24, 1);
+  nice_gfx::text::draw(gfx, " ms per character", xpos, 180, nice_gfx::fonts::GfxMonoLatin24, 1);
+  if (drawTime < 200) nice_gfx::text::draw(gfx, "GfxMonoLatin24 not loaded!", 50, 210, nice_gfx::fonts::GfxMonoLatin24, 1);
   
   delay(4000);
   gfx.fillScreen(GFX_BLACK);
@@ -87,16 +89,16 @@ void loop() {
     drawTime = millis();
 
   for (int i = 0; i < 1000; i++) {
-    yield();nice_gfx::text::number(gfx, i, 100, 80, nice_gfx::fonts::Spleen12x24, 2);
+    yield();nice_gfx::text::number(gfx, i, 100, 80, nice_gfx::fonts::GfxMonoLatin24, 2);
   }
 
   drawTime = millis() - drawTime;
 
   gfx.setTextColor(GFX_RED, GFX_BLACK);
   xpos = 20;
-  xpos += nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, xpos, 180, nice_gfx::fonts::Spleen12x24, 1);
-  nice_gfx::text::draw(gfx, " ms per character", xpos, 180, nice_gfx::fonts::Spleen12x24, 1);
-  if (drawTime < 200) nice_gfx::text::draw(gfx, "Spleen12x24 at 2x not loaded!", 50, 210, nice_gfx::fonts::Spleen12x24, 1);
+  xpos += nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, xpos, 180, nice_gfx::fonts::GfxMonoLatin24, 1);
+  nice_gfx::text::draw(gfx, " ms per character", xpos, 180, nice_gfx::fonts::GfxMonoLatin24, 1);
+  if (drawTime < 200) nice_gfx::text::draw(gfx, "GfxMonoLatin24 at 2x not loaded!", 50, 210, nice_gfx::fonts::GfxMonoLatin24, 1);
   
   delay(4000);
   gfx.fillScreen(GFX_BLACK);
@@ -104,16 +106,16 @@ void loop() {
     drawTime = millis();
 
   for (int i = 0; i < 1000; i++) {
-    yield();nice_gfx::text::number(gfx, i, 100, 80, nice_gfx::fonts::Spleen12x24, 2);
+    yield();nice_gfx::text::number(gfx, i, 100, 80, nice_gfx::fonts::GfxMonoLatin24, 2);
   }
 
   drawTime = millis() - drawTime;
 
   gfx.setTextColor(GFX_RED, GFX_BLACK);
   xpos = 20;
-  xpos += nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, xpos, 180, nice_gfx::fonts::Spleen12x24, 1);
-  nice_gfx::text::draw(gfx, " ms per character", xpos, 180, nice_gfx::fonts::Spleen12x24, 1);
-  if (drawTime < 200) nice_gfx::text::draw(gfx, "Spleen12x24 at 2x not loaded!", 50, 210, nice_gfx::fonts::Spleen12x24, 1);
+  xpos += nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, xpos, 180, nice_gfx::fonts::GfxMonoLatin24, 1);
+  nice_gfx::text::draw(gfx, " ms per character", xpos, 180, nice_gfx::fonts::GfxMonoLatin24, 1);
+  if (drawTime < 200) nice_gfx::text::draw(gfx, "GfxMonoLatin24 at 2x not loaded!", 50, 210, nice_gfx::fonts::GfxMonoLatin24, 1);
   
   delay(4000);
   gfx.fillScreen(GFX_YELLOW);
@@ -121,16 +123,16 @@ void loop() {
     drawTime = millis();
 
   for (int i = 0; i < 1000; i++) {
-    yield();nice_gfx::text::number(gfx, i, 100, 80, nice_gfx::fonts::Spleen12x24, 3);
+    yield();nice_gfx::text::number(gfx, i, 100, 80, nice_gfx::fonts::GfxMonoLatin24, 3);
   }
 
   drawTime = millis() - drawTime;
 
   gfx.setTextColor(GFX_RED, GFX_BLACK);
   xpos = 20;
-  xpos += nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, xpos, 180, nice_gfx::fonts::Spleen12x24, 1);
-  nice_gfx::text::draw(gfx, " ms per character", xpos, 180, nice_gfx::fonts::Spleen12x24, 1);
-  if (drawTime < 200) nice_gfx::text::draw(gfx, "Spleen12x24 at 3x not loaded!", 50, 210, nice_gfx::fonts::Spleen12x24, 1);
+  xpos += nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, xpos, 180, nice_gfx::fonts::GfxMonoLatin24, 1);
+  nice_gfx::text::draw(gfx, " ms per character", xpos, 180, nice_gfx::fonts::GfxMonoLatin24, 1);
+  if (drawTime < 200) nice_gfx::text::draw(gfx, "GfxMonoLatin24 at 3x not loaded!", 50, 210, nice_gfx::fonts::GfxMonoLatin24, 1);
   
   delay(4000);
 }

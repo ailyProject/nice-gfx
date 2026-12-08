@@ -3,6 +3,8 @@
 #define NICE_GFX_UI_HEADER <UI/View.h>
 #endif
 #ifndef NICE_GFX_FONTS_HEADER
+#include <Fonts/GfxMonoLatin16.h>
+#include <NICE_Font_GfxSansCN16.h>
 #define NICE_GFX_FONTS_HEADER <Fonts/Builtin.h>
 #endif
 #include NICE_GFX_UI_HEADER

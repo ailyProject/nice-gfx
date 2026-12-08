@@ -1,6 +1,6 @@
 # easyVoice CI1306 + ST7789 240×240
 
-独立的 NICE_GFX 彩屏接线与刷新示例。使用内置 `Fixed6x13` 字体，显示七色条、完整屏幕边框、四角位置标记和局部移动方块。没有全屏 framebuffer、Sprite 或外部字体；默认 STRIP 动画只更新移动前后露出的窄条。
+独立的 NICE_GFX 彩屏接线与刷新示例。使用内置 `GfxMonoLatin16` 字体，显示七色条、完整屏幕边框、四角位置标记和局部移动方块。没有全屏 framebuffer、Sprite 或外部字体；默认 STRIP 动画只更新移动前后露出的窄条。
 
 ## 接线
 

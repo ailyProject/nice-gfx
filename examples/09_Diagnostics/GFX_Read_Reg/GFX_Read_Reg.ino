@@ -46,7 +46,7 @@ void setup(void) {
 void loop() {
 
   gfx.fillScreen(GFX_BLUE);
-  nice_gfx::text::cursor(gfx, 0, 0, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::cursor(gfx, 0, 0, nice_gfx::fonts::GfxMonoLatin16, 1);
   // Set the font colour to be white with a black background
   gfx.setTextColor(GFX_WHITE, GFX_BLACK);
   // We can now plot text on screen using the "print" class

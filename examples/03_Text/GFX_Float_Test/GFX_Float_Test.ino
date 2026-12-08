@@ -28,6 +28,7 @@ BR_DATUM  8 //Bottom right
  ###### DON'T FORGET TO UPDATE THE Hardware.h FILE IN THIS SKETCH ######
  #########################################################################
  */
+#include <NICE_Font_GfxMonoLatin24.h>
 
 
 #include <NICE_GFX.h>
@@ -60,38 +61,38 @@ void loop() {
   // drawFloat(value, precision, x, y, font);
   
   float test = 67.125;
-  nice_gfx::text::decimal(gfx, test, 4, 160, 120, nice_gfx::fonts::Spleen12x24, 2);
-    nice_gfx::text::draw(gfx, dtostrf(test,4,4,tmp), 100, 200, nice_gfx::fonts::Spleen12x24, 2);
+  nice_gfx::text::decimal(gfx, test, 4, 160, 120, nice_gfx::fonts::GfxMonoLatin24, 2);
+    nice_gfx::text::draw(gfx, dtostrf(test,4,4,tmp), 100, 200, nice_gfx::fonts::GfxMonoLatin24, 2);
 
   delay(1000);
   gfx.fillScreen(GFX_BLACK);
   
   test = -0.555555;
-  nice_gfx::text::decimal(gfx, test, 3, 160, 120, nice_gfx::fonts::Spleen12x24, 2);
-    nice_gfx::text::draw(gfx, dtostrf(test,2,2,tmp), 100, 200, nice_gfx::fonts::Spleen12x24, 2);
+  nice_gfx::text::decimal(gfx, test, 3, 160, 120, nice_gfx::fonts::GfxMonoLatin24, 2);
+    nice_gfx::text::draw(gfx, dtostrf(test,2,2,tmp), 100, 200, nice_gfx::fonts::GfxMonoLatin24, 2);
 
   delay(1000);
   gfx.fillScreen(GFX_BLACK);
   
   test = 0.123;
-  nice_gfx::text::decimal(gfx, test, 4, 160, 120, nice_gfx::fonts::Spleen12x24, 2);
+  nice_gfx::text::decimal(gfx, test, 4, 160, 120, nice_gfx::fonts::GfxMonoLatin24, 2);
 
-  nice_gfx::text::draw(gfx, dtostrf(test,4,4,tmp), 100, 200, nice_gfx::fonts::Spleen12x24, 2);
+  nice_gfx::text::draw(gfx, dtostrf(test,4,4,tmp), 100, 200, nice_gfx::fonts::GfxMonoLatin24, 2);
 
   delay(1000);
   gfx.fillScreen(GFX_BLACK);
 
   // This does not work at the moment....
   test = 9999999;
-  nice_gfx::text::decimal(gfx, test, 0, 160, 120, nice_gfx::fonts::Spleen12x24, 2);
-  nice_gfx::text::draw(gfx, dtostrf(test,4,4,tmp), 100, 200, nice_gfx::fonts::Spleen12x24, 2);
+  nice_gfx::text::decimal(gfx, test, 0, 160, 120, nice_gfx::fonts::GfxMonoLatin24, 2);
+  nice_gfx::text::draw(gfx, dtostrf(test,4,4,tmp), 100, 200, nice_gfx::fonts::GfxMonoLatin24, 2);
   delay(1000);
 
   //Plot the datum for the last number
   gfx.fillCircle(160,120,5,GFX_RED);
   gfx.setTextDatum(MC_DATUM);
   gfx.setTextColor(GFX_BLACK);
-  nice_gfx::text::draw(gfx, "X", 160, 120, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::draw(gfx, "X", 160, 120, nice_gfx::fonts::GfxMonoLatin16, 1);
  
   delay(4000);
 }

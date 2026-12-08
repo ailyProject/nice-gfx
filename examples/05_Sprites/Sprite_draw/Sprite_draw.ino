@@ -29,6 +29,7 @@
 // Width and height of sprite
 #define WIDTH  128
 #define HEIGHT 128
+#include <NICE_Font_GfxMonoLatin24.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -83,7 +84,7 @@ void loop(void)
 
   // Draw some text with Middle Centre datum
   spr.setTextDatum(MC_DATUM);
-  nice_gfx::text::draw(spr, "Sprite", WIDTH / 2, HEIGHT / 2, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::draw(spr, "Sprite", WIDTH / 2, HEIGHT / 2, nice_gfx::fonts::GfxMonoLatin24, 1);
 
   // Now push the sprite to the TFT at position 0,0 on screen
   spr.pushSprite(-40, -40);

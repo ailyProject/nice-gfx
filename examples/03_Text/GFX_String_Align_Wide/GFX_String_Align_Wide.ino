@@ -29,6 +29,7 @@ So you can use lines to position text like:
   ######        TO SELECT THE FONTS AND PINS YOU USE, SEE ABOVE      ######
   #########################################################################
  */
+#include <NICE_Font_GfxMonoLatin24.h>
 
 
 #include <SPI.h>
@@ -61,7 +62,7 @@ void loop() {
     
     gfx.setTextDatum(datum);
     
-    nice_gfx::text::number(gfx, 42, x, y, nice_gfx::fonts::Spleen12x24, 3);
+    nice_gfx::text::number(gfx, 42, x, y, nice_gfx::fonts::GfxMonoLatin24, 3);
     
     drawCross(x, y, GFX_RED);
     
@@ -78,7 +79,7 @@ void loop() {
 
     gfx.setTextSize(2);
     
-    nice_gfx::text::draw(gfx, "[xox]", x, y, nice_gfx::fonts::Spleen12x24, 1);
+    nice_gfx::text::draw(gfx, "[xox]", x, y, nice_gfx::fonts::GfxMonoLatin24, 1);
     
     drawCross(x, y, GFX_GREEN);
     
@@ -91,7 +92,7 @@ void loop() {
   gfx.setTextColor(GFX_BLUE, GFX_BLACK);
   // Here a special function is used that automatically centres the text
   // on the x, y coordinate
-  nice_gfx::text::center(gfx, "69", x, y, nice_gfx::fonts::Spleen12x24, 3);
+  nice_gfx::text::center(gfx, "69", x, y, nice_gfx::fonts::GfxMonoLatin24, 3);
   
   drawCross(x, y, GFX_CYAN);
 
@@ -100,7 +101,7 @@ void loop() {
   gfx.fillScreen(GFX_BLACK);
   
   gfx.setTextColor(GFX_RED, GFX_BLACK);
-  nice_gfx::text::right(gfx, "88", 160, 120, nice_gfx::fonts::Spleen12x24, 3);
+  nice_gfx::text::right(gfx, "88", 160, 120, nice_gfx::fonts::GfxMonoLatin24, 3);
   
   drawCross(x, y, GFX_RED);
   
@@ -116,19 +117,19 @@ void loop() {
 
   float test = 67.125;
   y = 180;
-  nice_gfx::text::decimal(gfx, test, 4, x, y, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::decimal(gfx, test, 4, x, y, nice_gfx::fonts::GfxMonoLatin24, 1);
   delay(1000);
   gfx.fillScreen(GFX_BLACK);
   test = -0.555555;
-  nice_gfx::text::decimal(gfx, test, 3, x, y, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::decimal(gfx, test, 3, x, y, nice_gfx::fonts::GfxMonoLatin24, 1);
   delay(1000);
   gfx.fillScreen(GFX_BLACK);
   test = 0.1;
-  nice_gfx::text::decimal(gfx, test, 4, x, y, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::decimal(gfx, test, 4, x, y, nice_gfx::fonts::GfxMonoLatin24, 1);
   delay(1000);
   gfx.fillScreen(GFX_BLACK);
   test = 9999999;
-  nice_gfx::text::decimal(gfx, test, 1, x, y, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::decimal(gfx, test, 1, x, y, nice_gfx::fonts::GfxMonoLatin24, 1);
 
   drawCross(x, y, GFX_RED);
   

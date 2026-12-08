@@ -18,7 +18,6 @@ void setup() {
       const int left = i * width / 3, right = (i + 1) * width / 3;
       canvas.fillRect(left, 0, right - left, height / 2, colors[i]);
     }
-    canvas.setFont(nice_gfx::fonts::Fixed6x13);
     canvas.setTextDatum(MC_DATUM);
     canvas.setTextColor(GFX_WHITE, GFX_BLACK);
     canvas.drawString("RGB", width / 2, height * 2 / 3);

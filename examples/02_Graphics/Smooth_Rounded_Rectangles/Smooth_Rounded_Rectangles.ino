@@ -1,4 +1,5 @@
 // Draw random coloured smooth (anti-aliased) rounded rectangles on the TFT
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <NICE_GFX.h>
 #include "Hardware.h"
@@ -7,7 +8,7 @@ ExampleDisplay gfx;
 
 void setup(void) {
   gfx.begin();
-  gfx.setFont(nice_gfx::fonts::TomThumb4x6);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);
   gfx.fillScreen(GFX_BLACK); // Background is black
 }
 

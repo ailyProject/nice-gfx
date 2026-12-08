@@ -60,7 +60,7 @@ Hello_Display、Basic_Shapes 和 Display_Color_Bars 的 `ExampleDrawing.h` 将�
 
 同一功能的不同布局使用 `Compact`、`Wide` 等后缀区分，并与同功能示例放在一起。部分草图使用固定坐标；运行前检查草图注释、旋转、坐标范围和缓冲内存。图库中的复杂眼睛动画也有专用接线。
 
-字体通过 `gfx.setFont(nice_gfx::fonts::Fixed6x13)` 显式选择，Sprite 也须单独设置字体。声明由 `NICE_GFX.h` 提供；未引用字模在链接时移除。FLASH_Array、LittleFS、SPIFFS 目录中的字体示例均使用 Flash 中的 MonoFont；SD_Card 示例只从卡中读取文本。详见 [字体示例说明](03_Text/README.md) 与 [字体指南](../src/Fonts/README.md)。
+主库仅提供 `GfxMonoLatin16`，使用 `gfx.setFont(nice_gfx::fonts::GfxMonoLatin16)` 选择。含 `NICE_Font_*.h` 的示例还需安装 `nice_gfx_fonts`；每个头文件只引入对应字体。Sprite 单独选字。详见[字体示例说明](03_Text/README.md)与[字体指南](../src/Fonts/README.md)。
 
 JPEG/PNG 解码、SD/文件系统、Wi-Fi 和传感器等依赖按各草图安装。面板或外设专用示例列出各自的硬件要求，见 [CH13613 QSPI](02_Graphics/CH13613_QSPI_Demo/CH13613_QSPI_Demo.ino) 和 [MosaicoCameraDemo](08_Applications/MosaicoCameraDemo/README.md)。
 

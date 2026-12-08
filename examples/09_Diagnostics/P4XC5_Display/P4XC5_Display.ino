@@ -76,7 +76,6 @@ void runDiagnostics() {
     const int x = gfx.width() * i / 8;
     gfx.fillRect(x, 0, gfx.width() * (i + 1) / 8 - x, gfx.height() * 2 / 3, colors[i]);
   }
-  gfx.setFont(nice_gfx::fonts::Fixed6x13);
   gfx.setTextColor(GFX_WHITE, GFX_BLACK);
   gfx.drawString("ESP32-P4X-C5   EK79007   1024 x 600", 16, gfx.height() * 2 / 3 + 16);
   gfx.drawString(touchReady ? "Touch the screen to mark a point." : "GT911 unavailable",

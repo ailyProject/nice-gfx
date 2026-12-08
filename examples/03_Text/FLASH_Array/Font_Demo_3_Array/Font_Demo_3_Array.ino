@@ -1,6 +1,8 @@
 // Font descriptors live in Flash and are selected explicitly with setFont().
 // The existing example path is retained; these examples need no font files.
 #include <NICE_GFX.h>
+#include <NICE_Font_GfxMonoLatin14.h>
+#include <NICE_Font_GfxMonoLatin24.h>
 #include "Hardware.h"
 
 ExampleDisplay gfx;
@@ -9,14 +11,14 @@ void setup() {
   Serial.begin(115200);
   gfx.begin();
   gfx.setRotation(1);
-  gfx.setFont(nice_gfx::fonts::GfxTerm8x16);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin16);
   gfx.setTextSize(1);
 }
 
 void loop() {
   gfx.fillScreen(GFX_DARKGREY);
   spr.setColorDepth(16);
-  spr.setFont(nice_gfx::fonts::GfxTerm8x16);
+  spr.setFont(nice_gfx::fonts::GfxMonoLatin16);
   spr.createSprite(100, 50);
   spr.fillSprite(GFX_BLUE);
   spr.drawRect(0, 0, 100, 50, GFX_WHITE);
@@ -27,7 +29,7 @@ void loop() {
   spr.pushSprite(10, 70, GFX_BLUE); // Blue pixels leave the display background intact.
   delay(1800);
 
-  spr.setFont(nice_gfx::fonts::Spleen12x24);
+  spr.setFont(nice_gfx::fonts::GfxMonoLatin24);
   spr.setTextColor(GFX_WHITE, GFX_BLUE);
   for (int value = 0; value <= 200; ++value) {
     spr.fillSprite(GFX_BLUE);
@@ -38,7 +40,7 @@ void loop() {
   spr.deleteSprite();
 
   // Reuse the same Sprite for small, fixed-width numbered tiles.
-  spr.setFont(nice_gfx::fonts::ProFont6x12);
+  spr.setFont(nice_gfx::fonts::GfxMonoLatin14);
   spr.createSprite(36, 24);
   for (int row = 0; row < 4; ++row) for (int column = 0; column < 4; ++column) {
     spr.fillSprite(GFX_NAVY);

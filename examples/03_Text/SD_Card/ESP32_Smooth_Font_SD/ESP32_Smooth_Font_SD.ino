@@ -1,4 +1,5 @@
 // Read UTF-8 text from an SD card; glyphs are supplied by a Flash MonoFont.
+#include <NICE_Font_GfxSansCN16.h>
 #include <SPI.h>
 #include <SD.h>
 #include <NICE_GFX.h>

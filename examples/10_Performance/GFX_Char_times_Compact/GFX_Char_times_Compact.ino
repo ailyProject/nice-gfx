@@ -1,8 +1,8 @@
 /*
  Font draw speed and flicker test, draws all numbers 0-999 in each font
- (0-99 in Spleen12x24 at 3x)
+ (0-99 in GfxMonoLatin24 at 3x)
  Average time in milliseconds to draw a character is shown in red
- A total of 2890 characters are drawn in each font (190 in Spleen12x24 at 3x)
+ A total of 2890 characters are drawn in each font (190 in GfxMonoLatin24 at 3x)
  
  Needs fonts 2, 4, 6, 7 and 8
 
@@ -16,6 +16,8 @@
  ###### DON'T FORGET TO UPDATE THE Hardware.h FILE IN THIS SKETCH ######
  #########################################################################
  */
+#include <NICE_Font_GfxMonoLatin24.h>
+#include <NICE_Font_GfxMonoLatin14.h>
 
 
 #include <NICE_GFX.h>
@@ -40,13 +42,13 @@ void loop() {
   drawTime = millis();
 
   for (int i = 0; i < 1000; i++) {
-    nice_gfx::text::number(gfx, i, 0, 0, nice_gfx::fonts::TomThumb4x6, 1);
+    nice_gfx::text::number(gfx, i, 0, 0, nice_gfx::fonts::GfxMonoLatin14, 1);
   }
 
   drawTime = millis() - drawTime;
 
   gfx.setTextColor(GFX_RED, GFX_BLACK);
-  nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, 0, 80, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, 0, 80, nice_gfx::fonts::GfxMonoLatin24, 1);
  
   delay(4000);
   gfx.fillScreen(GFX_BLACK);
@@ -54,13 +56,13 @@ void loop() {
   drawTime = millis();
 
   for (int i = 0; i < 1000; i++) {
-    nice_gfx::text::number(gfx, i, 0, 0, nice_gfx::fonts::GfxTerm8x16, 1);
+    nice_gfx::text::number(gfx, i, 0, 0, nice_gfx::fonts::GfxMonoLatin16, 1);
   }
 
   drawTime = millis() - drawTime;
 
   gfx.setTextColor(GFX_RED, GFX_BLACK);
-  nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, 0, 80, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, 0, 80, nice_gfx::fonts::GfxMonoLatin24, 1);
 
   delay(4000);
   gfx.fillScreen(GFX_BLACK);
@@ -68,13 +70,13 @@ void loop() {
   drawTime = millis();
 
   for (int i = 0; i < 1000; i++) {
-    nice_gfx::text::number(gfx, i, 0, 0, nice_gfx::fonts::Spleen12x24, 1);
+    nice_gfx::text::number(gfx, i, 0, 0, nice_gfx::fonts::GfxMonoLatin24, 1);
   }
 
   drawTime = millis() - drawTime;
 
   gfx.setTextColor(GFX_RED, GFX_BLACK);
-  nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, 0, 80, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, 0, 80, nice_gfx::fonts::GfxMonoLatin24, 1);
 
   delay(4000);
   gfx.fillScreen(GFX_BLACK);
@@ -82,13 +84,13 @@ void loop() {
   drawTime = millis();
 
   for (int i = 0; i < 1000; i++) {
-    yield(); nice_gfx::text::number(gfx, i, 0, 0, nice_gfx::fonts::Spleen12x24, 2);
+    yield(); nice_gfx::text::number(gfx, i, 0, 0, nice_gfx::fonts::GfxMonoLatin24, 2);
   }
 
   drawTime = millis() - drawTime;
 
   gfx.setTextColor(GFX_RED, GFX_BLACK);
-  nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, 0, 80, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, 0, 80, nice_gfx::fonts::GfxMonoLatin24, 1);
  
   delay(4000);
   gfx.fillScreen(GFX_BLACK);
@@ -96,13 +98,13 @@ void loop() {
   drawTime = millis();
 
   for (int i = 0; i < 1000; i++) {
-    yield(); nice_gfx::text::number(gfx, i, 0, 0, nice_gfx::fonts::Spleen12x24, 2);
+    yield(); nice_gfx::text::number(gfx, i, 0, 0, nice_gfx::fonts::GfxMonoLatin24, 2);
   }
 
   drawTime = millis() - drawTime;
 
   gfx.setTextColor(GFX_RED, GFX_BLACK);
-  nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, 0, 80, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::decimal(gfx, drawTime / 2890.0, 3, 0, 80, nice_gfx::fonts::GfxMonoLatin24, 1);
 
   delay(4000);
   gfx.fillScreen(GFX_BLACK);
@@ -110,13 +112,13 @@ void loop() {
   drawTime = millis();
 
   for (int i = 0; i < 100; i++) {
-    yield(); nice_gfx::text::number(gfx, i, 0, 0, nice_gfx::fonts::Spleen12x24, 3);
+    yield(); nice_gfx::text::number(gfx, i, 0, 0, nice_gfx::fonts::GfxMonoLatin24, 3);
   }
 
   drawTime = millis() - drawTime;
 
   gfx.setTextColor(GFX_RED, GFX_BLACK);
-  nice_gfx::text::decimal(gfx, drawTime / 190.0, 3, 0, 80, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::decimal(gfx, drawTime / 190.0, 3, 0, 80, nice_gfx::fonts::GfxMonoLatin24, 1);
 
   delay(4000);
 }

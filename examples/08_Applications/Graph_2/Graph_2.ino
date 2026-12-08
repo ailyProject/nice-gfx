@@ -4,6 +4,8 @@
 
   Authors: kasprzak, Bodmer.
 */
+#include <NICE_Font_GfxMonoLatin24.h>
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -130,7 +132,7 @@ void Graph(NICE_GFX &gfx, double x, double y, byte dp,
       if (i == 0) {
         gfx.drawLine(gx, temp, gx + w, temp, acolor);
         gfx.setTextColor(acolor, bcolor);
-        nice_gfx::text::draw(gfx, xlabel, (int)(gx + w), (int)temp, nice_gfx::fonts::GfxTerm8x16, 1);
+        nice_gfx::text::draw(gfx, xlabel, (int)(gx + w), (int)temp, nice_gfx::fonts::GfxMonoLatin16, 1);
       }
       else {
         gfx.drawLine(gx, temp, gx + w, temp, gcolor);
@@ -138,7 +140,7 @@ void Graph(NICE_GFX &gfx, double x, double y, byte dp,
       // draw the axis labels
       gfx.setTextColor(tcolor, bcolor);
       // precision is default Arduino--this could really use some format control
-      nice_gfx::text::decimal(gfx, i, dp, gx - 4, temp, nice_gfx::fonts::TomThumb4x6, 1);
+      nice_gfx::text::decimal(gfx, i, dp, gx - 4, temp, nice_gfx::fonts::GfxMonoLatin14, 1);
     }
 
     // draw x scale
@@ -150,7 +152,7 @@ void Graph(NICE_GFX &gfx, double x, double y, byte dp,
         gfx.drawLine(temp, gy, temp, gy - h, acolor);
         gfx.setTextColor(acolor, bcolor);
         gfx.setTextDatum(BC_DATUM);
-        nice_gfx::text::draw(gfx, ylabel, (int)temp, (int)(gy - h - 8), nice_gfx::fonts::GfxTerm8x16, 1);
+        nice_gfx::text::draw(gfx, ylabel, (int)temp, (int)(gy - h - 8), nice_gfx::fonts::GfxMonoLatin16, 1);
       }
       else {
         gfx.drawLine(temp, gy, temp, gy - h, gcolor);
@@ -159,12 +161,12 @@ void Graph(NICE_GFX &gfx, double x, double y, byte dp,
       gfx.setTextColor(tcolor, bcolor);
       gfx.setTextDatum(TC_DATUM);
       // precision is default Arduino--this could really use some format control
-      nice_gfx::text::decimal(gfx, i, dp, temp, gy + 7, nice_gfx::fonts::TomThumb4x6, 1);
+      nice_gfx::text::decimal(gfx, i, dp, temp, gy + 7, nice_gfx::fonts::GfxMonoLatin14, 1);
     }
 
     //now draw the graph labels
     gfx.setTextColor(tcolor, bcolor);
-    nice_gfx::text::draw(gfx, title, (int)(gx + w / 2), (int)(gy - h - 30), nice_gfx::fonts::Spleen12x24, 1);
+    nice_gfx::text::draw(gfx, title, (int)(gx + w / 2), (int)(gy - h - 30), nice_gfx::fonts::GfxMonoLatin24, 1);
   }
 
   // the coordinates are now drawn, plot the data
@@ -222,12 +224,12 @@ void Trace(NICE_GFX &gfx, double x,  double y,  byte dp,
 
       if (i == 0) {
         gfx.setTextColor(acolor, bcolor);
-        nice_gfx::text::draw(gfx, xlabel, (int)(gx + w), (int)temp, nice_gfx::fonts::GfxTerm8x16, 1);
+        nice_gfx::text::draw(gfx, xlabel, (int)(gx + w), (int)temp, nice_gfx::fonts::GfxMonoLatin16, 1);
       }
       // draw the axis labels
       gfx.setTextColor(tcolor, bcolor);
       // precision is default Arduino--this could really use some format control
-      nice_gfx::text::decimal(gfx, i, dp, gx - 4, temp, nice_gfx::fonts::TomThumb4x6, 1);
+      nice_gfx::text::decimal(gfx, i, dp, gx - 4, temp, nice_gfx::fonts::GfxMonoLatin14, 1);
     }
 
     // draw x scale
@@ -238,19 +240,19 @@ void Trace(NICE_GFX &gfx, double x,  double y,  byte dp,
       if (i == 0) {
         gfx.setTextColor(acolor, bcolor);
         gfx.setTextDatum(BC_DATUM);
-        nice_gfx::text::draw(gfx, ylabel, (int)temp, (int)(gy - h - 8), nice_gfx::fonts::GfxTerm8x16, 1);
+        nice_gfx::text::draw(gfx, ylabel, (int)temp, (int)(gy - h - 8), nice_gfx::fonts::GfxMonoLatin16, 1);
       }
 
       // draw the axis labels
       gfx.setTextColor(tcolor, bcolor);
       gfx.setTextDatum(TC_DATUM);
       // precision is default Arduino--this could really use some format control
-      nice_gfx::text::decimal(gfx, i, dp, temp, gy + 7, nice_gfx::fonts::TomThumb4x6, 1);
+      nice_gfx::text::decimal(gfx, i, dp, temp, gy + 7, nice_gfx::fonts::GfxMonoLatin14, 1);
     }
 
     //now draw the graph labels
     gfx.setTextColor(tcolor, bcolor);
-    nice_gfx::text::draw(gfx, title, (int)(gx + w / 2), (int)(gy - h - 30), nice_gfx::fonts::Spleen12x24, 1);
+    nice_gfx::text::draw(gfx, title, (int)(gx + w / 2), (int)(gy - h - 30), nice_gfx::fonts::GfxMonoLatin24, 1);
   }
 
   // the coordinates are now drawn, plot the data
@@ -286,7 +288,7 @@ void setup() {
   gfx.begin();
 
 
-  gfx.setFont(nice_gfx::fonts::TomThumb4x6);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);
   gfx.fillScreen(BLACK);
   gfx.setRotation(1);
 

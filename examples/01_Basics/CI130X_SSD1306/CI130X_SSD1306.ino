@@ -17,12 +17,12 @@ unsigned long lastRefresh = 0;
 
 void drawScreen(unsigned long seconds) {
   char uptime[24];
-  snprintf(uptime, sizeof(uptime), "Uptime: %lu s", seconds);
+  snprintf(uptime, sizeof(uptime), "%lus", seconds);
 
   gfx.startWrite();
   gfx.fillScreen(GFX_BLACK);
-  gfx.drawString("CI130X + NICE_GFX", 4, 4);
-  gfx.drawString("SSD1306 / 400kHz", 4, 23);
+  gfx.drawString("CI130X OLED", 4, 4);
+  gfx.drawString("I2C 400kHz", 4, 23);
   gfx.drawString(uptime, 4, 42);
   gfx.endWrite();
 
@@ -57,7 +57,6 @@ void setup() {
     return;
   }
 
-  gfx.setFont(nice_gfx::fonts::Fixed6x13);
   gfx.setTextColor(GFX_WHITE, GFX_BLACK);
   displayReady = true;
   displayFailure = nullptr;

@@ -101,7 +101,7 @@ void initgame() {
 
   gfx.setTextDatum(TC_DATUM);
   gfx.setTextColor(WHITE);
-  nice_gfx::text::draw(gfx, "NICE_GFX example", w/2, h-26, nice_gfx::fonts::GfxTerm8x16, 1);
+  nice_gfx::text::draw(gfx, "NICE_GFX example", w/2, h-26, nice_gfx::fonts::GfxMonoLatin16, 1);
 }
 
 void midline() {

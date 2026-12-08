@@ -13,7 +13,6 @@ void setup() {
   }
   const int width = gfx.width(), height = gfx.height();
   if (!exampleDraw(gfx, [=](GFX_Sprite &canvas) {
-    canvas.setFont(nice_gfx::fonts::Fixed6x13);
     canvas.setTextDatum(MC_DATUM);
     canvas.setTextColor(GFX_CYAN, GFX_BLACK);
     canvas.drawString("NICE_GFX", width / 2, height / 2 - 12);

@@ -1,6 +1,7 @@
 //The Game of Life, also known simply as Life, is a cellular automaton
 //devised by the British mathematician John Horton Conway in 1970.
 // https://en.wikipedia.org/wiki/Conway's_Game_of_Life
+#include <NICE_Font_GfxMonoLatin14.h>
 
 
 #include <SPI.h>
@@ -35,7 +36,7 @@ void setup()   {
 
   //Set up the display
   gfx.begin();
-  gfx.setFont(nice_gfx::fonts::TomThumb4x6);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);
   gfx.setRotation(3);
   gfx.fillScreen(GFX_BLACK);
   gfx.setTextSize(1);

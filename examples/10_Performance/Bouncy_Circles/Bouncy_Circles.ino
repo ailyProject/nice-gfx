@@ -122,7 +122,7 @@ void drawUpdate (bool sel) {
     spr[sel].fillCircle(circle->cx[i], circle->cy[i], circle->cr[i], circle->col[i]);
     spr[sel].drawCircle(circle->cx[i], circle->cy[i], circle->cr[i], GFX_WHITE);
     spr[sel].setTextColor(GFX_BLACK, circle->col[i]);
-    nice_gfx::text::number(spr[sel], i + 1, 1 + circle->cx[i], circle->cy[i], nice_gfx::fonts::GfxTerm8x16, 1);
+    nice_gfx::text::number(spr[sel], i + 1, 1 + circle->cx[i], circle->cy[i], nice_gfx::fonts::GfxMonoLatin16, 1);
   }
 
   gfx.pushImageDMA(0, sel * DHEIGHT / 2, DWIDTH, DHEIGHT / 2, sprPtr[sel]);

@@ -27,7 +27,6 @@ void setup() {
     Serial.println("Sprite allocation failed");
     return;
   }
-  badge.setFont(nice_gfx::fonts::Fixed6x13);
   badge.setTextDatum(MC_DATUM);
   badge.setTextColor(GFX_WHITE, GFX_NAVY);
   gfx.fillScreen(GFX_BLACK);

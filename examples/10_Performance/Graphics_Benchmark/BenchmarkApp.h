@@ -62,7 +62,7 @@ Status submitRaster(int x, int y, int width, int height) {
 
 void textLine(const char *text, int y, uint16_t color = GFX_WHITE) {
   NICE_GFX &target = bufferedPrimitives ? static_cast<NICE_GFX &>(raster) : gfx;
-  target.setFont(nice_gfx::fonts::Fixed6x13);
+  target.setFont(nice_gfx::fonts::GfxMonoLatin16);
   target.setTextSize(1);
   target.setTextDatum(TL_DATUM);
   target.setTextColor(color, GFX_BLACK);

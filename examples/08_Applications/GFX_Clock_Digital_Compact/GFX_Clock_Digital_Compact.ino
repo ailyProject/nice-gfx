@@ -26,6 +26,8 @@ code	color
 0xF81F	Pink
 
  */
+#include <NICE_Font_GfxMonoLatin24.h>
+#include <NICE_Font_GfxMonoLatin14.h>
 
 #include <NICE_GFX.h>
 #include <Graphics/TextDrawing.h> // Font selection and text drawing helpers.
@@ -52,7 +54,7 @@ uint8_t hh=conv2d(__TIME__), mm=conv2d(__TIME__+3), ss=conv2d(__TIME__+6);  // G
 
 void setup(void) {
   gfx.begin();
-  gfx.setFont(nice_gfx::fonts::TomThumb4x6);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);
   gfx.setRotation(1);
   gfx.fillScreen(GFX_BLACK);
 
@@ -85,7 +87,7 @@ void loop() {
       gfx.print(__DATE__); // This uses the standard ADAFruit small font
 
       gfx.setTextColor(GFX_BLUE, GFX_BLACK);
-      nice_gfx::text::center(gfx, "It is windy", 120, 48, nice_gfx::fonts::GfxTerm8x16, 1); // Next size up GfxTerm8x16
+      nice_gfx::text::center(gfx, "It is windy", 120, 48, nice_gfx::fonts::GfxMonoLatin16, 1); // Next size up GfxMonoLatin16
 
       //gfx.setTextColor(0xF81F, GFX_BLACK); // Pink
     }
@@ -97,36 +99,36 @@ void loop() {
       // Uncomment ONE of the next 2 lines, using the ghost image demonstrates text overlay as time is drawn over it
       gfx.setTextColor(0x39C4, GFX_BLACK);  // Leave a 7 segment ghost image, comment out next line!
       //gfx.setTextColor(GFX_BLACK, GFX_BLACK); // Set font colour to black to wipe image
-      // Spleen12x24 at 2x is to show a pseudo 7 segment display.
-      nice_gfx::text::draw(gfx, "88:88", xpos, ypos, nice_gfx::fonts::Spleen12x24, 2); // Overwrite the text to clear it
+      // GfxMonoLatin24 at 2x is to show a pseudo 7 segment display.
+      nice_gfx::text::draw(gfx, "88:88", xpos, ypos, nice_gfx::fonts::GfxMonoLatin24, 2); // Overwrite the text to clear it
       gfx.setTextColor(0xFBE0); // Orange
       omm = mm;
 
-      if (hh<10) xpos+= nice_gfx::text::glyph(gfx, '0', xpos, ypos, nice_gfx::fonts::Spleen12x24, 2);
-      xpos+= nice_gfx::text::number(gfx, hh, xpos, ypos, nice_gfx::fonts::Spleen12x24, 2);
+      if (hh<10) xpos+= nice_gfx::text::glyph(gfx, '0', xpos, ypos, nice_gfx::fonts::GfxMonoLatin24, 2);
+      xpos+= nice_gfx::text::number(gfx, hh, xpos, ypos, nice_gfx::fonts::GfxMonoLatin24, 2);
       xcolon=xpos;
-      xpos+= nice_gfx::text::glyph(gfx, ':', xpos, ypos, nice_gfx::fonts::Spleen12x24, 2);
-      if (mm<10) xpos+= nice_gfx::text::glyph(gfx, '0', xpos, ypos, nice_gfx::fonts::Spleen12x24, 2);
-      nice_gfx::text::number(gfx, mm, xpos, ypos, nice_gfx::fonts::Spleen12x24, 2);
+      xpos+= nice_gfx::text::glyph(gfx, ':', xpos, ypos, nice_gfx::fonts::GfxMonoLatin24, 2);
+      if (mm<10) xpos+= nice_gfx::text::glyph(gfx, '0', xpos, ypos, nice_gfx::fonts::GfxMonoLatin24, 2);
+      nice_gfx::text::number(gfx, mm, xpos, ypos, nice_gfx::fonts::GfxMonoLatin24, 2);
     }
 
     if (ss%2) { // Flash the colon
       gfx.setTextColor(0x39C4, GFX_BLACK);
-      xpos+= nice_gfx::text::glyph(gfx, ':', xcolon, ypos, nice_gfx::fonts::Spleen12x24, 2);
+      xpos+= nice_gfx::text::glyph(gfx, ':', xcolon, ypos, nice_gfx::fonts::GfxMonoLatin24, 2);
       gfx.setTextColor(0xFBE0, GFX_BLACK);
     }
     else {
-      nice_gfx::text::glyph(gfx, ':', xcolon, ypos, nice_gfx::fonts::Spleen12x24, 2);
+      nice_gfx::text::glyph(gfx, ':', xcolon, ypos, nice_gfx::fonts::GfxMonoLatin24, 2);
       colour = random(0xFFFF);
       // Erase the old text with a rectangle, the disadvantage of this method is increased display flicker
       gfx.fillRect (0, 64, 160, 20, GFX_BLACK);
       gfx.setTextColor(colour);
-      nice_gfx::text::right(gfx, "Colour", 75, 64, nice_gfx::fonts::Spleen12x24, 1); // Right justified string drawing to x position 75
+      nice_gfx::text::right(gfx, "Colour", 75, 64, nice_gfx::fonts::GfxMonoLatin24, 1); // Right justified string drawing to x position 75
       String scolour = String(colour,HEX);
       scolour.toUpperCase();
       char buffer[20];
       scolour.toCharArray(buffer,20);
-      nice_gfx::text::draw(gfx, buffer, 82, 64, nice_gfx::fonts::Spleen12x24, 1);
+      nice_gfx::text::draw(gfx, buffer, 82, 64, nice_gfx::fonts::GfxMonoLatin24, 1);
     }
   }
 }

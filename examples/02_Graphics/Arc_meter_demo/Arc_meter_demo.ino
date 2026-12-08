@@ -1,6 +1,8 @@
 // Random-size antialiased arc meters with fixed-width numeric Sprite labels.
 // Digit spacing stays constant while values change. No external font renderer.
 #include <NICE_GFX.h>
+#include <NICE_Font_GfxMonoLatin14.h>
+#include <NICE_Font_GfxMonoLatin24.h>
 #include "Hardware.h"
 ExampleDisplay gfx;
 GFX_Sprite spr(&gfx);
@@ -25,7 +27,7 @@ void ringMeter(int x, int y, int r, int value, const char *units) {
   if (lastAngle == angle) return;
 #ifdef DRAW_DIGITS
   if (r >= 25) {
-    spr.setFont(nice_gfx::fonts::Spleen12x24);
+    spr.setFont(nice_gfx::fonts::GfxMonoLatin24);
     spr.setTextSize(uint8_t(constrain(r / 32, 1, 4)));
     const int width = spr.textWidth("100"), height = spr.fontHeight();
     if (spr.createSprite(width, height)) {
@@ -36,7 +38,7 @@ void ringMeter(int x, int y, int r, int value, const char *units) {
       spr.pushSprite(x - width / 2, y - height / 2);
       spr.deleteSprite();
     }
-    gfx.setFont(nice_gfx::fonts::ProFont6x12);
+    gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);
     gfx.setTextSize(1);
     gfx.setTextDatum(TC_DATUM);
     gfx.setTextColor(GFX_GOLD, DARKER_GREY);
@@ -55,8 +57,8 @@ void setup() {
   gfx.begin();
   gfx.setRotation(1);
   gfx.fillScreen(GFX_NAVY);
-  gfx.setFont(nice_gfx::fonts::ProFont6x12);
-  spr.setFont(nice_gfx::fonts::Spleen12x24);
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);
+  spr.setFont(nice_gfx::fonts::GfxMonoLatin24);
 }
 void loop() {
   const int maximumRadius = min(gfx.width(), gfx.height()) * 3 / 10;

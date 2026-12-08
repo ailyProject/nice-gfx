@@ -13,7 +13,7 @@ void setup() {
     Serial.println("Set the six display pins before running EpaperRefresh.");return;
   }
   ready=screen.begin();if(!ready){Serial.println("Display initialization could not start.");return;}
-  screen.setFont(nice_gfx::fonts::Fixed6x13);
+  screen.setFont(nice_gfx::fonts::GfxMonoLatin16);
   screen.startWrite();
   screen.fillScreen(GFX_WHITE);
   screen.setTextColor(GFX_BLACK,GFX_WHITE);

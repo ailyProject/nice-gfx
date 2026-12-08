@@ -5,7 +5,7 @@
  For a more accurate clock, it would be better to use the RTClib library.
  But this is just a demo. 
  
- This sketch uses Spleen12x24 only.
+ This sketch uses GfxMonoLatin24 only.
 
  Make sure all the display driver and pin connections are correct by
  editing the Hardware.h file in this sketch folder.
@@ -16,6 +16,7 @@
  
  Based on a sketch by Gilchrist
  */
+#include <NICE_Font_GfxMonoLatin24.h>
 
 #include <SPI.h>
 #include <NICE_GFX.h>
@@ -83,7 +84,7 @@ void setup(void) {
   gfx.fillCircle(120, 121, 3, GFX_WHITE);
 
   // Draw text at position 120,260 using fonts 4
-  nice_gfx::text::center(gfx, "Time flies", 120, 260, nice_gfx::fonts::Spleen12x24, 1);
+  nice_gfx::text::center(gfx, "Time flies", 120, 260, nice_gfx::fonts::GfxMonoLatin24, 1);
 
   targetTime = millis() + 1000; 
 }

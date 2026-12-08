@@ -21,7 +21,7 @@ size_t serialLength = 0;
 char previousStatus[2][37] = {};
 
 void drawChangedStatus(const char *text, unsigned row, int y) {
-  // Fixed6x13 advances by six pixels. Redraw only the changed character span,
+  // Redraw only the changed character span at the current monospace advance,
   // padding with spaces so that shrinking numbers never leave old digits.
   char padded[37]; memset(padded, ' ', 36); padded[36] = 0;
   const size_t length = strlen(text);
@@ -34,7 +34,7 @@ void drawChangedStatus(const char *text, unsigned row, int y) {
   memcpy(previousStatus[row], padded, sizeof(padded));
   if (first == end) return;
   padded[end] = 0;
-  gfx.drawString(padded + first, 12 + int(first) * 6, y);
+  gfx.drawString(padded + first, 12 + int(first) * gfx.textWidth("0"), y);
 }
 
 const char *animationModeName() { return stripMode ? "STRIP" : "FULL"; }
@@ -97,16 +97,16 @@ void drawStaticScreen() {
   gfx.drawString("TL", 12, 2); gfx.drawString("TR", 216, 2);
   gfx.drawString("BL", 12, 224); gfx.drawString("BR", 216, 224);
   gfx.drawString("CI1306 + NICE_GFX", 12, 22);
-  gfx.drawString("ST7789 240x240 / RGB565", 12, 39);
+  gfx.drawString("ST7789 240x240 RGB", 12, 39);
   for (unsigned i = 0; i < 7; ++i) {
     gfx.fillRect(14 + int(i) * 30, 58, 30, 26, colors[i]);
     gfx.drawString(labels[i], 26 + int(i) * 30, 87);
   }
   gfx.drawRect(10, 108, 220, 68, GFX_DARKGREY);
-  gfx.drawString("LOCAL UPDATE / 20 Hz TARGET", 14, 113);
+  gfx.drawString("LOCAL UPDATE / 20Hz", 14, 113);
   boxX = kBoxLeft; boxDirection = 1;
   gfx.fillRect(boxX, kBoxY, kBoxSize, kBoxSize, GFX_CYAN);
-  gfx.drawString("FULL STRIP PAUSE INFO", 56, 222);
+  gfx.drawString("FULL STRIP", 66, 222);
   gfx.endWrite();
   drawStatus();
 }
@@ -186,7 +186,6 @@ void setup() {
     return;
   }
   gfx.setRotation(0);
-  gfx.setFont(nice_gfx::fonts::Fixed6x13);
   gfx.setTextDatum(TL_DATUM);
   gfx.setTextColor(GFX_WHITE, GFX_BLACK);
   gfx.setAntialiasing(false);

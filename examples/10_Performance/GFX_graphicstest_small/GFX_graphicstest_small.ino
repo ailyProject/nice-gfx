@@ -1,7 +1,7 @@
 /*
  Adapted from the Adafruit graphicstest sketch.
 
- This sketch uses the TomThumb4x6 bitmap font only. Disable other fonts to make
+ This sketch uses the GfxMonoLatin14 bitmap font only. Disable other fonts to make
  the sketch fit in an UNO!
 
  Make sure all the display driver and pin connections are correct by
@@ -14,6 +14,7 @@
  ###### DON'T FORGET TO UPDATE THE Hardware.h FILE IN THIS SKETCH ######
  #########################################################################
  */
+#include <NICE_Font_GfxMonoLatin14.h>
 
 
 #include <NICE_GFX.h> // Hardware-specific library
@@ -30,7 +31,7 @@ void setup(void) {
 
   // Use this initializer if you're using a 1.8" TFT
   gfx.begin();
-  gfx.setFont(nice_gfx::fonts::TomThumb4x6);   // initialize a ST7735S chip
+  gfx.setFont(nice_gfx::fonts::GfxMonoLatin14);   // initialize a ST7735S chip
 
   Serial.println("Initialized");
 
