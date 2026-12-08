@@ -188,7 +188,7 @@ int32_t controlPoint(int index) const {
 
   if(desc.kind==ControlKind::Knob) {
     const double dx=localX-rect.x-rect.width/2.0,dy=localY-rect.y-rect.height/2.0;
-    const double inner=std::max(0,std::min(rect.width,rect.height)/2-desc.thickness-8);
+    const double inner=std::max<int32_t>(0,std::min(rect.width,rect.height)/2-desc.thickness-8);
 
     if(dx*dx+dy*dy<inner*inner)return state()[index].value;
 
@@ -196,9 +196,9 @@ int32_t controlPoint(int index) const {
 
     fraction=offset<=desc.sweep?offset/desc.sweep:offset-desc.sweep<360-offset?1:0;
   } else {
-    const int inset=std::min(10,rect.width/2);
+    const int inset=std::min<int32_t>(10,rect.width/2);
 
-    fraction=double(localX-rect.x-inset)/std::max(1,rect.width-2*inset);
+    fraction=double(localX-rect.x-inset)/std::max<int32_t>(1,rect.width-2*inset);
   }
 
   fraction=std::max(0.0,std::min(1.0,fraction));
@@ -219,7 +219,7 @@ void beginControl(int index) {
 
     value.part=llabs(int64_t(point)-value.upper)<llabs(int64_t(point)-state()[index].value)||
       (value.upper==state()[index].value&&point>=value.upper)?1:0;
-  } else value.part=uint8_t(controls::clamp(int64_t(inputPoint(index,x,y).x-rect.x)*controls::columns(desc)/std::max(1,rect.width),0,controls::columns(desc)-1));
+  } else value.part=uint8_t(controls::clamp(int64_t(inputPoint(index,x,y).x-rect.x)*controls::columns(desc)/std::max<int32_t>(1,rect.width),0,controls::columns(desc)-1));
 
   invalidate(index);
 }
@@ -234,7 +234,7 @@ void moveControl(int index) {
   if(desc.kind==ControlKind::Knob||desc.kind==ControlKind::RangeSlider)next=controlPoint(index);
   else {
     const Rect rect=contentBox(poseRect(page(),state(),index),styleFor(page(),state(),index));
-    const int row=std::max(1,rect.height/desc.rows);
+    const int row=std::max<int32_t>(1,rect.height/desc.rows);
     const auto local=inputPoint(index,x,y),start=inputPoint(index,startX,startY);
     const int delta=moved?int(floor((start.y-local.y)/row+0.5)):int(floor((local.y-rect.y-rect.height/2)/row+0.5));
 
@@ -280,7 +280,7 @@ void paintControl(const ControlDesc &desc,const NodeDesc &node,const State &valu
   };
 
   if(desc.kind==ControlKind::Knob) {
-    const int cx=rect.x+rect.width/2,cy=rect.y+rect.height/2,radius=std::max(1,std::min(rect.width,rect.height)/2-3);
+    const int cx=rect.x+rect.width/2,cy=rect.y+rect.height/2,radius=std::max<int32_t>(1,std::min(rect.width,rect.height)/2-3);
     const int progress=int((int64_t(value.value)-node.minimum)*desc.sweep/(int64_t(node.maximum)-node.minimum));
 
     instrumentArc(canvas,cx,cy,radius,desc.thickness,desc.start,desc.sweep,style.trackColor);
@@ -296,7 +296,7 @@ void paintControl(const ControlDesc &desc,const NodeDesc &node,const State &valu
   }
 
   if(desc.kind==ControlKind::RangeSlider) {
-    const int inset=std::min(10,rect.width/2),length=std::max(1,rect.width-2*inset),cy=rect.y+rect.height/2;
+    const int inset=std::min<int32_t>(10,rect.width/2),length=std::max<int32_t>(1,rect.width-2*inset),cy=rect.y+rect.height/2;
     const int lower=rect.x+inset+int((int64_t(value.value)-node.minimum)*length/(int64_t(node.maximum)-node.minimum));
     const int upper=rect.x+inset+int((int64_t(control.upper)-node.minimum)*length/(int64_t(node.maximum)-node.minimum));
 
@@ -304,7 +304,7 @@ void paintControl(const ControlDesc &desc,const NodeDesc &node,const State &valu
 
     if(upper>lower)canvas.fillRoundRect(lower,cy-2,upper-lower,4,2,style.fillColor);
 
-    const int radius=std::min(8,std::max(1,rect.height/2));
+    const int radius=std::min<int32_t>(8,std::max<int32_t>(1,rect.height/2));
 
     canvas.fillCircle(lower,cy,radius,style.thumbColor);canvas.fillCircle(upper,cy,radius,style.thumbColor);
     canvas.drawCircle(control.part?upper:lower,cy,radius,style.color);
@@ -312,11 +312,11 @@ void paintControl(const ControlDesc &desc,const NodeDesc &node,const State &valu
     return;
   }
 
-  const int columns=controls::columns(desc),rowHeight=std::max(1,rect.height/desc.rows),center=rect.y+(rect.height-rowHeight)/2;
+  const int columns=controls::columns(desc),rowHeight=std::max<int32_t>(1,rect.height/desc.rows),center=rect.y+(rect.height-rowHeight)/2;
 
   canvas.fillRoundRect(rect.x,center,rect.width,rowHeight,style.radius,style.fillColor);
 
-  if(columns>1&&!disabled)canvas.drawRoundRect(rect.x+int(control.part)*rect.width/columns,center,std::max(1,rect.width/columns),rowHeight,style.radius,style.thumbColor);
+  if(columns>1&&!disabled)canvas.drawRoundRect(rect.x+int(control.part)*rect.width/columns,center,std::max<int32_t>(1,rect.width/columns),rowHeight,style.radius,style.thumbColor);
 
   for(int column=0;column<columns;++column)for(int offset=-desc.rows/2;offset<=desc.rows/2;++offset) {
     char buffer[24];const char *text=buffer;
