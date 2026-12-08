@@ -23,6 +23,21 @@
 #endif
 #endif
 
+// The following two P4 SDKs implement the driver contracts used by the native
+// presentation, PPA and DMA2D paths. Other SDKs keep their portable defaults.
+#if (defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)) && defined(__has_include)
+#if __has_include(<sdkconfig.h>) && __has_include(<esp_idf_version.h>)
+#include <sdkconfig.h>
+#include <esp_idf_version.h>
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && (ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(5,5,5) || ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(6,1,1))
+#define NICE_GFX_P4_RENDER_SDK_SUPPORTED 1
+#endif
+#endif
+#endif
+#ifndef NICE_GFX_P4_RENDER_SDK_SUPPORTED
+#define NICE_GFX_P4_RENDER_SDK_SUPPORTED 0
+#endif
+
 // Qualified system-modal defaults are independent of the opt-in performance
 // profile below. Override this target-wide with 0 to retain ordinary defaults.
 #ifndef NICE_GFX_P4_SYSTEM_MODAL_ACCELERATION_DEFAULT
@@ -32,8 +47,8 @@
 #include <esp_idf_version.h>
 #include <soc/soc_caps.h>
 #if defined(CONFIG_IDF_TARGET_ESP32P4) && defined(ESP_IDF_VERSION) && defined(ESP_IDF_VERSION_VAL)
-#if ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(5, 5, 5) && SOC_MIPI_DSI_SUPPORTED && SOC_PPA_SUPPORTED && SOC_DMA2D_SUPPORTED && \
-    __has_include(<esp_private/dma2d.h>) && __has_include(<esp_private/esp_cache_private.h>) && __has_include(<esp_flash_encrypt.h>) && \
+#if NICE_GFX_P4_RENDER_SDK_SUPPORTED && SOC_MIPI_DSI_SUPPORTED && SOC_PPA_SUPPORTED && SOC_DMA2D_SUPPORTED && \
+    __has_include(<esp_private/dma2d.h>) && __has_include(<esp_private/esp_cache_private.h>) && ((ESP_IDF_VERSION_MAJOR == 5 && __has_include(<esp_flash_encrypt.h>)) || (ESP_IDF_VERSION_MAJOR == 6 && __has_include(<esp_efuse.h>))) && \
     (!defined(CONFIG_SPIRAM_ECC_ENABLE) || !CONFIG_SPIRAM_ECC_ENABLE) && \
     (!defined(CONFIG_SECURE_FLASH_ENC_ENABLED) || !CONFIG_SECURE_FLASH_ENC_ENABLED)
 #define NICE_GFX_P4_SYSTEM_MODAL_ACCELERATION_DEFAULT 1
@@ -48,7 +63,7 @@
 
 // Opt in through a target-wide compiler definition. All translation units
 // must use the same profile. The tested configuration uses a post-v3 P4,
-// ESP-IDF 5.5.5 and 32 MiB PSRAM. Allocators retain their reserve/OOM fallbacks.
+// ESP-IDF 5.5.5 or 6.1.1 and 32 MiB PSRAM. Allocators retain their reserve/OOM fallbacks.
 #ifndef NICE_GFX_P4_PERFORMANCE_PROFILE
 #define NICE_GFX_P4_PERFORMANCE_PROFILE 0
 #endif
@@ -58,7 +73,7 @@
 #if NICE_GFX_P4_PERFORMANCE_PROFILE && (defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM))
 #include <sdkconfig.h>
 #include <esp_idf_version.h>
-#if defined(CONFIG_IDF_TARGET_ESP32P4) && ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(5, 5, 5) && defined(CONFIG_ESP_REV_MIN_FULL) && CONFIG_ESP_REV_MIN_FULL >= 300
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && NICE_GFX_P4_RENDER_SDK_SUPPORTED && defined(CONFIG_ESP_REV_MIN_FULL) && CONFIG_ESP_REV_MIN_FULL >= 300
 #define NICE_GFX_P4_PERFORMANCE_PROFILE_ACTIVE 1
 #else
 #define NICE_GFX_P4_PERFORMANCE_PROFILE_ACTIVE 0

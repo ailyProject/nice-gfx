@@ -308,7 +308,8 @@ template<>class BoardDisplay<BoardPresetId::Esp32P4XC5FunctionEvBoard>:public de
   // Reuse preset wiring/timings when choosing an alternate public MIPI sink.
   static MipiConfig configuration(){
     MipiConfig c;c.reset=27;c.dsi.num_data_lanes=2;c.dsi.lane_bit_rate_mbps=1000;
-    c.dpi.dpi_clock_freq_mhz=48.0f;c.frameAtomic=MipiConfig::supportsFrameAtomic();c.dpi.num_fbs=c.frameAtomic?2:1;
+    c.dpi.dpi_clock_freq_mhz=48.0f;c.frameAtomic=MipiConfig::supportsFrameAtomic();
+    c.dpi.num_fbs=MipiConfig::supportsPipelinedFramebuffers()?3:(c.frameAtomic?2:1);
     c.dpi.video_timing.h_size=1024;c.dpi.video_timing.v_size=600;
     c.dpi.video_timing.hsync_pulse_width=10;
     c.dpi.video_timing.hsync_back_porch=120;

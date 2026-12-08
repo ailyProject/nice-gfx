@@ -52,7 +52,11 @@ class NativePresentationState {
     if(drawing_!=None||ready_!=None)return Status::Busy;
     if(nextFrame_==UINT64_MAX)return fault();
     uint8_t target=None;
-    for(uint8_t i=0;i<Count;++i)if(i!=front_&&i!=pending_){target=i;break;}
+    for(uint8_t i=0;i<Count;++i){
+      if(i==front_||i==pending_)continue;
+      if(target==None||(!buffers_[i].staleFull&&
+         (buffers_[target].staleFull||buffers_[i].version>buffers_[target].version)))target=i;
+    }
     if(target==None)return Status::Busy;
     if(buffers_[target].epoch==UINT64_MAX)return fault();
     if(count&& !damage)return Status::InvalidArgument;
@@ -147,6 +151,18 @@ class NativePresentationState {
 #endif
     ready_=drawing_;drawing_=None;readyLease_=lease;drawingLease_=NativeDrawingLease{};
     return Status::Ok;
+  }
+
+  // The legacy API can issue additional writes after declaring its damage.
+  // Initialization of the drawing buffer has already happened, so these
+  // rectangles expand only the journal used to repair other buffers.
+  void extendLegacyDamage(const DirtyRect &r){
+    if(damageCount_==DamageCapacity){
+      damage_[0]=DirtyRect(0,0,int32_t(width_),int32_t(height_));
+      damageCount_=1;
+    }else{
+      damage_[damageCount_++]=r;
+    }
   }
 
   // Call before entering the SDK. Even a non-OK SDK result may retain leases.

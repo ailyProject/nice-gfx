@@ -16,7 +16,7 @@
 #include <soc/soc_caps.h>
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32P4) && defined(ESP_IDF_VERSION) && defined(ESP_IDF_VERSION_VAL)
-#if ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(5,5,5) && SOC_DMA2D_SUPPORTED && __has_include("esp_private/dma2d.h") && __has_include("esp_private/esp_cache_private.h") && __has_include("esp_flash_encrypt.h")
+#if NICE_GFX_P4_RENDER_SDK_SUPPORTED && SOC_DMA2D_SUPPORTED && __has_include("esp_private/dma2d.h") && __has_include("esp_private/esp_cache_private.h") && ((ESP_IDF_VERSION_MAJOR == 5 && __has_include("esp_flash_encrypt.h")) || (ESP_IDF_VERSION_MAJOR == 6 && __has_include("esp_efuse.h")))
 #define NICE_GFX_DETAIL_RGB565_DMA2D 1
 #endif
 #endif
@@ -31,7 +31,7 @@
 #include <esp_cache.h>
 #include <esp_heap_caps.h>
 #include <esp_memory_utils.h>
-#include <esp_flash_encrypt.h>
+#include "FlashEncryption.h"
 #include <esp_timer.h>
 #include <esp_attr.h>
 #include <freertos/FreeRTOS.h>
@@ -76,6 +76,14 @@ class Context {
   }
   Status copyIntoNative(const NativeFramebuffer &target,int32_t x,int32_t y,
       PixelView source,size_t sourceBytes,size_t sourceX,size_t sourceY,size_t width,size_t height){
+    const auto queued=queueIntoNative(target,x,y,source,sourceBytes,sourceX,sourceY,width,height);
+    return queued==Status::Ok?drain():queued;
+  }
+  // The owner must retain both buffers until drain(). The optional flag applies
+  // only after an immutable source has been written back to DMA-visible memory.
+  Status queueIntoNative(const NativeFramebuffer &target,int32_t x,int32_t y,
+      PixelView source,size_t sourceBytes,size_t sourceX,size_t sourceY,size_t width,size_t height,
+      bool sourceCoherent=false){
     ++stats_.attempts;
 #if NICE_GFX_DETAIL_RGB565_DMA2D
     if(stats_.poisoned)return Status::IoError;
@@ -88,7 +96,8 @@ class Context {
       if(!install(error)){++stats_.installFailures;++stats_.rejected;stats_.lastError=error;return Status::Unsupported;}
     }
     auto &s=*state_;s.rows=plan.outputRows;s.rowBytes=plan.outputBytes;s.pixels=uint64_t(width)*height;
-    uint32_t at=clock();esp_err_t error=esp_cache_msync(const_cast<void*>(plan.inputRows),plan.inputBytes,ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+    uint32_t at=clock();esp_err_t error=ESP_OK;
+    if(!sourceCoherent)error=esp_cache_msync(const_cast<void*>(plan.inputRows),plan.inputBytes,ESP_CACHE_MSYNC_FLAG_DIR_C2M);
     stats_.sourceSyncMicros+=uint32_t(clock()-at);at=clock();
     if(error==ESP_OK)error=esp_cache_msync(plan.outputRows,plan.outputBytes,ESP_CACHE_MSYNC_FLAG_DIR_C2M);
     if(error==ESP_OK)error=esp_cache_msync(plan.outputRows,plan.outputBytes,ESP_CACHE_MSYNC_FLAG_DIR_M2C);
@@ -109,10 +118,20 @@ class Context {
       if(s.picked.load(std::memory_order_acquire)){s.error.store(error,std::memory_order_release);return drain();}
       s.accepted=false;stats_.pending=false;return fail(error);
     }
-    return drain();
+    return Status::Ok;
 #else
-    (void)target;(void)x;(void)y;(void)source;(void)sourceBytes;(void)sourceX;(void)sourceY;(void)width;(void)height;
+    (void)target;(void)x;(void)y;(void)source;(void)sourceBytes;(void)sourceX;(void)sourceY;(void)width;(void)height;(void)sourceCoherent;
     ++stats_.rejected;return Status::Unsupported;
+#endif
+  }
+  // An arbiter can start another transaction after hardware released this one.
+  // The owning task must still drain() before reading the destination.
+  bool copyCompleted() const {
+#if NICE_GFX_DETAIL_RGB565_DMA2D
+    return state_&&state_->fence.load(std::memory_order_acquire)!=None&&
+      !state_->pickedActive.load(std::memory_order_acquire);
+#else
+    return true;
 #endif
   }
   // A timeout poisons the owner but NEVER ends an accepted source lease.
@@ -125,6 +144,11 @@ class Context {
     while(s.fence.load(std::memory_order_acquire)==None||s.pickedActive.load(std::memory_order_acquire)){
       xSemaphoreTake(s.semaphore,1);
       if(!timedOut&&uint32_t(clock()-at)>=500000){++stats_.timeouts;stats_.poisoned=true;stats_.lastError=s.error.load(std::memory_order_acquire);if(stats_.lastError==ESP_OK)stats_.lastError=ESP_ERR_TIMEOUT;timedOut=true;}
+    }
+    if(s.fence.load(std::memory_order_acquire)==CancelRequested){
+      bool yield=false;
+      if(dma2d_force_end(s.transaction,&yield)!=ESP_OK)return fail(ESP_FAIL);
+      s.fence.store(Cancelled,std::memory_order_release);
     }
     stats_.waitMicros+=uint32_t(clock()-at);
     const uint32_t fence=s.fence.load(std::memory_order_acquire);
@@ -162,7 +186,7 @@ class Context {
  private:
   bool enabled_=false,allowOdd_=false;Stats stats_{};
 #if NICE_GFX_DETAIL_RGB565_DMA2D
-  enum Fence:uint32_t {None,Eof,Cancelled};
+  enum Fence:uint32_t {None,Eof,CancelRequested,Cancelled};
   struct Plan {const void *inputRows=nullptr;void *outputRows=nullptr;size_t inputBytes=0,outputBytes=0;};
   struct State {
     dma2d_pool_handle_t pool=nullptr;dma2d_trans_t *transaction=nullptr;
@@ -197,7 +221,12 @@ class Context {
     bool outExternal=false,inExternal=false;
     if(!ram(out,outBytes,outExternal)||!ram(in,inBytes,inExternal))return false;
     // This qualified implementation does not claim encrypted/ECC PSRAM.
-    if((outExternal||inExternal)&&esp_flash_encryption_enabled())return false;
+    if((outExternal||inExternal)&&flashEncryptionEnabled())return false;
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6,1,0)
+    // Odd RGB565 crops need byte-granular access across both entire images.
+    if(dma2d_get_buffer_alignment_constraint(t.pixels)>1||
+       dma2d_get_buffer_alignment_constraint(s.data)>1)return false;
+#endif
 #if defined(CONFIG_SPIRAM_ECC_ENABLE) && CONFIG_SPIRAM_ECC_ENABLE
     if(outExternal||inExternal)return false;
 #endif
@@ -218,7 +247,7 @@ class Context {
   }
   static bool IRAM_ATTR completed(dma2d_channel_handle_t,dma2d_event_data_t*,void *arg){
     auto&s=*static_cast<State*>(arg);BaseType_t wake=pdFALSE;xSemaphoreGiveFromISR(s.semaphore,&wake);
-    // SDK555 has already cleared transaction references and freed channels.
+    // The SDK releases the channels before dispatching the RX EOF callback.
     // Neither this callback nor its caller touches State after this store.
     s.fence.store(Eof,std::memory_order_release);return wake==pdTRUE;
   }
@@ -238,17 +267,15 @@ class Context {
     if(e==ESP_OK)e=dma2d_register_rx_event_callbacks(rx,&callbacks,&s);
     if(e==ESP_OK)e=dma2d_set_desc_addr(tx,reinterpret_cast<intptr_t>(s.tx));if(e==ESP_OK)e=dma2d_set_desc_addr(rx,reinterpret_cast<intptr_t>(s.rx));
     if(e!=ESP_OK){
-      s.error.store(e,std::memory_order_release);bool yield=false;
+      s.error.store(e,std::memory_order_release);
       // Only this just-picked request, before ANY start attempt. This is a
       // confirmed no-source-read cancellation, never synthetic EOF.
       // SDK free_up_channels requires valid connected peripheral IDs.
       // A connect failure cannot safely be cancelled: retain it fail-closed.
-      if(txConnected&&rxConnected&&dma2d_force_end(s.transaction,&yield)==ESP_OK){
-        if(xPortInIsrContext()){BaseType_t wake=pdFALSE;xSemaphoreGiveFromISR(s.semaphore,&wake);yield|=wake==pdTRUE;}
-        else xSemaphoreGive(s.semaphore);
-        s.fence.store(Cancelled,std::memory_order_release);
-      }
-      s.pickedActive.store(false,std::memory_order_release);return yield;
+      // IDF 6.1.1 waits for this callback to return before force_end may
+      // stop the channels. Let the owner perform cancellation in drain().
+      if(txConnected&&rxConnected)s.fence.store(CancelRequested,std::memory_order_release);
+      s.pickedActive.store(false,std::memory_order_release);return false;
     }
     s.startAttempted.store(true,std::memory_order_release);
     e=dma2d_start(tx);if(e==ESP_OK)e=dma2d_start(rx);

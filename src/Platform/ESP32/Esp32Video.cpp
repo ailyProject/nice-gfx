@@ -15,6 +15,7 @@
 #endif
 #include "freertos/task.h"
 #include <string.h>
+#include <algorithm>
 #if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
 #include "esp_cache.h"
 #endif
@@ -26,7 +27,7 @@
 #include "Rgb565Dma2dCopy.h"
 #endif
 
-#if NICE_GFX_P4_NATIVE_STAGE_PROVIDER && defined(CONFIG_IDF_TARGET_ESP32P4) && SOC_PPA_SUPPORTED && ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(5,5,5)
+#if NICE_GFX_P4_NATIVE_STAGE_PROVIDER && defined(CONFIG_IDF_TARGET_ESP32P4) && SOC_PPA_SUPPORTED && NICE_GFX_P4_RENDER_SDK_SUPPORTED
 #define NICE_GFX_NATIVE_STAGE_ENGINE_AVAILABLE 1
 #include "NativeStageEngine.h"
 #else
@@ -157,7 +158,9 @@ bool IRAM_ATTR VideoTransport::dpiFrameDone(esp_lcd_panel_handle_t,
   else if(previous!=core)s.mipiInterruptCore_.store(-2,std::memory_order_release);
   // Count every SDK DMA-restart completion, not only callbacks while armed.
   // The producer samples this sequence AFTER draw_bitmap changes cur_fb_index.
-  s.mipiFrameSequence_.fetch_add(1,std::memory_order_release);
+  const uint32_t sequence=s.mipiFrameSequence_.load(std::memory_order_relaxed)+1;
+  s.mipiDmaMicros_[sequence%MipiDmaHistory].store(uint32_t(esp_timer_get_time()),std::memory_order_relaxed);
+  s.mipiFrameSequence_.store(sequence,std::memory_order_release);
   return s.mipiFrameFence_?complete(s.mipiFrameFence_):false;
 }
 #endif
@@ -187,6 +190,18 @@ Status VideoTransport::wait() {
     return result_ = Status::IoError;
   pending_ = false;
   return result_;
+}
+
+Status VideoTransport::poll(uint32_t) {
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  if(mipiPresentationBound_&&mipiAtomicPending_&&!mipiTypedPending_&&
+     mipiPresentationTask()&&mipiPresentationSelected()){
+    bool retired=false;
+    const Status observed=observeMipiPresentation(false,retired);
+    return observed==Status::Ok?claimMipiPresentation(retired):observed;
+  }
+#endif
+  return Status::Ok;
 }
 
 Status VideoTransport::present() {
@@ -466,7 +481,12 @@ PixelView VideoTransport::previousAtomicRgbPixels() const {
   if (pixels && pixels != rgbFramebuffer_) return {pixels, rasterWidth(), rasterHeight()};
   return {nullptr, 0};
 }
+#endif
 
+#if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32P4)
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES && SOC_PPA_SUPPORTED && NICE_GFX_P4_MIPI_PARTIAL_BOUNDARY_GUARD
+static bool ppaRgb565IdentityHasUnsafeTail(size_t width,size_t height);
+#endif
 bool VideoTransport::copyPreviousAtomicRgb(const DirtyRect &target,int32_t sourceX,int32_t sourceY) {
 #if SOC_PPA_SUPPORTED
   const PixelView source=previousAtomicRgbPixels();
@@ -476,13 +496,74 @@ bool VideoTransport::copyPreviousAtomicRgb(const DirtyRect &target,int32_t sourc
      size_t(std::max(target.y,sourceY))+size_t(target.height)>source.height)return false;
   const auto *origin=source.data+(size_t(sourceY)*source.stride+size_t(sourceX))*2;
   const PixelView crop(origin,size_t(target.width),size_t(target.height),source.stride,PixelOrder::Native);
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES && NICE_GFX_P4_MIPI_PARTIAL_BOUNDARY_GUARD
+  // Keep the complete PPA blocks accelerated on a width that hits the
+  // identity-SRM tail guard. The immutable previous lease cannot alias this
+  // drawing lease. The final few pixels in each row are owner-task stores.
+  if(mipiPresentationBound_&&crop.width>=64&&ppaRgb565IdentityHasUnsafeTail(crop.width,crop.height)){
+    const size_t width=crop.width&~size_t(63);
+    const PixelView aligned(origin,width,crop.height,crop.stride,PixelOrder::Native);
+    if(!copyWithPpa(target.x,target.y,aligned))return false;
+    const size_t tail=crop.width-width;
+    auto *out=rgbFramebuffer_+size_t(target.y)*rasterWidth()+size_t(target.x)+width;
+    const auto *in=origin+width*sizeof(uint16_t);
+    for(size_t row=0;row<crop.height;++row){
+      memcpy(out+row*rasterWidth(),in+row*crop.stride*sizeof(uint16_t),tail*sizeof(uint16_t));
+    }
+    if(copyStats_)copyStats_->cpuPixels+=tail*crop.height;
+    return true;
+  }
+#endif
   return copyWithPpa(target.x,target.y,crop);
 #else
   (void)target;(void)sourceX;(void)sourceY;
   return false;
 #endif
 }
+#endif
 
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+Status VideoTransport::copyPreviousAtomicRgbWhile(const DirtyRect &target,int32_t sourceX,int32_t sourceY,
+                                                  AtomicCopyWork callback,void *context){
+#if SOC_PPA_SUPPORTED
+  const PixelView source=previousAtomicRgbPixels();
+  if(!mipiPresentationBound_||!ppaCopy_||!callback||!source.valid()||target.x<0||target.y<0||
+     sourceX<0||sourceY<0||target.width<=0||target.height<=0||
+     size_t(std::max(target.x,sourceX))+size_t(target.width)>source.width||
+     size_t(std::max(target.y,sourceY))+size_t(target.height)>source.height||
+     !mipiDrawingCovers(target))return Status::Unsupported;
+  if(!mipiCopyDone_){
+    const auto done=xSemaphoreCreateBinary();
+    if(!done)return Status::Unsupported;
+    ppa_event_callbacks_t callbacks={};
+    callbacks.on_trans_done=mipiPpaCopyDone;
+    if(ppa_client_register_event_callbacks(ppaCopy_,&callbacks)!=ESP_OK){
+      vSemaphoreDelete(done);
+      return Status::Unsupported;
+    }
+    mipiCopyDone_=done;
+  }
+  const auto *origin=source.data+(size_t(sourceY)*source.stride+size_t(sourceX))*sizeof(uint16_t);
+  const PixelView crop(origin,size_t(target.width),size_t(target.height),source.stride,PixelOrder::Native);
+  PpaCopyWork work{callback,context};
+  if(copyWithPpa(target.x,target.y,crop,false,&work)){
+    if(copyStats_)++copyStats_->ppaOverlappedCopies;
+    return work.status==Status::Unsupported?Status::IoError:work.status;
+  }
+  return work.started?Status::IoError:Status::Unsupported;
+#else
+  (void)target;(void)sourceX;(void)sourceY;(void)callback;(void)context;
+  return Status::Unsupported;
+#endif
+}
+#if SOC_PPA_SUPPORTED
+bool IRAM_ATTR VideoTransport::mipiPpaCopyDone(ppa_client_handle_t,ppa_event_data_t *,void *context){
+  return context?complete(context):false;
+}
+#endif
+#endif
+
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
 PixelView VideoTransport::presentedPixels() const {
   if (interface_ != VideoInterface::RGB || swapRedBlue_ || result_ != Status::Ok)
     return {nullptr, 0};
@@ -507,15 +588,60 @@ PixelView VideoTransport::presentedPixels() const {
 }
 #endif
 
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+PixelView VideoTransport::presentedPixels() const {
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  if(mipiPresentationBound_){
+    if(!mipiPresentationTask()||mipiAtomicFailure_!=Status::Ok)return {nullptr,0};
+    const uint8_t index=mipiPresentationSelected()?mipiPresentation_.pending():mipiPresentation_.front();
+    return {mipiFrames_[index],rasterWidth(),rasterHeight()};
+  }
+#endif
+  if(!mipiAtomic_||mipiAtomicPending_||swapRedBlue_||mipiAtomicFailure_!=Status::Ok||
+     mipiFront_>=2||!mipiFrames_[mipiFront_])return {nullptr,0};
+#if NICE_GFX_P4_NATIVE_PRESENTATION_AVAILABLE
+  if(mipiPresentationBound_)return {nullptr,0};
+#endif
+  return {mipiFrames_[mipiFront_],rasterWidth(),rasterHeight()};
+}
+
+PixelView VideoTransport::previousAtomicRgbPixels() const {
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  if(mipiPresentationBound_){
+    if(!validMipiDrawing(mipiDrawingLease_))return {nullptr,0};
+    return {mipiFrames_[mipiDrawingLease_.source],rasterWidth(),rasterHeight()};
+  }
+#endif
+  return mipiAtomicOpen_?presentedPixels():PixelView{nullptr,0};
+}
+#endif
+
 uint32_t VideoTransport::presentationSequence()const{
-#if NICE_GFX_S31_PIPELINED_FRAMEBUFFERS_AVAILABLE
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  if(mipiPresentationBound_&&mipiAtomicFailure_==Status::Ok&&mipiPresentationSelected())return mipiSelectedSequence_+1;
+#endif
+  return mipiSelectedSequence_;
+#elif NICE_GFX_S31_PIPELINED_FRAMEBUFFERS_AVAILABLE
   return framePipelined_?pipelinePublished_.load(std::memory_order_acquire):0;
 #else
   return 0;
 #endif
 }
 bool VideoTransport::presentationTimestamp(uint32_t sequence,uint32_t &micros)const{
-#if NICE_GFX_S31_PIPELINED_FRAMEBUFFERS_AVAILABLE
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  if(mipiPresentationBound_&&sequence==mipiSelectedSequence_+1&&mipiPresentationSelected()){
+    micros=mipiDmaTimestamp(mipiPresentationReceipt_.baseline+mipiPresentationReceipt_.required);
+    return micros!=0;
+  }
+#endif
+  if(!sequence||mipiSelectedSequence_-sequence>=MipiSelectionHistory)return false;
+  const uint32_t timestamp=mipiSelectedMicros_[sequence%MipiSelectionHistory];
+  if(!timestamp)return false;
+  micros=timestamp;
+  return true;
+#elif NICE_GFX_S31_PIPELINED_FRAMEBUFFERS_AVAILABLE
   if(!framePipelined_||!sequence)return false;
   const auto &stamp=presentationHistory_[sequence%PresentationHistory];
   if(stamp.sequence.load(std::memory_order_acquire)!=sequence)return false;
@@ -669,6 +795,9 @@ Status VideoTransport::shutdown() {
 #if SOC_PPA_SUPPORTED && (defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32P4))
   if(ppaFill_){const Status s=convert(ppa_unregister_client(ppaFill_));if(s!=Status::Ok)return result_=s;ppaFill_=nullptr;}
   if(ppaCopy_){const Status s=convert(ppa_unregister_client(ppaCopy_));if(s!=Status::Ok)return result_=s;ppaCopy_=nullptr;}
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  if(mipiCopyDone_){vSemaphoreDelete(mipiCopyDone_);mipiCopyDone_=nullptr;}
+#endif
   ppaVerified_=ppaPartialVerified_=false;
   ppaFillVerified_=ppaFillPartialVerified_=ppaFillRejected_=false;
 #endif
@@ -699,7 +828,7 @@ Status VideoTransport::shutdown() {
   mipiDrawingLease_=mipiReadyLease_={};mipiPresentationReceipt_=mipiRetiredReceipt_={};
   mipiTypedDrawing_=mipiTypedReady_=mipiTypedPending_=mipiTypedRetired_=false;
 #endif
-  mipiAtomicFailure_=Status::Ok;mipiFrameSequence_.store(0);mipiFenceBaseline_=0;
+  mipiAtomicFailure_=Status::Ok;mipiFrameSequence_.store(0);mipiFenceBaseline_=0;mipiSelectedSequence_=0;
   mipiInitCore_=-1;mipiInterruptCore_.store(-1);mipiFenceCompletions_=2;
   mipiStaleFull_=mipiDamageFull_=true;mipiStaleCount_=mipiDamageCount_=0;
 #endif
@@ -996,7 +1125,12 @@ bool IRAM_ATTR VideoTransport::gdmaDone(async_memcpy_handle_t,async_memcpy_event
   return complete(context);
 }
 bool VideoTransport::copyWithGdma(int x,int y,PixelView view){
-  if(mipiAtomic_&&(!mipiAtomicOpen_||mipiAtomicPending_||mipiAtomicFailure_!=Status::Ok))return false;
+  if(mipiAtomic_&&(!mipiAtomicOpen_||mipiAtomicFailure_!=Status::Ok))return false;
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  if(mipiPresentationBound_&&!validMipiDrawing(mipiDrawingLease_))return false;
+  if(!mipiPresentationBound_)
+#endif
+  if(mipiAtomicPending_)return false;
   if(!mipiGdma_||!mipiGdmaDone_||swapRedBlue_||view.order!=PixelOrder::Native||
      x!=0||view.width!=rasterWidth()||view.stride!=view.width||view.width*view.height<2048||
      (reinterpret_cast<uintptr_t>(view.data)&15)||
@@ -1071,10 +1205,18 @@ Status VideoTransport::waitMipiAtomicFlip(){
     xSemaphoreTake(mipiFrameFence_,ticks);
   }
   if(copyStats_){++copyStats_->frameSwitches;copyStats_->linkWaitMicros+=uint64_t(esp_timer_get_time()-started);}
+  const uint32_t selected=mipiFenceBaseline_+mipiFenceCompletions_;
+  ++mipiSelectedSequence_;
+  mipiSelectedMicros_[mipiSelectedSequence_%MipiSelectionHistory]=mipiDmaTimestamp(selected);
   mipiFront_^=1;rgbFramebuffer_=mipiFrames_[mipiFront_^1];
   ++mipiOwnershipEpoch_; // Logical ownership generation, not a VSYNC count.
   mipiAtomicPending_=false;
   return result_=Status::Ok;
+}
+uint32_t VideoTransport::mipiDmaTimestamp(uint32_t sequence)const{
+  if(mipiFrameSequence_.load(std::memory_order_acquire)-sequence>=MipiDmaHistory-1)return 0;
+  const uint32_t timestamp=mipiDmaMicros_[sequence%MipiDmaHistory].load(std::memory_order_relaxed);
+  return mipiFrameSequence_.load(std::memory_order_acquire)-sequence<MipiDmaHistory-1?timestamp:0;
 }
 void VideoTransport::noteMipiDamage(int x,int y,size_t width,size_t height){
   if(mipiDamageFull_||!width||!height)return;
@@ -1238,8 +1380,18 @@ Status VideoTransport::drainMipiPartialInheritancePpa(){
   return mipiAtomicFailure_;
 }
 
+#if NICE_GFX_P4_MIPI_PARTIAL_BOUNDARY_GUARD
+static bool ppaRgb565IdentityHasUnsafeTail(size_t width,size_t height){
+  if(!width||!height)return false;
+  const size_t tailWidth=width&63u;
+  const size_t tailHeight16=((height-1u)&15u)+1u;
+  const size_t tailHeight32=((height-1u)&31u)+1u;
+  return tailWidth*tailHeight16==96u||tailWidth*tailHeight32==96u;
+}
+#endif
+
 Status VideoTransport::copyMipiPartialInheritancePpa(const DirtyRect &r){
-#if !NICE_GFX_P4_MIPI_PARTIAL_INHERIT_PPA || ESP_IDF_VERSION != ESP_IDF_VERSION_VAL(5,5,5)
+#if !NICE_GFX_P4_MIPI_PARTIAL_INHERIT_PPA || !NICE_GFX_P4_RENDER_SDK_SUPPORTED
   (void)r;return Status::Unsupported;
 #else
   // Only beginFrame's already-fenced SDK pair may enter this capability.
@@ -1270,15 +1422,12 @@ Status VideoTransport::copyMipiPartialInheritancePpa(const DirtyRect &r){
 #if NICE_GFX_P4_MIPI_PARTIAL_BOUNDARY_GUARD
   // This helper submits only RGB565 identity SRM. Both supported MB sizes are
   // conservatively covered; mode is not read or forced. No DMA is accepted yet.
-  const uint32_t tailWidth=uint32_t(r.width)&63u;
-  const uint32_t tailHeight16=((uint32_t(r.height)-1u)&15u)+1u;
-  const uint32_t tailHeight32=((uint32_t(r.height)-1u)&31u)+1u;
-  if(tailWidth*tailHeight16==96u||tailWidth*tailHeight32==96u){
+  if(ppaRgb565IdentityHasUnsafeTail(size_t(r.width),size_t(r.height))){
     if(copyStats_)++copyStats_->partialInheritPpaBoundaryRejects;
     return Status::Unsupported; // Original caller owns the fenced CPU fallback.
   }
 #endif
-  // Match IDF 5.5.5 SRM's complete-row input C2M and output M2C window.
+  // Match the SDK SRM's complete-row input C2M and output M2C window.
   // A whole allocated frame is passed to PPA; crop offsets never pretend an
   // interior pointer owns width*height bytes beyond its allocation.
   const size_t offset=size_t(r.y)*width,windowBytes=size_t(r.height)*width*2;
@@ -1308,7 +1457,7 @@ Status VideoTransport::copyMipiPartialInheritancePpa(const DirtyRect &r){
   mipiPartialInheritPending_=true;
   const esp_err_t accepted=ppa_do_scale_rotate_mirror(mipiPartialInheritPpa_,&operation);
   if(accepted!=ESP_OK){
-    // Audited IDF 5.5.5 validates first, or removes/recycles a failed enqueue.
+    // The supported SDKs validate first, or remove/recycle a failed enqueue.
     // No non-OK return owns this transaction. Only documented rejections may
     // fall back; unexpected errors still poison the atomic transport.
     mipiPartialInheritPending_=false;
@@ -1333,7 +1482,7 @@ Status VideoTransport::copyMipiPartialInheritancePpa(const DirtyRect &r){
 }
 
 Status VideoTransport::queueMipiInheritancePrefetch(const DirtyRect &r,size_t index){
-#if !NICE_GFX_P4_MIPI_INHERIT_PREFETCH || !NICE_GFX_P4_MIPI_PARTIAL_INHERIT_PPA || ESP_IDF_VERSION != ESP_IDF_VERSION_VAL(5,5,5)
+#if !NICE_GFX_P4_MIPI_INHERIT_PREFETCH || !NICE_GFX_P4_MIPI_PARTIAL_INHERIT_PPA || !NICE_GFX_P4_RENDER_SDK_SUPPORTED
   (void)r;(void)index;return Status::Unsupported;
 #else
   if(!mipiPartialInheritVerified_||mipiPrefetchActive_||mipiPrefetchReady_||index>=MipiMaxDamage||
@@ -1363,7 +1512,7 @@ Status VideoTransport::queueMipiInheritancePrefetch(const DirtyRect &r,size_t in
   if(from%ppaCacheLine_||to%ppaCacheLine_||bytes%ppaCacheLine_||(width*2)%ppaCacheLine_||
      !esp_ptr_external_ram(front)||!esp_ptr_external_ram(front+width*height-1)||
      !esp_ptr_external_ram(back)||!esp_ptr_external_ram(back+width*height-1))return Status::Unsupported;
-  // Match IDF 5.5.5 SRM's complete-row input C2M and output M2C window.
+  // Match the SDK SRM's complete-row input C2M and output M2C window.
   // A whole allocated frame is passed to PPA; crop offsets never pretend an
   // interior pointer owns width*height bytes beyond its allocation.
   const size_t offset=size_t(r.y)*width,windowBytes=size_t(r.height)*width*2;
@@ -1397,7 +1546,7 @@ Status VideoTransport::queueMipiInheritancePrefetch(const DirtyRect &r,size_t in
   mipiPartialInheritPending_=true;
   const esp_err_t accepted=ppa_do_scale_rotate_mirror(mipiPartialInheritPpa_,&operation);
   if(accepted!=ESP_OK){
-    // Audited IDF 5.5.5 validates first, or removes/recycles a failed enqueue.
+    // The supported SDKs validate first, or remove/recycle a failed enqueue.
     // No non-OK return owns this transaction. Only documented rejections may
     // fall back; unexpected errors still poison the atomic transport.
     mipiPartialInheritPending_=false;mipiPrefetchActive_=false;
@@ -1497,6 +1646,20 @@ Status VideoTransport::inheritMipiAtomicRect(const DirtyRect &r){
         if(accelerated==Status::Ok)copyStats_->inheritedPixels+=uint64_t(r.width)*r.height;}
       return accelerated;
     }
+#if SOC_PPA_SUPPORTED && NICE_GFX_P4_MIPI_PARTIAL_INHERIT_PPA && ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(6,1,1)
+    // beginMipiAtomicFrame has retired the prior submission. Use the same
+    // blocking, cache-synchronized PPA copy as a decoded native image.
+    if(!swapRedBlue_ && mipiFront_<2 && rgbFramebuffer_==mipiFrames_[mipiFront_^1]){
+      const auto *front=mipiFrames_[mipiFront_]+size_t(r.y)*rasterWidth()+size_t(r.x);
+      const PixelView source(front,size_t(r.width),size_t(r.height),rasterWidth(),PixelOrder::Native);
+      if(copyWithPpa(r.x,r.y,source,true)){
+        if(copyStats_){const uint64_t pixels=r.pixels();++copyStats_->partialInheritPpaTransfers;
+          copyStats_->partialInheritPpaPixels+=pixels;copyStats_->inheritedPixels+=pixels;
+          copyStats_->inheritMicros+=uint64_t(esp_timer_get_time()-started);}
+        return Status::Ok;
+      }
+    }
+#endif
     if(copyStats_)++copyStats_->partialInheritPpaCpuTransfers;
   }
   auto *back=rgbFramebuffer_+size_t(r.y)*rasterWidth()+size_t(r.x);
@@ -1613,12 +1776,14 @@ bool VideoTransport::canDelegateMipiSdkFlush(size_t bytes) const {
 #if NICE_GFX_P4_NATIVE_PRESENTATION_AVAILABLE
   if(mipiPresentationBound_)return delegateMipiPresentationFlush(bytes);
 #endif
-#if !NICE_GFX_P4_MIPI_DELEGATE_SDK_FLUSH || NICE_GFX_P4_MIPI_SDK_FLUSH_AUDIT_ID != 0xb774170f || \
-    ESP_IDF_VERSION != ESP_IDF_VERSION_VAL(5,5,5) || !CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE || \
+#if !NICE_GFX_P4_MIPI_DELEGATE_SDK_FLUSH || \
+    !NICE_GFX_P4_MIPI_SDK_FLUSH_AUDITED || \
+    !CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE || \
     !defined(CONFIG_ESP_REV_MIN_FULL) || CONFIG_ESP_REV_MIN_FULL < 300
   (void)bytes;return false;
 #else
-  // Only this exact audited SDK's DIRECT DPI allocation path is admitted.
+  // Both audited SDKs write back an SDK-owned framebuffer before selecting it.
+  // The build identifies the inspected LCD source or binary archive.
   // Unknown transports, SDKs, flags, geometry, pointer provenance or ranges
   // continue through the original checked full C2M call in commitFrame.
   if(interface_!=VideoInterface::MIPI||!mipiDirectSdkDpi_||!mipiAtomic_||!mipiAtomicOpen_||
@@ -1834,7 +1999,11 @@ Status VideoTransport::drawFillRect(int x, int y, size_t width, size_t height, u
     noteMipiDamage(x,y,width,height);}
 #if NICE_GFX_P4_NATIVE_PRESENTATION_AVAILABLE
   if(mipiPresentationBound_&&(!validMipiDrawing(mipiDrawingLease_)||width>INT32_MAX||height>INT32_MAX||
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+    !recordMipiLegacyDamage({x,y,int32_t(width),int32_t(height)})))return failMipiAtomic(Status::IoError);
+#else
     !mipiDrawingCovers({x,y,int32_t(width),int32_t(height)})))return failMipiAtomic(Status::IoError);
+#endif
 #endif
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32S3)
@@ -1890,7 +2059,11 @@ Status VideoTransport::drawPixelView(int x, int y, PixelView view) {
     noteMipiDamage(x,y,view.width,view.height);}
 #if NICE_GFX_P4_NATIVE_PRESENTATION_AVAILABLE
   if(mipiPresentationBound_&&(!validMipiDrawing(mipiDrawingLease_)||view.width>INT32_MAX||view.height>INT32_MAX||
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+    !recordMipiLegacyDamage({x,y,int32_t(view.width),int32_t(view.height)})))return failMipiAtomic(Status::IoError);
+#else
     !mipiDrawingCovers({x,y,int32_t(view.width),int32_t(view.height)})))return failMipiAtomic(Status::IoError);
+#endif
 #endif
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32S3)
@@ -2013,7 +2186,12 @@ Status VideoTransport::drawPixelView(int x, int y, PixelView view) {
 #if SOC_PPA_SUPPORTED && (defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32P4))
 bool VideoTransport::fillWithPpa(int x,int y,size_t width,size_t height,uint16_t color){
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
-  if(mipiAtomic_&&(!mipiAtomicOpen_||mipiAtomicPending_||mipiAtomicFailure_!=Status::Ok))return false;
+  if(mipiAtomic_&&(!mipiAtomicOpen_||mipiAtomicFailure_!=Status::Ok))return false;
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  if(mipiPresentationBound_&&!validMipiDrawing(mipiDrawingLease_))return false;
+  if(!mipiPresentationBound_)
+#endif
+  if(mipiAtomicPending_)return false;
 #endif
   // Keep tiny rectangles on the CPU to avoid DMA submission/wakeup overhead.
   // Card-size erases (for example 232x132) are frequent during cached layer
@@ -2066,9 +2244,31 @@ bool VideoTransport::fillWithPpa(int x,int y,size_t width,size_t height,uint16_t
   return true;
 }
 
-bool VideoTransport::copyWithPpa(int x,int y,PixelView view){
+bool VideoTransport::copyWithPpa(int x,int y,PixelView view,bool inheritingMipiFrame,PpaCopyWork *work){
+#if !NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  if(work)return false;
+#endif
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
-  if(mipiAtomic_&&(!mipiAtomicOpen_||mipiAtomicPending_||mipiAtomicFailure_!=Status::Ok))return false;
+  if(mipiAtomic_){
+    if(mipiAtomicFailure_!=Status::Ok||xPortInIsrContext()||!xPortCanYield())return false;
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+    if(mipiPresentationBound_){
+      if(!validMipiDrawing(mipiDrawingLease_))return false;
+    }else
+#endif
+    if(mipiAtomicOpen_==inheritingMipiFrame||mipiAtomicPending_)return false;
+#if defined(CONFIG_SECURE_FLASH_ENC_ENABLED) && CONFIG_SECURE_FLASH_ENC_ENABLED
+    return false;
+#endif
+#if NICE_GFX_P4_MIPI_PARTIAL_BOUNDARY_GUARD
+    if(ppaRgb565IdentityHasUnsafeTail(view.width,view.height)){
+      if(copyStats_&&inheritingMipiFrame)++copyStats_->partialInheritPpaBoundaryRejects;
+      return false;
+    }
+#endif
+  }
+#else
+  (void)inheritingMipiFrame;
 #endif
   // S31 applies RGB swap before byte swap. With wire RGB565 input the two
   // operations do not commute; keep this combination on the exact CPU path.
@@ -2105,14 +2305,27 @@ bool VideoTransport::copyWithPpa(int x,int y,PixelView view){
   ppa_srm_oper_config_t operation={};
   operation.in.buffer=view.data;operation.in.pic_w=view.stride;operation.in.pic_h=view.height;
   operation.in.block_w=view.width;operation.in.block_h=view.height;operation.in.srm_cm=PPA_SRM_COLOR_MODE_RGB565;
-#if defined(CONFIG_IDF_TARGET_ESP32S31)
-  if(frameAtomic_&&view.order==PixelOrder::Native&&view.stride==rasterWidth()){
+#if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32P4)
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+  const bool atomic=mipiAtomic_;
+#else
+  const bool atomic=frameAtomic_;
+#endif
+  if(atomic&&view.order==PixelOrder::Native&&view.stride==rasterWidth()){
     const uintptr_t source=reinterpret_cast<uintptr_t>(view.data);
     uint8_t buffers=2;
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+    if(mipiPresentationBound_)buffers=3;
+#endif
 #if NICE_GFX_S31_PIPELINED_FRAMEBUFFERS_AVAILABLE
     if(framePipelined_)buffers=3;
 #endif
-    for(uint8_t i=0;i<buffers;++i){const uint16_t *base=rgbFrames_[i<2?i:0];
+    for(uint8_t i=0;i<buffers;++i){
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+      const uint16_t *base=mipiFrames_[i];
+#else
+      const uint16_t *base=rgbFrames_[i<2?i:0];
+#endif
 #if NICE_GFX_S31_PIPELINED_FRAMEBUFFERS_AVAILABLE
       if(i==2)base=pipelineThird_;
 #endif
@@ -2134,10 +2347,30 @@ bool VideoTransport::copyWithPpa(int x,int y,PixelView view){
   operation.out.block_offset_x=x;operation.out.block_offset_y=y;operation.out.srm_cm=PPA_SRM_COLOR_MODE_RGB565;
   operation.scale_x=operation.scale_y=1.0f;operation.byte_swap=view.order==PixelOrder::Wire;
   operation.rgb_swap=swapRedBlue_;operation.mode=PPA_TRANS_MODE_BLOCKING;
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  if(work){
+    if(!mipiCopyDone_)return false;
+    while(xSemaphoreTake(mipiCopyDone_,0)==pdTRUE){}
+    operation.mode=PPA_TRANS_MODE_NON_BLOCKING;
+    operation.user_data=mipiCopyDone_;
+  }
+#endif
   const int64_t copyAt=copyStats_?esp_timer_get_time():0;
   const auto copied=ppa_do_scale_rotate_mirror(ppaCopy_,&operation);
   if(copyStats_)copyStats_->ppaCopyDriverMicros+=uint64_t(esp_timer_get_time()-copyAt);
   if(copied!=ESP_OK){if(copyStats_)++copyStats_->ppaFailures;return false;}
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  if(work){
+    work->started=true;
+    // The callback touches scratch only. The source and native back buffer
+    // stay owned until DMA signals completion, including on a paint error.
+    struct CopyFence {
+      SemaphoreHandle_t done;
+      ~CopyFence(){while(xSemaphoreTake(done,portMAX_DELAY)!=pdTRUE){}}
+    } fence{mipiCopyDone_};
+    work->status=work->callback(work->context);
+  }
+#endif
   // A bounce ISR could have cached these rows while DMA was writing them.
   const int64_t syncAt=copyStats_?esp_timer_get_time():0;
   const auto synced=esp_cache_msync(region,end-begin,ESP_CACHE_MSYNC_FLAG_DIR_M2C);
@@ -2428,7 +2661,8 @@ Status Esp32Mipi::begin() {
     if(bits!=16||config_.panel.rgb_ele_order!=LCD_RGB_ELEMENT_ORDER_RGB)
       return fail(Status::Unsupported);
 #if NICE_GFX_P4_NATIVE_PRESENTATION_AVAILABLE
-    const bool triple=config_.dpi.video_timing.h_size%32==0&&
+    const bool triple=(!NICE_GFX_P4_ASYNC_MIPI_FRAMES||config_.dpi.num_fbs==3)&&
+      config_.dpi.video_timing.h_size%32==0&&
       xPortGetCoreID()==1&&xTaskGetCoreID(nullptr)==1;
     config_.dpi.num_fbs=ownsTripleScanout()||triple?3:2;
     config_.useFramebuffer=true;
@@ -2481,7 +2715,12 @@ Status Esp32Mipi::begin() {
 #endif
 #if SOC_LCD_RGB_SUPPORTED
   copyStats_=config_.copyStats;scanStats_=config_.scanStats;lastVsync_=0;
-  if(copyStats_)*copyStats_=VideoCopyStats{};
+  if(copyStats_){
+    *copyStats_=VideoCopyStats{};
+    copyStats_->presentationContext=this;
+    copyStats_->presentationSequenceReader=+[](const void *context){return static_cast<const VideoTransport*>(context)->presentationSequence();};
+    copyStats_->presentationTimestampReader=+[](const void *context,uint32_t sequence,uint32_t &micros){return static_cast<const VideoTransport*>(context)->presentationTimestamp(sequence,micros);};
+  }
   if(scanStats_)scanStats_->reset();
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
@@ -2545,6 +2784,9 @@ Status Esp32Mipi::begin() {
       if(!mipiPresentationOwner_||mipiPresentation_.bind(mipiPresentationOwner_,mipiFrames_,rasterWidth(),rasterHeight(),rasterWidth())!=Status::Ok)
         return fail(Status::IoError);
       mipiPresentationTask_=xTaskGetCurrentTaskHandle();mipiPresentationBound_=true;
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES && SOC_LCD_RGB_SUPPORTED
+      if(copyStats_)copyStats_->pipelinedFramebuffers=true;
+#endif
     }
 #endif
     deferAtomicWriteback_ = config_.batchWrites && mipiAtomic_;
@@ -2560,7 +2802,7 @@ Status Esp32Mipi::begin() {
       client.oper_type=PPA_OPERATION_FILL;
       if(ppa_register_client(&client,&ppaFill_)!=ESP_OK)ppaFill_=nullptr;
       if(copyStats_){copyStats_->ppaReady=ppaCopy_!=nullptr;copyStats_->ppaFillReady=ppaFill_!=nullptr;}
-#if NICE_GFX_P4_MIPI_PARTIAL_INHERIT_PPA && ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(5,5,5)
+#if NICE_GFX_P4_MIPI_PARTIAL_INHERIT_PPA && NICE_GFX_P4_RENDER_SDK_SUPPORTED
       if(mipiAtomic_){
         mipiPartialInheritDone_=xSemaphoreCreateBinary();
         if(mipiPartialInheritDone_){

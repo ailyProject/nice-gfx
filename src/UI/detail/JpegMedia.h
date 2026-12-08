@@ -25,9 +25,9 @@
 #define NICE_GFX_UI_JPEG_FLASH_DIRECT 1
 #endif
 #if NICE_GFX_UI_HAS_HARDWARE_JPEG && !CONFIG_SECURE_FLASH_ENC_ENABLED && !CONFIG_SPIRAM_ENC_EXEMPT
-#if (defined(CONFIG_IDF_TARGET_ESP32P4) && ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(5,5,5)) || (defined(CONFIG_IDF_TARGET_ESP32S31) && ESP_IDF_VERSION_MAJOR == 6 && ESP_IDF_VERSION_MINOR == 1)
+#if NICE_GFX_P4_RENDER_SDK_SUPPORTED || (defined(CONFIG_IDF_TARGET_ESP32S31) && ESP_IDF_VERSION_MAJOR == 6 && ESP_IDF_VERSION_MINOR == 1)
 #include <esp_private/esp_cache_private.h>
-#include <esp_flash_encrypt.h>
+#include "../../Platform/ESP32/FlashEncryption.h"
 #define NICE_GFX_UI_PJPG_UNINITIALIZED_OUTPUT 1
 #endif
 #endif
@@ -323,7 +323,7 @@ class JpegMediaCache {
         // Only a compiled, MCU-aligned PJPG covers the complete allocation
         // with two synchronous hardware writes. Keep all other SDK allocations.
         if(sharedStill&&planes.alpha&&planes.colorHeader.width==alignedWidth&&planes.colorHeader.height==alignedHeight&&
-           !esp_flash_encryption_enabled()){
+           !platform::flashEncryptionEnabled()){
           size_t alignment=0;
           if(esp_cache_get_alignment(MALLOC_CAP_SPIRAM,&alignment)==ESP_OK && alignment){
             alignment=std::max<size_t>(alignment,16);

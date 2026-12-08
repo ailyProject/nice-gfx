@@ -92,6 +92,7 @@ class Panel : public Backend {
   }
   void end() { if(frameOpen_)abortFrame();else finish(); bus_.end(); ready_ = false; window_ = false; }
   bool ready() const { return ready_; }
+  Status poll(uint32_t now) override { return ready_ ? bus_.poll(now) : Status::Ok; }
   uint16_t width() const { return rotation_ & 1 ? config_.height : config_.width; }
   uint16_t height() const { return rotation_ & 1 ? config_.width : config_.height; }
   uint8_t rotation() const { return rotation_; }
@@ -157,6 +158,11 @@ class Panel : public Backend {
   bool copyPreviousAtomicRgb(const DirtyRect &target,int32_t sourceX,int32_t sourceY) override {
     return ready_ && frameOpen_ && !rotation_ && !xOffset_ && !yOffset_ &&
       bus_.copyPreviousAtomicRgb(target,sourceX,sourceY);
+  }
+  Status copyPreviousAtomicRgbWhile(const DirtyRect &target,int32_t sourceX,int32_t sourceY,
+                                    AtomicCopyWork work,void *context) override {
+    if(!ready_||!frameOpen_||rotation_||xOffset_||yOffset_)return Status::Unsupported;
+    return bus_.copyPreviousAtomicRgbWhile(target,sourceX,sourceY,work,context);
   }
   Status mapNativeFramebuffer(NativeFramebuffer &frame) {
     frame = NativeFramebuffer();

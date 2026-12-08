@@ -53,7 +53,12 @@ struct NativeFramebuffer {
   // owned cache lines during this mapping's serialized paint scope only.
   // Generic/partial/unknown/guard-page native views keep the default false.
   bool fencedAtomicMipiRmw = false;
+  // The transport writes back owner-task CPU stores before scanout. Separate
+  // CPU workers and intervening DMA access keep their own cache fences.
+  bool cpuWritebackAtCommit = false;
 };
+
+using AtomicCopyWork = Status (*)(void *);
 
 // Immutable full picture for optional retained hardware composition. Copies
 // are owned by the backend. The caller changes revision whenever any pixel
@@ -172,6 +177,8 @@ class Transport {
   virtual Status fill16(uint16_t, uint16_t, size_t) { return Status::Unsupported; }
   virtual Status dataFill(uint16_t, size_t) { return Status::Unsupported; }
   virtual Status wait() = 0;
+  // Reclaim completed asynchronous operations without waiting for new I/O.
+  virtual Status poll(uint32_t) { return Status::Ok; }
   // Commit composed framebuffer writes when the renderer closes a batch.
   virtual Status present() { return wait(); }
   virtual Status beginWrite() { return Status::Ok; }
@@ -249,6 +256,12 @@ class Transport {
   virtual Status composeOpaqueFrame(const OpaqueFrameComposition &) { return Status::Unsupported; }
   virtual PixelView previousAtomicRgbPixels() const { return {nullptr, 0}; }
   virtual bool copyPreviousAtomicRgb(const DirtyRect &,int32_t,int32_t) { return false; }
+  // Run CPU work on independent scratch while copying from the previous frame.
+  // A return other than Unsupported has run the callback or failed after the
+  // copy was accepted. Every accepted copy is fenced before returning.
+  virtual Status copyPreviousAtomicRgbWhile(const DirtyRect &,int32_t,int32_t,AtomicCopyWork,void *) {
+    return Status::Unsupported;
+  }
  protected:
   Transport() {}
  private:

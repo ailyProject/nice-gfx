@@ -29,21 +29,54 @@ Status VideoTransport::beginNativeDrawing(const DirtyRect *regions,size_t count,
   size_t n=0;
   const Status planned=mipiPresentation_.inheritance(lease,needed,scratch,n);
   if(planned!=Status::Ok)return failMipiAtomic(planned);
+  if(copyStats_&&discard){
+    ++copyStats_->repaintInheritFrames;
+    copyStats_->repaintInheritFragments+=n;
+  }
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  mipiInheritanceFirstRow_=rasterHeight();
+  mipiInheritanceEndRow_=0;
+#endif
   const int64_t started=copyStats_?esp_timer_get_time():0;
   for(size_t i=0;i<n;++i){
     const auto&r=needed[i];
     auto*target=rgbFramebuffer_+size_t(r.y)*rasterWidth()+r.x;
     const auto*source=mipiFrames_[lease.source]+size_t(r.y)*rasterWidth()+r.x;
-    for(int32_t y=0;y<r.height;++y)memcpy(target+size_t(y)*rasterWidth(),source+size_t(y)*rasterWidth(),size_t(r.width)*2);
-    const size_t bytes=(size_t(r.height-1)*rasterWidth()+size_t(r.width))*2;
-    const Status synced=convert(esp_cache_msync(target,bytes,ESP_CACHE_MSYNC_FLAG_DIR_C2M|ESP_CACHE_MSYNC_FLAG_UNALIGNED));
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES && SOC_PPA_SUPPORTED
+    const PixelView view(source,size_t(r.width),size_t(r.height),rasterWidth(),PixelOrder::Native);
+    if(copyWithPpa(r.x,r.y,view,true)){
+      if(copyStats_){
+        ++copyStats_->partialInheritPpaTransfers;
+        copyStats_->partialInheritPpaPixels+=r.pixels();
+        copyStats_->inheritedPixels+=r.pixels();
+      }
+      continue;
+    }
+    if(copyStats_)++copyStats_->partialInheritPpaCpuTransfers;
+#endif
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+    mipiInheritanceFirstRow_=std::min(mipiInheritanceFirstRow_,size_t(r.y));
+    mipiInheritanceEndRow_=std::max(mipiInheritanceEndRow_,size_t(r.y+r.height));
+#endif
+    if(size_t(r.width)==rasterWidth()){
+      memcpy(target,source,size_t(r.height)*rasterWidth()*sizeof(uint16_t));
+    }else{
+      for(int32_t y=0;y<r.height;++y)
+        memcpy(target+size_t(y)*rasterWidth(),source+size_t(y)*rasterWidth(),size_t(r.width)*sizeof(uint16_t));
+    }
     if(copyStats_){
       copyStats_->inheritedPixels+=r.pixels();
       copyStats_->cpuPixels+=r.pixels();
+    }
+#if !NICE_GFX_P4_ASYNC_MIPI_FRAMES
+    const size_t bytes=(size_t(r.height-1)*rasterWidth()+size_t(r.width))*2;
+    const Status synced=convert(esp_cache_msync(target,bytes,ESP_CACHE_MSYNC_FLAG_DIR_C2M|ESP_CACHE_MSYNC_FLAG_UNALIGNED));
+    if(copyStats_){
       ++copyStats_->cacheSyncCalls;
       copyStats_->cacheSyncBytes+=bytes;
     }
     if(synced!=Status::Ok)return failMipiAtomic(synced);
+#endif
   }
   if(copyStats_)copyStats_->inheritMicros+=uint64_t(esp_timer_get_time()-started);
   return Status::Ok;
@@ -64,6 +97,7 @@ Status VideoTransport::mapNativeDrawing(const NativeDrawingLease &lease,NativeFr
   frame.height=rasterHeight();
   frame.bytes=frame.stride*frame.height*2;
   frame.fencedAtomicMipiRmw=true;
+  frame.cpuWritebackAtCommit=NICE_GFX_P4_ASYNC_MIPI_FRAMES;
   return Status::Ok;
 #else
   (void)lease;
@@ -235,12 +269,30 @@ NativePresentationTransfer VideoTransport::submitNativePresentation(const Native
     copied
   };
   rgbFramebuffer_=mipiFrames_[lease.target];
-  const size_t bytes=rasterWidth()*rasterHeight()*2;
+  const size_t rowBytes=rasterWidth()*sizeof(uint16_t);
+  size_t firstRow=0,endRow=rasterHeight();
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  // The owned-framebuffer SDK path selects the whole buffer, but writes back
+  // only the requested rows. Include CPU inheritance and every painted row.
+  firstRow=mipiInheritanceFirstRow_;
+  endRow=mipiInheritanceEndRow_;
+  for(size_t i=0;i<mipiPresentation_.damageCount();++i){
+    const auto &damage=mipiPresentation_.damage(i);
+    firstRow=std::min(firstRow,size_t(damage.y));
+    endRow=std::max(endRow,size_t(damage.y+damage.height));
+  }
+#endif
+  size_t bytes=(endRow-firstRow)*rowBytes;
   const int64_t validationAt=copyStats_?esp_timer_get_time():0;
-  const bool delegated=delegateMipiPresentationFlush(bytes);
+  const bool delegated=delegateMipiPresentationFlush(bytes,firstRow);
   if(copyStats_)copyStats_->sdkFlushValidationMicros+=uint64_t(esp_timer_get_time()-validationAt);
   if(!delegated){
+    firstRow=0;
+    endRow=rasterHeight();
+    bytes=endRow*rowBytes;
+    const int64_t manualAt=copyStats_?esp_timer_get_time():0;
     const Status synced=convert(esp_cache_msync(rgbFramebuffer_,bytes,ESP_CACHE_MSYNC_FLAG_DIR_C2M|ESP_CACHE_MSYNC_FLAG_UNALIGNED));
+    if(copyStats_){++copyStats_->sdkFlushManualCalls;copyStats_->sdkFlushManualMicros+=uint64_t(esp_timer_get_time()-manualAt);}
     if(synced!=Status::Ok)return {
       failMipiAtomic(synced)
     };
@@ -257,7 +309,8 @@ NativePresentationTransfer VideoTransport::submitNativePresentation(const Native
   mipiAtomicPending_=true;
   const int pinnedCore=xTaskGetCoreID(nullptr);
   const int interruptCore=mipiInterruptCore_.load(std::memory_order_acquire);
-  const esp_err_t submitted=esp_lcd_panel_draw_bitmap(panel_,0,0,int(rasterWidth()),int(rasterHeight()),rgbFramebuffer_);
+  const esp_err_t submitted=esp_lcd_panel_draw_bitmap(
+      panel_,0,int(firstRow),int(rasterWidth()),int(endRow),rgbFramebuffer_);
   // Acceptance precedes invocation. An SDK error leaves this unarmed receipt
   // permanently held until an independent qualified quiescence proof exists.
   if(submitted!=ESP_OK)return {
@@ -377,6 +430,9 @@ Status VideoTransport::observeMipiPresentation(bool block,bool&retired){
       mipiFront_=mipiPresentation_.front();
       mipiAtomicPending_=false;
       ++mipiOwnershipEpoch_;
+      ++mipiSelectedSequence_;
+      mipiSelectedMicros_[mipiSelectedSequence_%MipiSelectionHistory]=
+        mipiDmaTimestamp(mipiRetiredReceipt_.baseline+mipiRetiredReceipt_.required);
       if(copyStats_){
         ++copyStats_->frameSwitches;
         copyStats_->linkWaitMicros+=uint64_t(esp_timer_get_time()-started);
@@ -395,6 +451,20 @@ Status VideoTransport::observeMipiPresentation(bool block,bool&retired){
   }
 }
 
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+bool VideoTransport::mipiPresentationSelected()const{
+  if(!mipiPresentationReceipt_.required)return false;
+  const uint32_t advance=mipiFrameSequence_.load(std::memory_order_acquire)-mipiPresentationReceipt_.baseline;
+  return advance>=mipiPresentationReceipt_.required&&advance<0x80000000u;
+}
+bool VideoTransport::recordMipiLegacyDamage(const DirtyRect &r){
+  if(r.x<0||r.y<0||r.width<=0||r.height<=0||
+     int64_t(r.x)+r.width>rasterWidth()||int64_t(r.y)+r.height>rasterHeight())return false;
+  if(!mipiDrawingCovers(r))mipiPresentation_.extendLegacyDamage(r);
+  return true;
+}
+#endif
+
 Status VideoTransport::claimMipiPresentation(bool&retired){
   retired=false;
   if(!mipiPresentation_.retirementPending())return Status::Ok;
@@ -409,14 +479,19 @@ Status VideoTransport::claimMipiPresentation(bool&retired){
 Status VideoTransport::beginMipiPresentationLegacy(bool explicitFrame,const DirtyRect*regions,size_t count,bool discard){
   if(mipiPresentation_.drawing()!=detail::NativePresentationState::None){
     if(mipiTypedDrawing_)return Status::Busy;
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+    if(count)for(size_t i=0;i<count;++i)if(!regions||!recordMipiLegacyDamage(regions[i]))return Status::InvalidArgument;
+#else
     if(count)for(size_t i=0;i<count;++i)if(!regions||!mipiDrawingCovers(regions[i]))return failMipiAtomic(Status::IoError);
+#endif
     if(explicitFrame)mipiAtomicExplicit_=true;
     return Status::Ok;
   }
   if(mipiPresentation_.prepared()!=detail::NativePresentationState::None)return Status::Busy;
   bool retired=false;
-  const Status drained=observeMipiPresentation(true,retired);
-  if(drained!=Status::Ok)return drained;
+  const Status drained=observeMipiPresentation(!NICE_GFX_P4_ASYNC_MIPI_FRAMES,retired);
+  if(drained!=Status::Ok&&(!NICE_GFX_P4_ASYNC_MIPI_FRAMES||drained!=Status::Busy))return drained;
+  if(mipiTypedPending_)return Status::Busy;
   if(mipiPresentation_.retirementPending()&&mipiTypedRetired_)return Status::Busy;
   if(mipiPresentation_.retirementPending()){
     const Status claimed=claimMipiPresentation(retired);
@@ -446,14 +521,27 @@ Status VideoTransport::commitMipiPresentationLegacy(){
     const Status sealed=sealNativeDrawing(lease);
     if(sealed!=Status::Ok)return sealed;
   }
+  bool retired=false;
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  // The third buffer is already painted. Wait only before replacing the SDK's
+  // one pending scanout request, then let the producer acquire the spare again.
+  const Status observed=observeMipiPresentation(true,retired);
+  if(observed!=Status::Ok)return observed;
+  const Status claimed=claimMipiPresentation(retired);
+  if(claimed!=Status::Ok)return claimed;
+#endif
   if(mipiPresentation_.prepared()!=detail::NativePresentationState::None){
     const auto submitted=submitNativePresentation(mipiReadyLease_);
     if(submitted.status!=Status::Ok)return submitted.status;
+    if(NICE_GFX_P4_ASYNC_MIPI_FRAMES)return Status::Ok;
   }
-  bool retired=false;
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  return Status::Ok;
+#else
   const Status observed=observeMipiPresentation(true,retired);
   if(observed!=Status::Ok)return observed;
   return claimMipiPresentation(retired);
+#endif
 }
 
 Status VideoTransport::abortMipiPresentationLegacy(){
@@ -469,10 +557,21 @@ Status VideoTransport::abortMipiPresentationLegacy(){
 }
 
 Status VideoTransport::presentMipiPresentation(){
-  if(mipiPresentation_.drawing()!=detail::NativePresentationState::None&&!mipiAtomicExplicit_&&!mipiTypedDrawing_)return commitMipiPresentationLegacy();
+  if(mipiPresentation_.drawing()!=detail::NativePresentationState::None&&!mipiAtomicExplicit_&&!mipiTypedDrawing_){
+    const Status committed=commitMipiPresentationLegacy();
+    if(committed!=Status::Ok||!NICE_GFX_P4_ASYNC_MIPI_FRAMES)return committed;
+  }
   const Status copied=copyOnlyMipiWait();
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  // An explicit drawing can map/flush several times before it is sealed. The
+  // previous scanout owns different storage, so only its next submit must wait.
+  if(mipiAtomicOpen_&&!mipiTypedDrawing_)return copied;
+#endif
   bool retired=false;
   const Status observed=observeMipiPresentation(true,retired);
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  if(copied==Status::Ok&&observed==Status::Ok&&!mipiTypedRetired_)return claimMipiPresentation(retired);
+#endif
   return copied==Status::Ok?observed:copied;
 }
 
@@ -495,16 +594,21 @@ Status VideoTransport::quiesceMipiPresentation(){
   return Status::Ok;
 }
 
-bool VideoTransport::delegateMipiPresentationFlush(size_t bytes)const{
-#if !NICE_GFX_P4_MIPI_DELEGATE_SDK_FLUSH || NICE_GFX_P4_MIPI_SDK_FLUSH_AUDIT_ID != 0xb774170f || !CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE || !defined(CONFIG_ESP_REV_MIN_FULL) || CONFIG_ESP_REV_MIN_FULL < 300
+bool VideoTransport::delegateMipiPresentationFlush(size_t bytes,size_t firstRow)const{
+#if !NICE_GFX_P4_MIPI_DELEGATE_SDK_FLUSH || \
+    !NICE_GFX_P4_MIPI_SDK_FLUSH_AUDITED || \
+    !CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE || !defined(CONFIG_ESP_REV_MIN_FULL) || CONFIG_ESP_REV_MIN_FULL < 300
   (void)bytes;
+  (void)firstRow;
   return false;
 #else
   if(!supportsNativePresentationPipeline()||!mipiPresentationTask()||mipiPresentation_.prepared()!=mipiReadyLease_.target||mipiReadyLease_.target>=3||
   mipiPresentation_.pending()!=detail::NativePresentationState::None||mipiPresentation_.retirementPending()||pending_||
   mipiFullInheritPending_||mipiPartialInheritPending_||mipiAtomicFailure_!=Status::Ok||xPortGetCoreID()!=1||xTaskGetCoreID(nullptr)!=1)return false;
-  const uintptr_t address=reinterpret_cast<uintptr_t>(mipiFrames_[mipiReadyLease_.target]);
-  if(!bytes||bytes!=rasterWidth()*rasterHeight()*2||address>UINT32_MAX-bytes||address%64||bytes%64||
+  const size_t rowBytes=rasterWidth()*sizeof(uint16_t);
+  if(!rowBytes||firstRow>=rasterHeight()||!bytes||bytes%rowBytes||bytes/rowBytes>rasterHeight()-firstRow)return false;
+  const uintptr_t address=reinterpret_cast<uintptr_t>(mipiFrames_[mipiReadyLease_.target])+firstRow*rowBytes;
+  if(address>UINT32_MAX-bytes||address%64||bytes%64||
   !esp_ptr_external_ram(reinterpret_cast<void*>(address))||!esp_ptr_external_ram(reinterpret_cast<void*>(address+bytes-1)))return false;
   uint32_t level=0,id=0;
   return cache_hal_vaddr_to_cache_level_id(uint32_t(address),uint32_t(bytes),&level,&id)&&level==2&&cache_hal_get_cache_line_size(level,CACHE_TYPE_DATA)==64;

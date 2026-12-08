@@ -151,7 +151,7 @@ Status drainFill(Poison poison,void*context){
 #if NICE_GFX_P4_NATIVE_FILL_DELEGATE_WARM_C2M
 bool canDelegateFillC2M(const NativeFramebuffer&frame,const uint16_t*target,
     const void*rows,size_t rowBytes,bool cold) const {
-#if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE && defined(CONFIG_IDF_TARGET_ESP32P4) && ESP_IDF_VERSION == 0x050505 && CONFIG_ESP_REV_MIN_FULL >= 300 && CONFIG_CACHE_L1_CACHE_LINE_SIZE == 64 && CONFIG_CACHE_L2_CACHE_LINE_SIZE == 64
+#if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE && defined(CONFIG_IDF_TARGET_ESP32P4) && NICE_GFX_P4_RENDER_SDK_SUPPORTED && CONFIG_ESP_REV_MIN_FULL >= 300 && CONFIG_CACHE_L1_CACHE_LINE_SIZE == 64 && CONFIG_CACHE_L2_CACHE_LINE_SIZE == 64
   if(cold||!fillOnly||!signatureCount||target!=frame.pixels||
      frame.width!=1024||frame.height!=600||frame.stride!=1024||frame.bytes!=1228800||
      !(nativelyVerified[0]==target||nativelyVerified[1]==target||nativelyVerified[2]==target))return false;

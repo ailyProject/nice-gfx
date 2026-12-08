@@ -16,9 +16,6 @@
 #ifndef NICE_GFX_P4_MIPI_DELEGATE_SDK_FLUSH
 #define NICE_GFX_P4_MIPI_DELEGATE_SDK_FLUSH 1
 #endif
-#ifndef NICE_GFX_P4_MIPI_SDK_FLUSH_AUDIT_ID
-#define NICE_GFX_P4_MIPI_SDK_FLUSH_AUDIT_ID 0xb774170f
-#endif
 #define NICE_GFX_P4_MIPI_SDK_FLUSH_STATS_VERSION 1
 #define NICE_GFX_P4_MIPI_PARTIAL_INHERIT_PPA_STATS_VERSION 1
 #ifndef NICE_GFX_P4_MIPI_PARTIAL_INHERIT_PPA
@@ -34,6 +31,21 @@
 
 #if defined(ESP32) || defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
 #include "esp_idf_version.h"
+#ifndef NICE_GFX_P4_MIPI_SDK_FLUSH_AUDIT_ID
+#if defined(NICE_GFX_P4_MIPI_DPI_SOURCE_611_VERIFIED) && NICE_GFX_P4_MIPI_DPI_SOURCE_611_VERIFIED
+#define NICE_GFX_P4_MIPI_SDK_FLUSH_AUDIT_ID 0x51c49c41
+#else
+#define NICE_GFX_P4_MIPI_SDK_FLUSH_AUDIT_ID 0xb774170f
+#endif
+#endif
+// IDs refer to either the inspected prebuilt LCD archive or the normalized
+// source of the DPI driver compiled by the native IDF component.
+#if (ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(5,5,5) && NICE_GFX_P4_MIPI_SDK_FLUSH_AUDIT_ID == 0xb774170f) || \
+    (ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(6,1,1) && (NICE_GFX_P4_MIPI_SDK_FLUSH_AUDIT_ID == 0xd60cea18 || NICE_GFX_P4_MIPI_SDK_FLUSH_AUDIT_ID == 0x51c49c41))
+#define NICE_GFX_P4_MIPI_SDK_FLUSH_AUDITED 1
+#else
+#define NICE_GFX_P4_MIPI_SDK_FLUSH_AUDITED 0
+#endif
 #include "soc/soc_caps.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_io.h"
@@ -42,12 +54,25 @@
 #include "freertos/semphr.h"
 #include "esp_attr.h"
 #include <atomic>
-#if NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE && defined(CONFIG_IDF_TARGET_ESP32P4) && ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(5,5,5) && defined(CONFIG_ESP_REV_MIN_FULL) && CONFIG_ESP_REV_MIN_FULL >= 300
+// The IDF 6.1.1 transport uses the regular FramebufferTransport API. It
+// does not require the separate native UI painter and staging profile.
+#ifndef NICE_GFX_P4_MIPI_TRIPLE_BUFFER
+#define NICE_GFX_P4_MIPI_TRIPLE_BUFFER 1
+#endif
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && \
+    ((NICE_GFX_P4_NATIVE_PRESENTATION_PIPELINE && NICE_GFX_P4_RENDER_SDK_SUPPORTED) || \
+     (NICE_GFX_P4_MIPI_TRIPLE_BUFFER && ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(6,1,1))) && \
+    defined(CONFIG_ESP_REV_MIN_FULL) && CONFIG_ESP_REV_MIN_FULL >= 300
 #define NICE_GFX_P4_NATIVE_PRESENTATION_AVAILABLE 1
 #include "freertos/task.h"
 #include "NativePresentationState.h"
 #else
 #define NICE_GFX_P4_NATIVE_PRESENTATION_AVAILABLE 0
+#endif
+#if NICE_GFX_P4_NATIVE_PRESENTATION_AVAILABLE && ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(6,1,1)
+#define NICE_GFX_P4_ASYNC_MIPI_FRAMES 1
+#else
+#define NICE_GFX_P4_ASYNC_MIPI_FRAMES 0
 #endif
 #if SOC_LCD_RGB_SUPPORTED
 #include "esp_lcd_panel_rgb.h"
@@ -143,6 +168,7 @@ struct VideoCopyStats {
   uint8_t framebufferCount=1;
   bool pipelinedFramebuffers=false;
   uint64_t ppaCopyDriverMicros=0,ppaCopySyncMicros=0;
+  uint32_t ppaOverlappedCopies=0;
   uint64_t framebufferSyncMicros=0;
   uint64_t cacheSyncBytes=0;
   uint32_t cacheSyncCalls=0,cacheBatches=0,cacheCoalescedWrites=0;
@@ -248,6 +274,9 @@ struct MipiConfig {
     return false;
 #endif
   }
+  static constexpr bool supportsPipelinedFramebuffers() {
+    return NICE_GFX_P4_ASYNC_MIPI_FRAMES && supportsFrameAtomic();
+  }
   VideoController controller = VideoController::ILI9881C;
   int reset = -1;
   VideoPanelConfig panel;
@@ -261,8 +290,8 @@ struct MipiConfig {
   // writes still synchronize dirty cache lines before returning. Multi-buffer
   // and other output formats retain the ordinary SDK copy path.
   bool useFramebuffer = true;
-  // P4 RGB565: render into the other SDK framebuffer and publish one complete
-  // frame. supportsFrameAtomic() checks the SDK's frame-complete callback.
+  // P4 RGB565: render into an inactive SDK framebuffer and publish a complete
+  // frame. Request dpi.num_fbs=3 on SDKs with supportsPipelinedFramebuffers().
   // False preserves the existing single-buffer/copy paths and their timings.
   bool frameAtomic = false;
   // P4 hardware fill/copy/byte-swap, with exact CPU fallback. Small operations
@@ -319,13 +348,19 @@ class VideoTransport : public FramebufferTransport {
   Status certifyRetainedRepaintFrame(const RetainedRepaintReceipt *,size_t) override;
   Status commitFrame() override;
   Status abortFrame() override;
+  Status poll(uint32_t) override;
   Status mapNativeFramebuffer(NativeFramebuffer &frame) override;
-#if defined(CONFIG_IDF_TARGET_ESP32S31)
+#if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32P4)
   PixelView presentedPixels() const override;
   // The owner may borrow the complete preceding RGB frame while drawing a
   // different atomic target. The last accepted frame may still await scanout.
   PixelView previousAtomicRgbPixels() const override;
+#endif
+#if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32P4)
   bool copyPreviousAtomicRgb(const DirtyRect &,int32_t,int32_t) override;
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  Status copyPreviousAtomicRgbWhile(const DirtyRect &,int32_t,int32_t,AtomicCopyWork,void *) override;
+#endif
 #endif
   bool supportsNativeStage()const override;
   NativeStageTransfer copyNativeStage(const NativeFramebuffer &,const DirtyRect &,const NativeStageSource &)noexcept override;
@@ -350,13 +385,20 @@ class VideoTransport : public FramebufferTransport {
   NativePresentationTransfer submitNativePresentation(const NativeDrawingLease &)noexcept override;
   NativePresentationTransfer pollNativePresentation(const NativePresentationReceipt &,bool)noexcept override;
 #endif
-  // Actual S31 DMA link publications, independent of accepted submissions.
-  // The opt-in pipeline retains 256 exact ISR timestamps for diagnostics.
+  // DMA-confirmed frame publications, independent of accepted submissions.
+  // Timestamps come from the physical RGB link or MIPI buffer-complete IRQ.
   uint32_t presentationSequence()const;
   bool presentationTimestamp(uint32_t sequence,uint32_t &micros)const;
   bool busy() const override {
 #if NICE_GFX_P4_NATIVE_PRESENTATION_AVAILABLE
-    if(mipiPresentationBound_)return pending_||mipiPresentation_.pending()!=detail::NativePresentationState::None||mipiPresentation_.retirementPending();
+    if(mipiPresentationBound_){
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+      if(mipiAtomicOpen_&&!mipiTypedDrawing_)return pending_;
+      if(!mipiTypedPending_&&!mipiTypedRetired_)return pending_||
+        (mipiAtomicPending_&&!mipiPresentationSelected());
+#endif
+      return pending_||mipiPresentation_.pending()!=detail::NativePresentationState::None||mipiPresentation_.retirementPending();
+    }
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32P4) && NICE_GFX_P4_MIPI_INHERIT_PREFETCH
     return pending_||mipiPrefetchActive_;
@@ -382,7 +424,7 @@ class VideoTransport : public FramebufferTransport {
   void delayMs(uint32_t ms) override;
  protected:
   explicit VideoTransport(VideoInterface interface) : interface_(interface) {}
-  Status reshapeRaster(size_t width,size_t height){return startRaster(width,height,scratch_,rasterWidth());}
+  Status reshapeRaster(size_t width,size_t height,size_t scratchPixels){return startRaster(width,height,scratch_,scratchPixels);}
   Status recordVideoResult(Status status){return result_=status;}
   Status initializeHardware(VideoController controller, const VideoPanelConfig &panel,
                             const VideoInitOverride &init, int reset,
@@ -484,8 +526,17 @@ class VideoTransport : public FramebufferTransport {
   Status presentMipiPresentation();
   Status observeMipiPresentation(bool,bool &);
   Status claimMipiPresentation(bool &);
+#if NICE_GFX_P4_ASYNC_MIPI_FRAMES
+  bool mipiPresentationSelected()const;
+  bool recordMipiLegacyDamage(const DirtyRect &);
+  size_t mipiInheritanceFirstRow_=0,mipiInheritanceEndRow_=0;
+#if SOC_PPA_SUPPORTED
+  SemaphoreHandle_t mipiCopyDone_=nullptr;
+  static bool IRAM_ATTR mipiPpaCopyDone(ppa_client_handle_t,ppa_event_data_t *,void *);
+#endif
+#endif
   Status quiesceMipiPresentation();
-  bool delegateMipiPresentationFlush(size_t)const;
+  bool delegateMipiPresentationFlush(size_t bytes,size_t firstRow=0)const;
 #else
   uint16_t *mipiFrames_[2]={nullptr,nullptr};
 #endif
@@ -493,6 +544,9 @@ class VideoTransport : public FramebufferTransport {
   Status mipiAtomicFailure_=Status::Ok;
   SemaphoreHandle_t mipiFrameFence_=nullptr;
   std::atomic<uint32_t> mipiFrameSequence_{0};
+  static constexpr size_t MipiDmaHistory = 16, MipiSelectionHistory = 64;
+  std::atomic<uint32_t> mipiDmaMicros_[MipiDmaHistory]{};
+  uint32_t mipiSelectedSequence_=0, mipiSelectedMicros_[MipiSelectionHistory]{};
   uint32_t mipiFenceBaseline_=0;
   // The allocation caller is useful diagnostics, but only an observed DMA
   // callback establishes the actual interrupt core used by the SDK.
@@ -508,6 +562,7 @@ class VideoTransport : public FramebufferTransport {
   void noteMipiDamage(int x,int y,size_t width,size_t height);
   Status commitMipiAtomicFrame();
   Status waitMipiAtomicFlip();
+  uint32_t mipiDmaTimestamp(uint32_t sequence)const;
   Status failMipiAtomic(Status status);
   async_memcpy_handle_t mipiGdma_=nullptr;
   SemaphoreHandle_t mipiGdmaDone_=nullptr;
@@ -551,7 +606,13 @@ class VideoTransport : public FramebufferTransport {
   ppa_client_handle_t ppaFill_ = nullptr;
   bool ppaVerified_ = false, ppaPartialVerified_ = false;
   bool ppaFillVerified_ = false, ppaFillPartialVerified_ = false, ppaFillRejected_ = false;
-  bool copyWithPpa(int x, int y, PixelView view);
+  struct PpaCopyWork {
+    AtomicCopyWork callback;
+    void *context;
+    Status status=Status::Unsupported;
+    bool started=false;
+  };
+  bool copyWithPpa(int x,int y,PixelView view,bool inheritingMipiFrame=false,PpaCopyWork *work=nullptr);
   bool fillWithPpa(int x, int y, size_t width, size_t height, uint16_t color);
 #endif
   static Status convert(esp_err_t error);

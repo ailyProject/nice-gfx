@@ -40,14 +40,18 @@
 // invalidates the matching OUT window itself. BG == OUT is supported. Avoid
 // repeating those same cache operations for every small UI overlay.
 // P4 retains a post-DMA invalidation; its driver invalidates before DMA.
-#define NICE_GFX_S31_OVERLAY_DRIVER_CACHE_SYNC (defined(CONFIG_IDF_TARGET_ESP32S31) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6,1,0))
+#if defined(CONFIG_IDF_TARGET_ESP32S31) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6,1,0)
+#define NICE_GFX_S31_OVERLAY_DRIVER_CACHE_SYNC 1
+#else
+#define NICE_GFX_S31_OVERLAY_DRIVER_CACHE_SYNC 0
+#endif
 #endif
 #ifndef NICE_GFX_P4_PPA_DRIVER_INPUT_CACHE_SYNC
-// Verified 5.5.5 BLEND writes back complete, L2-aligned BG/FG row windows;
+// Verified 5.5.5 and 6.1.1 BLEND writes back complete, L2-aligned BG/FG row windows;
 // FILL writes back its complete output rows before invalidating them. With
 // BG == OUT those windows match our post-DMA invalidation exactly. Keep the
 // explicit compatibility path for SDKs whose implementation was not audited.
-#define NICE_GFX_P4_PPA_DRIVER_INPUT_CACHE_SYNC (defined(CONFIG_IDF_TARGET_ESP32P4) && ESP_IDF_VERSION == ESP_IDF_VERSION_VAL(5,5,5))
+#define NICE_GFX_P4_PPA_DRIVER_INPUT_CACHE_SYNC NICE_GFX_P4_RENDER_SDK_SUPPORTED
 #endif
 #else
 #define NICE_GFX_S31_PPA_BLEND_AVAILABLE 0

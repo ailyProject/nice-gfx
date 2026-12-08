@@ -164,6 +164,9 @@ class Backend {
   // Optionally accelerate the native rectangle copy. A false result allows
   // the caller to replace the complete destination in the same transaction.
   virtual bool copyPreviousAtomicRgb(const DirtyRect &, int32_t, int32_t) { return false; }
+  virtual Status copyPreviousAtomicRgbWhile(const DirtyRect &,int32_t,int32_t,AtomicCopyWork,void *) {
+    return Status::Unsupported;
+  }
  protected:
   Backend() {}
  private:

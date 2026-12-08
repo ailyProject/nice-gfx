@@ -68,6 +68,9 @@
 #include <limits.h>
 #include <cstring>
 #include <math.h>
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize("O2")
+#endif
 #ifndef NICE_GFX_UI_FLAT_TEXT_ALPHA
 #define NICE_GFX_UI_FLAT_TEXT_ALPHA 1
 #endif
