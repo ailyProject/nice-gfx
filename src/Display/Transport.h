@@ -221,6 +221,7 @@ class Transport {
   // A successful map has drained outstanding source reads. The normal frame
   // submission/present lifecycle still applies after writing the mapped pixels.
   // Unsupported probes leave the output empty and allocate no memory.
+  virtual Status mapFullOverwrite(NativeFramebuffer &frame) { frame = {}; return Status::Unsupported; }
   virtual Status mapNativeFramebuffer(NativeFramebuffer &frame) {
     frame = NativeFramebuffer(); return Status::Unsupported;
   }

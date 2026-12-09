@@ -176,6 +176,7 @@
 - [Read_ID_bitbash](09_Diagnostics/Read_ID_bitbash/Read_ID_bitbash.ino)
 - [SeeedEpaper](09_Diagnostics/SeeedEpaper/SeeedEpaper.ino)
 - [Test_Touch_Controller](09_Diagnostics/Test_Touch_Controller/Test_Touch_Controller.ino)
+- [WifiduinoS31_RGB](09_Diagnostics/WifiduinoS31_RGB/README.md)（ESP32-S31、2.8 寸 EP28062S 与 GT911）
 
 ## 10_Performance
 

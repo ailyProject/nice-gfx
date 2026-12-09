@@ -15,6 +15,9 @@
 #include <esp_heap_caps.h>
 #include <esp_memory_utils.h>
 #include <esp_timer.h>
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+#include "FlashEncryption.h"
+#endif
 #include "CachedPortraitRowWork.h"
 #include "RotatedRgb565Pager.h"
 #include "RotatedRgb565Slide.h"
@@ -1021,6 +1024,31 @@ class Esp32S31RgbPortraitBackend final : public nice_gfx::Backend {
     // Direct writes are not reflected in the staging image. Its next full
     // frame will repopulate it entirely before staged partials are eligible.
     stagingValid_ = false;
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+    if (rotationClient_ && !frameOpen() && brightnessKeep_ == 255 &&
+        view.width == Width && view.height == Height) {
+      NativeFramebuffer target{};
+      const Status mapped = physical_.mapFullOverwrite(target);
+      if (mapped != Status::Unsupported && mapped != Status::Ok) return save(mapped);
+      if (mapped == Status::Ok && validPhysicalTarget(target)) {
+        // The SDK synchronizes the entire declared input picture. A cropped
+        // stride may have no padding on its last row. Ineligible sources
+        // and input aliasing the output use the existing logical buffer.
+        if (!canRotatePacked(view) ||
+            overlaps(view.data, FrameBytes, target.pixels, target.bytes)) {
+          if (view.stride == Width) std::memmove(staging_, view.data, FrameBytes);
+          else for (size_t row = 0; row < Height; ++row)
+            std::memmove(staging_ + row * Width, view.data + 2 * row * view.stride, 2 * Width);
+          view = {staging_, Width, Height, Width, view.order};
+        }
+        const Status rotated = rotateInto({0, 0, Width, Height}, target, view);
+        if (rotated == Status::Ok) return save(rotated);
+        // The blocking engine has released the source. Replace every pixel
+        // through the stripe path before allowing this frame to be published.
+        ++rotationFallbacks_;
+      }
+    }
+#endif
 #endif
     return save(flushRotated(x, y, view, activeBrightness()));
   }
@@ -1215,6 +1243,17 @@ class Esp32S31RgbPortraitBackend final : public nice_gfx::Backend {
     return (esp_ptr_internal(p) && esp_ptr_internal(last)) ||
            (esp_ptr_external_ram(p) && esp_ptr_external_ram(last));
   }
+
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+  static bool canRotatePacked(PixelView view) {
+    if (view.stride != Width || (reinterpret_cast<uintptr_t>(view.data) & 1u)) return false;
+    if (validRam(view.data, FrameBytes)) return true;
+    // An unencrypted memory-mapped flash image can be the SRM input just
+    // like a native-orientation blit. Encrypted images use CPU-visible bytes.
+    return esp_ptr_in_drom(view.data) && esp_ptr_in_drom(view.data + FrameBytes - 1) &&
+           !platform::flashEncryptionEnabled();
+  }
+#endif
 
   static bool overlaps(const void *a, size_t aBytes, const void *b, size_t bBytes) {
     const uintptr_t x = reinterpret_cast<uintptr_t>(a), y = reinterpret_cast<uintptr_t>(b);
@@ -1433,7 +1472,7 @@ class Esp32S31RgbPortraitBackend final : public nice_gfx::Backend {
         !overlaps(frame.pixels, mappedFrameBytes(frame), staging_, FrameBytes);
     for (size_t index = 0; index < damageCount_; ++index) {
       const DirtyRect &area = damage_[index];
-      const auto rotation = compatible ? rotateStage(area, frame) : Status::Unsupported;
+      const auto rotation = compatible ? rotateInto(area, frame, {staging_, Width, Height}) : Status::Unsupported;
       if (rotation == Status::Ok) continue;
       if (rotation != Status::Unsupported) return rotation;
       ++rotationFallbacks_;
@@ -1445,7 +1484,7 @@ class Esp32S31RgbPortraitBackend final : public nice_gfx::Backend {
     return compatible && frameKeep_ != 255 ? dimPhysicalDamage(frame) : Status::Ok;
   }
 
-  Status rotateStage(const DirtyRect &area, const nice_gfx::NativeFramebuffer &frame) {
+  Status rotateInto(const DirtyRect &area, const nice_gfx::NativeFramebuffer &frame, PixelView source) {
     // The SDK invalidates complete output rows for a crop. Inherited pixels
     // are already published to PSRAM by the physical backend; preserve any
     // cache lines shared with a prior CPU fallback before the next rotation.
@@ -1456,7 +1495,7 @@ class Esp32S31RgbPortraitBackend final : public nice_gfx::Backend {
     if (size_t(output.width) != frame.stride && esp_cache_msync(rows, bytes, ESP_CACHE_MSYNC_FLAG_DIR_C2M) != ESP_OK)
       return Status::Unsupported;
     ppa_srm_oper_config_t op{};
-    op.in.buffer = staging_;
+    op.in.buffer = source.data;
     op.in.pic_w = Width;
     op.in.pic_h = Height;
     op.in.block_offset_x = area.x;
@@ -1472,6 +1511,7 @@ class Esp32S31RgbPortraitBackend final : public nice_gfx::Backend {
     op.out.block_offset_y = output.y;
     op.out.srm_cm = PPA_SRM_COLOR_MODE_RGB565;
     op.rotation_angle = PPA_SRM_ROTATION_ANGLE_270;
+    op.byte_swap = source.order == PixelOrder::Wire;
     op.scale_x = op.scale_y = 1.0f;
     op.mode = PPA_TRANS_MODE_BLOCKING;
     const auto rotated = ppa_do_scale_rotate_mirror(rotationClient_, &op);

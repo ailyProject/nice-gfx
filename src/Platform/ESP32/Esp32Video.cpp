@@ -336,7 +336,7 @@ Status VideoTransport::commitFrame(){
       frameOpen_=frameExplicit_=false;staleFull_=true;staleCount_=0;
       return result_=convert(error);
     }
-    staleFull_=frameDamageFull_;staleCount_=frameDamageCount_;
+    staleFull_=frameDamageFull_;staleCount_=frameDamage_.size();
     for(size_t i=0;i<staleCount_;++i)staleDamage_[i]=frameDamage_[i];
     if(copyStats_)++copyStats_->frameCommits;
     frameOpen_=frameExplicit_=false;return result_=Status::Ok;
@@ -421,13 +421,22 @@ Status VideoTransport::inheritAtomicRect(const DirtyRect &r){
   return result;
 }
 Status VideoTransport::beginAtomicFrame(const DirtyRect *regions,size_t count,bool explicitFrame){
-  if(frameOpen_){if(explicitFrame)frameExplicit_=true;return Status::Ok;}
   if(!panel_||!rasterReady()||!rgbFrames_[0]||!rgbFrames_[1])return Status::NotInitialized;
   if(count&&!regions)return Status::InvalidArgument;
   const bool bounded=count&&count<=AtomicMaxDamage;
   if(bounded)for(size_t i=0;i<count;++i){const auto &r=regions[i];
     if(r.x<0||r.y<0||r.width<=0||r.height<=0||int64_t(r.x)+r.width>rasterWidth()||int64_t(r.y)+r.height>rasterHeight())return Status::InvalidArgument;
   }
+  if (frameOpen_) {
+    if (explicitFrame) {
+      recordAtomicDamage(regions, bounded ? count : 0);
+      frameExplicit_ = true;
+    }
+    return Status::Ok;
+  }
+  frameDamageFull_ = false;
+  frameDamage_.clear();
+  recordAtomicDamage(regions, bounded ? count : 0);
 #if NICE_GFX_S31_PIPELINED_FRAMEBUFFERS_AVAILABLE
   DirtyRect needed[AtomicMaxInherit],next[AtomicMaxInherit];
   if(framePipelined_)return beginPipelineFrame(regions,bounded?count:0,explicitFrame,needed,next);
@@ -435,8 +444,6 @@ Status VideoTransport::beginAtomicFrame(const DirtyRect *regions,size_t count,bo
   DirtyRect needed[AtomicMaxInherit],next[AtomicMaxInherit];
 #endif
   Status s=wait();if(s==Status::Ok)s=waitAtomicFlip();if(s!=Status::Ok)return s;
-  frameDamageFull_=!bounded;frameDamageCount_=bounded?count:0;
-  for(size_t i=0;i<frameDamageCount_;++i)frameDamage_[i]=regions[i];
   size_t neededCount=0;
   const DirtyRect full(0,0,int32_t(rasterWidth()),int32_t(rasterHeight()));
   if(staleFull_)needed[neededCount++]=full;
@@ -464,7 +471,31 @@ Status VideoTransport::beginAtomicFrame(const DirtyRect *regions,size_t count,bo
   for(size_t i=0;i<neededCount;++i)if((s=inheritAtomicRect(needed[i]))!=Status::Ok)return s;
   frameOpen_=true;frameExplicit_=explicitFrame;return result_=Status::Ok;
 }
-Status VideoTransport::ensureAtomicFrame(){return !frameAtomic_||frameOpen_?Status::Ok:beginAtomicFrame(nullptr,0,false);}
+// This history is used only to rebase other buffers after submission. A
+// coalesced rectangle can include unchanged pixels; it must never be used
+// as an overwrite promise when acquiring the current buffer.
+void VideoTransport::recordAtomicDamage(const DirtyRect *regions, size_t count) {
+  if (frameDamageFull_) return;
+  frameDamageFull_ = count == 0;
+  for (size_t i = 0; i < count; ++i) {
+    const auto &r = regions[i];
+    if (r.width == int32_t(rasterWidth()) && r.height == int32_t(rasterHeight())) {
+      frameDamageFull_ = true;
+      break;
+    }
+    frameDamage_.add(r, rasterWidth(), rasterHeight());
+  }
+  if (frameDamageFull_) frameDamage_.clear();
+}
+
+Status VideoTransport::ensureAtomicFrame(const DirtyRect *overwrite) {
+  if (!frameAtomic_) return Status::Ok;
+  // The first opaque draw replaces this exact rectangle before publication.
+  // An unrestricted map instead needs the previous contents of the surface.
+  if (!frameOpen_) return beginAtomicFrame(overwrite, overwrite ? 1 : 0, false);
+  if (!frameExplicit_) recordAtomicDamage(overwrite, overwrite ? 1 : 0);
+  return Status::Ok;
+}
 #endif
 
 #if defined(CONFIG_IDF_TARGET_ESP32S31)
@@ -674,8 +705,6 @@ Status VideoTransport::beginPipelineFrame(const DirtyRect *regions,size_t count,
   Status status=wait();if(status==Status::Ok)status=waitPipelineFlip(false);if(status!=Status::Ok)return status;
   if(!pipelineThird_||!pipeline_.acquire())return result_=Status::IoError;
   rgbFramebuffer_=pipelineBuffer(pipeline_.drawing());
-  frameDamageFull_=!count;frameDamageCount_=count;
-  for(size_t i=0;i<count;++i)frameDamage_[i]=regions[i];
   const DirtyRect full(0,0,int32_t(rasterWidth()),int32_t(rasterHeight()));
   const size_t inherit=pipeline_.inheritanceForDrawing(full,regions,count,needed,next);
   for(size_t i=0;i<inherit;++i)if((status=inheritAtomicRect(needed[i]))!=Status::Ok){pipeline_.abort();return status;}
@@ -689,7 +718,7 @@ Status VideoTransport::commitPipelineFrame(){
   if(!panel_||!frameCompleted_||!pipeline_.canSubmit())return result_=Status::Busy;
   while(xSemaphoreTake(frameCompleted_,0)==pdTRUE){}
   const DirtyRect full(0,0,int32_t(rasterWidth()),int32_t(rasterHeight()));
-  if(!pipeline_.submit(full,frameDamage_,frameDamageCount_))return result_=Status::Busy;
+  if(!pipeline_.submit(full,frameDamage_.data(),frameDamage_.size()))return result_=Status::Busy;
   pipelineArmed_.store(pipeline_.generation(),std::memory_order_release);
   flipPending_.store(true,std::memory_order_release);
   const esp_err_t error=esp_lcd_panel_draw_bitmap(panel_,0,0,int(rasterWidth()),int(rasterHeight()),rgbFramebuffer_);
@@ -697,6 +726,16 @@ Status VideoTransport::commitPipelineFrame(){
   if(error!=ESP_OK){pipeline_.poison();return result_=convert(error);} // Uncertain DMA ownership: never recycle.
   if(copyStats_)++copyStats_->frameCommits;
   return result_=Status::Ok;
+}
+#endif
+
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+Status VideoTransport::mapFullOverwrite(NativeFramebuffer &frame) {
+  frame = {};
+  if (!frameAtomic_ || frameExplicit_ || swapRedBlue_ || !rgbFramebuffer_) return Status::Unsupported;
+  const DirtyRect full(0, 0, int32_t(rasterWidth()), int32_t(rasterHeight()));
+  const Status acquired = ensureAtomicFrame(&full);
+  return acquired == Status::Ok ? mapNativeFramebuffer(frame) : acquired;
 }
 #endif
 
@@ -837,7 +876,7 @@ Status VideoTransport::shutdown() {
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32S3)
   frameAtomic_=frameOpen_=frameExplicit_=false;flipPending_.store(false,std::memory_order_release);
-  rgbFrames_[0]=rgbFrames_[1]=nullptr;frontIndex_=0;staleFull_=true;staleCount_=frameDamageCount_=0;
+  rgbFrames_[0]=rgbFrames_[1]=nullptr;frontIndex_=0;staleFull_=true;staleCount_=0;frameDamage_.clear();
 #if NICE_GFX_S31_PIPELINED_FRAMEBUFFERS_AVAILABLE
   framePipelined_=false;pipelineThird_=nullptr;pipeline_=detail::RgbAtomicPipeline{};
   pipelineArmed_.store(0);pipelineAcknowledged_.store(0);pipelinePublished_.store(0);
@@ -2007,7 +2046,8 @@ Status VideoTransport::drawFillRect(int x, int y, size_t width, size_t height, u
 #endif
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32S3)
-  const Status acquired=ensureAtomicFrame();if(acquired!=Status::Ok)return acquired;
+  const DirtyRect overwrite(x, y, int32_t(width), int32_t(height));
+  const Status acquired=ensureAtomicFrame(&overwrite);if(acquired!=Status::Ok)return acquired;
 #endif
   if (swapRedBlue_) color = uint16_t((color & 0x07E0) | ((color & 0x001F) << 11) | (color >> 11));
 #if SOC_PPA_SUPPORTED && (defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32P4))
@@ -2067,7 +2107,8 @@ Status VideoTransport::drawPixelView(int x, int y, PixelView view) {
 #endif
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32S3)
-  const Status acquired=ensureAtomicFrame();if(acquired!=Status::Ok)return acquired;
+  const DirtyRect overwrite(x, y, int32_t(view.width), int32_t(view.height));
+  const Status acquired=ensureAtomicFrame(&overwrite);if(acquired!=Status::Ok)return acquired;
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4)
   // A producer can render directly into the mapped native scanout buffer.

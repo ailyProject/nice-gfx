@@ -19,7 +19,12 @@ void NICE_GFX::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t *d
   if (!_panel || !data) { _runtimeStatus=nice_gfx::Status::InvalidArgument; return; }
   PI_CLIP;
   const auto order=_swapBytes?nice_gfx::PixelOrder::Native:nice_gfx::PixelOrder::Wire;
-  _runtimeStatus=_panel->flush(x,y,nice_gfx::PixelView(data+size_t(dy)*w+dx,dw,dh,w,order),false);
+  const uint16_t *source = data + size_t(dy)*w + dx;
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+  if (x == 0 && y == 0 && dw == _width && dh == _height && dw == w && _panel->supportsFrameBlit())
+    source = flashImageCache_.resolve(source, size_t(dw)*dh);
+#endif
+  _runtimeStatus=_panel->flush(x,y,nice_gfx::PixelView(source,dw,dh,w,order),false);
 }
 
 /***************************************************************************************

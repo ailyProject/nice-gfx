@@ -17,6 +17,9 @@
 ***************************************************************************************/
 
 #include "../Core/Platform.h"
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+#include "../Platform/ESP32/S31FlashImageCache.h"
+#endif
 #include "../Core/TextWriter.h"
 #include "../Fonts/FontStorage.h"
 #include <stddef.h>
@@ -517,6 +520,9 @@ class NICE_GFX : public nice_gfx::PrintBase { friend class GFX_Sprite; // Sprite
   bool _antialiasing = true;
 
   nice_gfx::Backend *_panel = nullptr; // Internal reference; the concrete display owns its backend and transport.
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+  nice_gfx::detail::S31FlashImageCache flashImageCache_;
+#endif
   nice_gfx::Status _runtimeStatus = nice_gfx::Status::NotInitialized;
   uint8_t _brightness = 255;
   bool _backlightEnabled = true;

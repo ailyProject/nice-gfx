@@ -5,6 +5,7 @@
 #include "DisplayAliases.h"
 #include "../VideoDisplay.h"
 #include "VideoAliases.h"
+#include "WifiduinoS31.h"
 #include "../MonoDisplay.h"
 #include "../EpaperDisplay.h"
 #include "U8g2.h"

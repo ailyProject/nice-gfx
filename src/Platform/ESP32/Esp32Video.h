@@ -27,6 +27,7 @@
 // Capability marker for diagnostics shared with canonical baseline builds.
 #define NICE_GFX_P4_MIPI_FULL_INHERIT_GDMA_STATS_VERSION 2
 #include "../../Display/FramebufferTransport.h"
+#include "../../Display/DirtyRegions.h"
 #include "../../Display/VideoControllerTypes.h"
 
 #if defined(ESP32) || defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
@@ -350,6 +351,9 @@ class VideoTransport : public FramebufferTransport {
   Status abortFrame() override;
   Status poll(uint32_t) override;
   Status mapNativeFramebuffer(NativeFramebuffer &frame) override;
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+  Status mapFullOverwrite(NativeFramebuffer &frame) override;
+#endif
 #if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32P4)
   PixelView presentedPixels() const override;
   // The owner may borrow the complete preceding RGB frame while drawing a
@@ -450,7 +454,8 @@ class VideoTransport : public FramebufferTransport {
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32S3)
   Status beginAtomicFrame(const DirtyRect *regions,size_t count,bool explicitFrame);
-  Status ensureAtomicFrame();
+  Status ensureAtomicFrame(const DirtyRect *overwrite = nullptr);
+  void recordAtomicDamage(const DirtyRect *regions, size_t count);
   Status waitAtomicFlip();
   Status inheritAtomicRect(const DirtyRect &area);
   static constexpr size_t AtomicMaxDamage=16,AtomicMaxInherit=64;
@@ -464,8 +469,9 @@ class VideoTransport : public FramebufferTransport {
   esp_err_t atomicSubmitError_=ESP_OK;
   static void publishS3Atomic(void *context);
 #endif
-  DirtyRect staleDamage_[AtomicMaxDamage],frameDamage_[AtomicMaxDamage];
-  size_t staleCount_=0,frameDamageCount_=0;
+  DirtyRect staleDamage_[AtomicMaxDamage];
+  DirtyRegions<AtomicMaxDamage> frameDamage_;
+  size_t staleCount_=0;
 #if NICE_GFX_S31_PIPELINED_FRAMEBUFFERS_AVAILABLE
   bool framePipelined_=false;
   uint16_t *pipelineThird_=nullptr;

@@ -45,7 +45,7 @@ class RgbAtomicPipeline {
   // inside its own stale regions. The next paint replaces declared damage.
   template<size_t Capacity> size_t inheritanceForDrawing(const DirtyRect &full,
       const DirtyRect *damage,size_t count,DirtyRect (&needed)[Capacity],DirtyRect (&next)[Capacity])const{
-    if(drawing_==None||!damage||!count||stale_[drawing_].full||stale_[drawing_].regions.size()>Capacity)
+    if(drawing_==None||stale_[drawing_].full||stale_[drawing_].regions.size()>Capacity)
       return inheritance(full,damage,count,needed,next);
     const auto &regions=stale_[drawing_].regions;
     for(size_t i=0;i<regions.size();++i)needed[i]=regions[i];

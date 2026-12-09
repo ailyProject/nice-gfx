@@ -15,6 +15,7 @@ class DirtyRegions {
   size_t size() const { return count_; }
   bool empty() const { return !count_; }
   const DirtyRect &operator[](size_t index) const { return regions_[index]; }
+  const DirtyRect *data() const { return regions_; }
   void clear() { count_ = 0; }
   void add(DirtyRect r, uint16_t width, uint16_t height) {
     if (r.width <= 0 || r.height <= 0 || !width || !height) return;

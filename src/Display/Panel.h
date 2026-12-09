@@ -165,17 +165,27 @@ class Panel : public Backend {
     return bus_.copyPreviousAtomicRgbWhile(target,sourceX,sourceY,work,context);
   }
   Status mapNativeFramebuffer(NativeFramebuffer &frame) {
+    return mapFramebuffer(frame, false);
+  }
+  Status mapFullOverwrite(NativeFramebuffer &frame) override {
+    return mapFramebuffer(frame, true);
+  }
+ private:
+  Status mapFramebuffer(NativeFramebuffer &frame, bool overwrite) {
     frame = NativeFramebuffer();
     if (!ready_) return Status::NotInitialized;
+    if (overwrite && frameOpen_) return Status::Unsupported;
     // Native storage is in the transport's physical orientation. Only expose
     // it when it is also exactly this panel's logical coordinate space.
     if (rotation_ || (profiled_ ? (xOffset_ || yOffset_) : (config_.xOffset[0] || config_.yOffset[0])))
       return Status::Unsupported;
-    Status s = finish();
+    // A replacement can follow another draw in the same write batch.
+    // Drain pending writes without publishing that intermediate image.
+    Status s = overwrite ? synchronize() : finish();
     if (s != Status::Ok) return s;
     window_ = false;
     NativeFramebuffer mapped;
-    s = bus_.mapNativeFramebuffer(mapped);
+    s = overwrite ? bus_.mapFullOverwrite(mapped) : bus_.mapNativeFramebuffer(mapped);
     if (s != Status::Ok) return s;
     const PixelView view(mapped.pixels, mapped.width, mapped.height, mapped.stride);
     if (!view.valid() || mapped.width != width() || mapped.height != height() ||
@@ -184,6 +194,7 @@ class Panel : public Backend {
     frame = mapped;
     return Status::Ok;
   }
+ public:
   Status setPixelClockHz(uint32_t hz) {
     if(!ready_)return record(Status::NotInitialized);
     const Status s=finish();return s==Status::Ok?record(bus_.setPixelClockHz(hz)):s;

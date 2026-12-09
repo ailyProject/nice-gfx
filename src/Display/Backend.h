@@ -40,6 +40,9 @@ class Backend {
   }
   virtual bool supportsFrameBlit() const { return false; }
   virtual bool canFrameBlit(PixelView view) const { return supportsFrameBlit() && view.valid(); }
+  // Borrow a writable back buffer for a complete opaque replacement. The
+  // producer must overwrite every pixel before the next finish/commit.
+  virtual Status mapFullOverwrite(NativeFramebuffer &frame) { frame = {}; return Status::Unsupported; }
   virtual Status mapNativeFramebuffer(NativeFramebuffer &frame) {
     frame = NativeFramebuffer(); return Status::Unsupported;
   }
