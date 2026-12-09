@@ -26,24 +26,14 @@ class Gt911 : public I2cTouch {
     if (!reg16(0x814E, &flags, 1)) { last_={};return false; }
     // The ready bit signals a new report; its absence is not a release.
     if (!(flags & 0x80)) { out=last_;out.ready=false;return out.count!=0; }
-    last_={};
-    const uint8_t count = flags & 15;
-    uint8_t points[MaxContacts*8];
-    const bool valid = count <= MaxContacts;
-    const bool received = valid && count && reg16(0x814F, points, size_t(count)*8);
-    const Status previous = status_;
-    if (!write16(0x814E, 0)) return false;
-    if (!valid) return badPacket();
-    if (previous != Status::Ok) { status_ = previous; return false; }
-    if(count&&!received)return false;
-    Frame frame;frame.count=count;frame.ready=true;uint16_t seenIds=0;
-    for(uint8_t i=0;i<count;++i){
-      const uint8_t *p=points+size_t(i)*8;RawTouch candidate;
-      if(!point(candidate,uint16_t(p[1]|p[2]<<8),uint16_t(p[3]|p[4]<<8),uint16_t(p[5]|p[6]<<8)))return false;
-      const uint8_t id=p[0]&15;if(seenIds&uint16_t(1u<<id))return badPacket();seenIds|=uint16_t(1u<<id);
-      frame.contacts[i]={candidate.x,candidate.y,uint16_t(p[5]|p[6]<<8),id};
+    Frame next;
+    if (!readReadyReport(flags & 15, next)) {
+      last_ = {};
+      return false;
     }
-    last_=frame;out=frame;return count!=0;
+    if (next.ready) last_ = next;
+    out = next;
+    return out.count != 0;
   }
   bool getTouchFrame(Frame &out,uint16_t width,uint16_t height,uint8_t rotation=0){
     if(!width||!height||rotation>7){status_=Status::InvalidArgument;return false;}
@@ -61,6 +51,51 @@ class Gt911 : public I2cTouch {
     return bus_.reset(10, 50, address_ == 0x14 ? 1 : 0);
   }
  private:
+  bool readReadyReport(uint8_t count, Frame &next) {
+    uint8_t points[MaxContacts * 8];
+    if (count && count <= MaxContacts) reg16(0x814F, points, size_t(count) * 8);
+    const Status readStatus = status_;
+    // Acknowledge each ready report once, including malformed reports.
+    if (!write16(0x814E, 0)) return false;
+    if (readStatus != Status::Ok) { status_ = readStatus; return false; }
+    if (count > MaxContacts) return badPacket();
+
+    bool hasMeasurement = false;
+    uint16_t seenIds = 0;
+    for (uint8_t i = 0; i < count; ++i) {
+      const uint8_t *p = points + size_t(i) * 8;
+      const uint8_t id = p[0] & 15;
+      const uint16_t bit = uint16_t(1u << id);
+      const uint16_t x = uint16_t(p[1] | (p[2] << 8));
+      const uint16_t y = uint16_t(p[3] | (p[4] << 8));
+      const uint16_t area = uint16_t(p[5] | (p[6] << 8));
+      if ((seenIds & bit) || x >= width_ || y >= height_) return badPacket();
+      seenIds |= bit;
+      if (x || y || area) {
+        next.contacts[next.count++] = {x, y, area, id};
+        hasMeasurement = true;
+      } else {
+        // At lift some panels zero the payload before clearing the ID.
+        // Hold this ID's position without making a new contact at the origin.
+        for (uint8_t j = 0; j < last_.count; ++j) {
+          if (last_.contacts[j].id == id) {
+            next.contacts[next.count++] = last_.contacts[j];
+            break;
+          }
+        }
+      }
+    }
+    // A shorter list of known IDs retires the missing fingers even if the
+    // remaining coordinates are placeholders. Unknown IDs cannot start a tap.
+    const bool knownSubset = next.count == count && count < last_.count;
+    if (count && !hasMeasurement && !knownSubset) {
+      next = last_;
+      next.ready = false;
+    } else {
+      next.ready = true;  // Includes the explicit zero-contact release.
+    }
+    return true;
+  }
   Frame last_;
 };
 

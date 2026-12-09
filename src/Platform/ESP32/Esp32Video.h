@@ -568,6 +568,7 @@ class VideoTransport : public FramebufferTransport {
   void noteMipiDamage(int x,int y,size_t width,size_t height);
   Status commitMipiAtomicFrame();
   Status waitMipiAtomicFlip();
+#define NICE_GFX_MIPI_DMA_TIMESTAMP_AVAILABLE 1
   uint32_t mipiDmaTimestamp(uint32_t sequence)const;
   Status failMipiAtomic(Status status);
   async_memcpy_handle_t mipiGdma_=nullptr;

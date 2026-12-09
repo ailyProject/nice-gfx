@@ -54,6 +54,10 @@ class FramebufferTransport : public Transport {
     haveX_ = haveY_ = started_ = false; cursor_ = 0; ready_ = true;
     return Status::Ok;
   }
+  // Resize the logical window while keeping the allocated scratch buffer and its capacity.
+  Status setRasterSize(size_t width, size_t height) {
+    return startRaster(width, height, scratch_, capacity_);
+  }
   void stopRaster() {
     ready_ = haveX_ = haveY_ = started_ = false;
     scratch_ = nullptr; capacity_ = cursor_ = 0;

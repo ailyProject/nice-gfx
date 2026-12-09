@@ -1,11 +1,20 @@
 #pragma once
 #include "I2cWire.h"
+#include "../../Display/Presets/BoardTypes.h"
 #include "../../Drivers/Touch/TouchI2c.h"
 namespace nice_gfx {
 class TouchWire : public I2cWire {
  public:
   explicit TouchWire(TwoWire &wire,int reset=-1,int irq=-1,bool combinedReads=false)
     :I2cWire(wire,combinedReads),reset_(reset),irq_(irq){}
+  TouchWire(TwoWire &wire,const BoardTouchPins &pins,bool combinedReads=false)
+    :TouchWire(wire,pins.reset,pins.irq,combinedReads){}
+#if defined(ARDUINO_ARCH_ESP32)
+  // Call once from the bus owner. TouchWire itself borrows an already started bus.
+  static bool beginBoardBus(TwoWire &wire,const BoardTouchPins &pins,uint32_t clockHz=400000) {
+    return wire.begin(pins.sda,pins.scl,clockHz);
+  }
+#endif
   Status begin(uint8_t address) override {
     if(reset_<-1||irq_<-1||(reset_>=0&&reset_==irq_))return Status::InvalidArgument;
     if(irq_>=0)pinMode(irq_,INPUT_PULLUP);
