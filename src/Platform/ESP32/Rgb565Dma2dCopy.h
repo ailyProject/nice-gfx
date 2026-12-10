@@ -10,17 +10,9 @@
 #ifndef NICE_GFX_P4_DMA2D_COPY_ODD_ROI
 #define NICE_GFX_P4_DMA2D_COPY_ODD_ROI NICE_GFX_P4_SYSTEM_MODAL_ACCELERATION_DEFAULT
 #endif
-#if defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
-#include <sdkconfig.h>
-#include <esp_idf_version.h>
-#include <soc/soc_caps.h>
-#endif
-#if defined(CONFIG_IDF_TARGET_ESP32P4) && defined(ESP_IDF_VERSION) && defined(ESP_IDF_VERSION_VAL)
-#if NICE_GFX_P4_RENDER_SDK_SUPPORTED && SOC_DMA2D_SUPPORTED && __has_include("esp_private/dma2d.h") && __has_include("esp_private/esp_cache_private.h") && ((ESP_IDF_VERSION_MAJOR == 5 && __has_include("esp_flash_encrypt.h")) || (ESP_IDF_VERSION_MAJOR == 6 && __has_include("esp_efuse.h")))
+#if NICE_GFX_SDK_P4_DMA2D_COPY
 #define NICE_GFX_DETAIL_RGB565_DMA2D 1
-#endif
-#endif
-#ifndef NICE_GFX_DETAIL_RGB565_DMA2D
+#elif !defined(NICE_GFX_DETAIL_RGB565_DMA2D)
 #define NICE_GFX_DETAIL_RGB565_DMA2D 0
 #endif
 #if NICE_GFX_DETAIL_RGB565_DMA2D

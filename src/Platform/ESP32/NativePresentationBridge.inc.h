@@ -597,7 +597,7 @@ Status VideoTransport::quiesceMipiPresentation(){
 bool VideoTransport::delegateMipiPresentationFlush(size_t bytes,size_t firstRow)const{
 #if !NICE_GFX_P4_MIPI_DELEGATE_SDK_FLUSH || \
     !NICE_GFX_P4_MIPI_SDK_FLUSH_AUDITED || \
-    !CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE || !defined(CONFIG_ESP_REV_MIN_FULL) || CONFIG_ESP_REV_MIN_FULL < 300
+    !CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE || !NICE_GFX_TARGET_ESP32P4X
   (void)bytes;
   (void)firstRow;
   return false;

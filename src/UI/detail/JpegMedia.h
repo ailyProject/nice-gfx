@@ -1,6 +1,7 @@
 #pragma once
 #include "../Compiled.h"
 #include "../JpegDecoder.h"
+#include "../../Platform/ESP32/SdkCapabilities.h"
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
@@ -8,48 +9,36 @@
 #include <memory>
 #include <vector>
 #include <new>
-#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
-#include <soc/soc_caps.h>
-#endif
-#if defined(SOC_JPEG_DECODE_SUPPORTED) && SOC_JPEG_DECODE_SUPPORTED
+#define NICE_GFX_UI_HAS_HARDWARE_JPEG NICE_GFX_SDK_HAS_JPEG_DECODER
+#if NICE_GFX_UI_HAS_HARDWARE_JPEG
 #include <driver/jpeg_decode.h>
 #include <esp_heap_caps.h>
 #include <esp_memory_utils.h>
 #include <esp_timer.h>
-#include <esp_idf_version.h>
-#define NICE_GFX_UI_HAS_HARDWARE_JPEG 1
-#else
-#define NICE_GFX_UI_HAS_HARDWARE_JPEG 0
 #endif
 #ifndef NICE_GFX_UI_JPEG_FLASH_DIRECT
 #define NICE_GFX_UI_JPEG_FLASH_DIRECT 1
 #endif
-#if NICE_GFX_UI_HAS_HARDWARE_JPEG && !CONFIG_SECURE_FLASH_ENC_ENABLED && !CONFIG_SPIRAM_ENC_EXEMPT
-#if NICE_GFX_P4_RENDER_SDK_SUPPORTED || (defined(CONFIG_IDF_TARGET_ESP32S31) && ESP_IDF_VERSION_MAJOR == 6 && ESP_IDF_VERSION_MINOR == 1)
+#if NICE_GFX_SDK_JPEG_UNINITIALIZED_OUTPUT
 #include <esp_private/esp_cache_private.h>
 #include "../../Platform/ESP32/FlashEncryption.h"
 #define NICE_GFX_UI_PJPG_UNINITIALIZED_OUTPUT 1
 #endif
-#endif
 // Limit borrowed Flash input to the S31 driver/API revision validated by the
 // SDK contract. Other targets/revisions and encrypted builds keep scratch.
-#if NICE_GFX_UI_HAS_HARDWARE_JPEG && NICE_GFX_UI_JPEG_FLASH_DIRECT && defined(CONFIG_IDF_TARGET_ESP32S31)
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6,1,0) && !CONFIG_SECURE_FLASH_ENC_ENABLED
-#include <esp_memory_utils.h>
+#if NICE_GFX_UI_JPEG_FLASH_DIRECT && NICE_GFX_SDK_JPEG_FLASH_INPUT
 #include <esp_efuse.h>
 #include <spi_flash_mmap.h>
 #include <esp_private/dma2d.h>
 #define NICE_GFX_UI_CAN_BORROW_JPEG_FLASH 1
 #endif
-#endif
 #ifndef NICE_GFX_UI_CAN_BORROW_JPEG_FLASH
 #define NICE_GFX_UI_CAN_BORROW_JPEG_FLASH 0
 #endif
-#if NICE_GFX_UI_HAS_HARDWARE_JPEG && defined(CONFIG_IDF_TARGET_ESP32P4)
-#include <esp_memory_utils.h>
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6,0,0)
+#if NICE_GFX_SDK_P4_JPEG_FRAMEBUFFER
+#if NICE_GFX_IDF_AT_LEAST(6, 0, 0)
 #include <esp_cache.h>
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6,1,0)
+#if NICE_GFX_IDF_AT_LEAST(6, 1, 0)
 #include <esp_private/dma2d.h>
 #endif
 #else
@@ -78,7 +67,7 @@ inline bool jpegCanBorrowFlash(const uint8_t *bytes,size_t count){
 // eligibility check permits immutable look-ahead without claiming direct Flash
 // DMA support on the P4 driver or retaining application-owned mutable memory.
 inline bool jpegImmutableFramebufferSource(const uint8_t *bytes,size_t count){
-#if NICE_GFX_UI_HAS_HARDWARE_JPEG && defined(CONFIG_IDF_TARGET_ESP32P4)
+#if NICE_GFX_SDK_P4_JPEG_FRAMEBUFFER
   const uintptr_t at=reinterpret_cast<uintptr_t>(bytes);
   return bytes&&count&&count<=UINT32_MAX&&at<=UINTPTR_MAX-(count-1)&&esp_ptr_in_drom(bytes)&&esp_ptr_in_drom(reinterpret_cast<const void*>(at+count-1));
 #else
@@ -86,13 +75,13 @@ inline bool jpegImmutableFramebufferSource(const uint8_t *bytes,size_t count){
 #endif
 }
 inline bool jpegFramebufferAligned(const void *pixels,size_t bytes){
-#if NICE_GFX_UI_HAS_HARDWARE_JPEG && defined(CONFIG_IDF_TARGET_ESP32P4)
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6,0,0)
+#if NICE_GFX_SDK_P4_JPEG_FRAMEBUFFER
+#if NICE_GFX_IDF_AT_LEAST(6, 0, 0)
   // IDF 6 removed esp_dma_utils' public helpers. Match the JPEG driver's
   // cache-line (or 4-byte) alignment and DMA2D memory constraints instead.
   size_t alignment=esp_cache_get_line_size_by_addr(pixels);if(!alignment)alignment=4;
   if((reinterpret_cast<uintptr_t>(pixels)&(alignment-1))||(bytes&(alignment-1)))return false;
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6,1,0)
+#if NICE_GFX_IDF_AT_LEAST(6, 1, 0)
   return dma2d_get_buffer_alignment_constraint(pixels)<=1;
 #else
   return true;

@@ -1818,7 +1818,7 @@ bool VideoTransport::canDelegateMipiSdkFlush(size_t bytes) const {
 #if !NICE_GFX_P4_MIPI_DELEGATE_SDK_FLUSH || \
     !NICE_GFX_P4_MIPI_SDK_FLUSH_AUDITED || \
     !CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE || \
-    !defined(CONFIG_ESP_REV_MIN_FULL) || CONFIG_ESP_REV_MIN_FULL < 300
+    !NICE_GFX_TARGET_ESP32P4X
   (void)bytes;return false;
 #else
   // Both audited SDKs write back an SDK-owned framebuffer before selecting it.
@@ -2712,7 +2712,7 @@ Status Esp32Mipi::begin() {
 #endif
   }
   if (!(profile->mipiBitsMask & (1UL << bits))) return fail(Status::Unsupported);
-#if !defined(CONFIG_ESP_REV_MIN_FULL) || CONFIG_ESP_REV_MIN_FULL < 300
+#if !NICE_GFX_SDK_MIN_REV_AT_LEAST(300)
   if (bits != 16) return fail(Status::Unsupported);
 #endif
   if (!config_.dpi.video_timing.h_size || !config_.dpi.video_timing.v_size ||
