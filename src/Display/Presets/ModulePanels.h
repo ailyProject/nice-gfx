@@ -69,6 +69,9 @@ class ST7789_80x160 : public Panel {
       : Panel(bus, controllers::profile_SeeedXiao096(), reset, settings(options)) {}
 };
 
+// This module has its own initialization sequence and rotation offsets.
+using SeeedXiao096Panel = ST7789_80x160;
+
 class ST7789_135x240 : public SizedPanel<ST7789,135,240> {
   static PanelOptions settings(PanelOptions options) {
     if (options.colorOrder == ColorOrder::Default) options.colorOrder = ColorOrder::RGB;

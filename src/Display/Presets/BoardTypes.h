@@ -26,6 +26,9 @@ struct BoardPresetInfo {
   BoardTouchPins touch;
   const char *notes;
 };
+// Querying descriptions is optional. The implementations live in BoardCatalog.cpp.
+const BoardPresetInfo *boardPresetAt(size_t index);
+const BoardPresetInfo *findBoardPreset(const char *id);
 namespace detail {
 template<class> struct BoardUnavailable { static constexpr bool value=false; };
 }

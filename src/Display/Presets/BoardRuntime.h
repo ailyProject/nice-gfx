@@ -1,5 +1,5 @@
 #pragma once
-#include "BoardCatalog.h"
+#include "BoardDefaults.h"
 #include "../../Core/Platform.h"
 #if NICE_GFX_NATIVE_IDF && defined(ESP_PLATFORM)
 #include <driver/gpio.h>
@@ -24,20 +24,21 @@ inline Status boardOutput(int pin,bool high) {
 template<class Display,BoardPresetId Id> class FixedBoardDisplay : public Display {
  public:
   static constexpr bool available=true;
+  static constexpr BoardDefaults defaults() { return BoardPresetTraits<Id>::defaults(); }
   static const BoardPresetInfo &preset() { return BoardPresetTraits<Id>::info(); }
   bool begin() { return beginChecked()==Status::Ok; }
   Status beginChecked() override {
     if(started_)return boardStatus_=Display::beginChecked();
     auto &backlight = this->_backlight;
-    if (!backlight.bound() && preset().pins.backlight >= 0) {
-      boardStatus_ = backlight.bind(preset().pins.backlight, backlightHigh());
+    if (!backlight.bound() && defaults().pins.backlight >= 0) {
+      boardStatus_ = backlight.bind(defaults().pins.backlight, backlightHigh());
       if (boardStatus_ != Status::Ok) return boardStatus_;
     }
     boardStatus_=writeBoardPin(backlight.pin(), !backlight.activeHigh());
     if(boardStatus_==Status::Ok)boardStatus_=prepareBoard();
     if(boardStatus_==Status::Ok)boardStatus_=Display::beginChecked();
     if(boardStatus_==Status::Ok) {
-      this->setRotation(preset().rotation);
+      this->setRotation(defaults().rotation);
       boardStatus_=Display::lastError();
     }
     if(boardStatus_==Status::Ok)boardStatus_=finishBoard();

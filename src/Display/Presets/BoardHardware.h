@@ -1,7 +1,21 @@
 #pragma once
 #include "../VideoDisplay.h"
-#include "../../Drivers/Display/Video/ST7701_JC4880.h"
-#include "../../Drivers/Display/Video/JD9165_JC1060.h"
+#include "PanelProfiles/ST7701_JC4880.h"
+#include "PanelProfiles/JD9165_JC1060.h"
+#if defined(CONFIG_IDF_TARGET_ESP32S3) && SOC_LCD_RGB_SUPPORTED
+#include "../../Core/I2c.h"
+#include "../../Drivers/Display/Video/ST7701_RGB.h"
+namespace nice_gfx { namespace detail {
+inline void configureWaveshare4B(RgbConfig &c, VideoWrite write, void *context) {
+  c.rgb.bounce_buffer_size_px = 480 * 20;
+  c.frameAtomic = true;
+  c.interruptCore = 0;
+  c.commandWrite = write;
+  c.commandContext = context;
+  c.init = VideoInitOverride(video::ST7701_RGB_Type1_Init, sizeof(video::ST7701_RGB_Type1_Init) / sizeof(VideoInitCommand));
+}
+} }
+#endif
 #if defined(CONFIG_IDF_TARGET_ESP32S31) && SOC_LCD_RGB_SUPPORTED
 namespace nice_gfx { namespace detail {
 struct RgbDiagnosticsStorage {
@@ -14,6 +28,10 @@ struct RgbDiagnosticsStorage {
 #include "../../Drivers/Touch/GT911.h"
 #include "../../Platform/ESP32/BoardI2c.h"
 namespace nice_gfx { namespace detail {
+inline void configureP4xScanout(MipiConfig &c) {
+  c.frameAtomic = MipiConfig::supportsFrameAtomic();
+  c.dpi.num_fbs = MipiConfig::supportsPipelinedFramebuffers() ? 3 : (c.frameAtomic ? 2 : 1);
+}
 class BoardGt911 : public Gt911 {
  public:
   BoardGt911(I2cBus &bus, uint16_t width, uint16_t height, uint8_t address, const uint16_t *calibration)

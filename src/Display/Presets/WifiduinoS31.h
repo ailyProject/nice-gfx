@@ -1,5 +1,6 @@
 #pragma once
 #include "../VideoDisplay.h"
+#include "BoardDefaults.h"
 
 #if defined(CONFIG_IDF_TARGET_ESP32S31) && SOC_LCD_RGB_SUPPORTED
 #include "../../Drivers/Display/Video/ST7701_EP28062S.h"
@@ -9,13 +10,18 @@ namespace nice_gfx {
 // Wifiduino S31, V1.2 carrier and EP28062S 2.8-inch RGB adapter.
 class WifiduinoS31Display : public RgbDisplay<VideoController::ST7701, 480, 640> {
   using Base = RgbDisplay<VideoController::ST7701, 480, 640>;
+  using Board = BoardPresetTraits<BoardPresetId::WifiduinoS31>;
 
  public:
-  static constexpr int TouchSda = 6, TouchScl = 7;
-  static constexpr int SharedReset = 33, Backlight = 42;
-  static constexpr int CommandCs = 25, CommandClock = 8, CommandData = 34;
+  static constexpr bool available = true;
+  static constexpr BoardDefaults defaults() { return Board::defaults(); }
+  static const BoardPresetInfo &preset() { return Board::info(); }
+  static constexpr int TouchSda = Board::defaults().touch.sda, TouchScl = Board::defaults().touch.scl;
+  static constexpr int SharedReset = Board::defaults().pins.reset, Backlight = Board::defaults().pins.backlight;
+  static constexpr int CommandCs = Board::defaults().pins.cs, CommandClock = Board::defaults().pins.clock,
+                       CommandData = Board::defaults().pins.mosi;
   // Keep the EP28062S vendor porches: 572 clocks/line, 672 lines/frame.
-  static constexpr uint32_t DefaultPixelClockHz = 572u * 672u * 60u;
+  static constexpr uint32_t DefaultPixelClockHz = Board::defaults().frequency;
   static constexpr uint32_t FastPixelClockHz = 30000000;
   explicit WifiduinoS31Display(VideoScanStats *scan = nullptr, VideoCopyStats *copies = nullptr,
                                uint32_t pixelClockHz = DefaultPixelClockHz)
@@ -45,14 +51,12 @@ class WifiduinoS31Display : public RgbDisplay<VideoController::ST7701, 480, 640>
     rgb.vsync_gpio_num = GPIO_NUM_38;
     rgb.de_gpio_num = GPIO_NUM_44;
     // RGB565 data[0..15] = B0..4, G0..5, R0..4 at the glass connector.
-    const gpio_num_t pins[] = {GPIO_NUM_9, GPIO_NUM_10, GPIO_NUM_11, GPIO_NUM_12, GPIO_NUM_13,
-                               GPIO_NUM_14, GPIO_NUM_15, GPIO_NUM_16, GPIO_NUM_17, GPIO_NUM_18, GPIO_NUM_19,
-                               GPIO_NUM_20, GPIO_NUM_21, GPIO_NUM_22, GPIO_NUM_23, GPIO_NUM_24};
-    for (unsigned i = 0; i < 16; ++i) rgb.data_gpio_nums[i] = pins[i];
+    constexpr BoardPins pins = Board::defaults().pins;
+    for (unsigned i = 0; i < 16; ++i) rgb.data_gpio_nums[i] = static_cast<gpio_num_t>(pins.data[i]);
     auto &timing = rgb.timings;
     timing.pclk_hz = pixelClockHz;
-    timing.h_res = 480;
-    timing.v_res = 640;
+    timing.h_res = Board::defaults().width;
+    timing.v_res = Board::defaults().height;
     timing.hsync_pulse_width = 2;
     timing.hsync_back_porch = 44;
     timing.hsync_front_porch = 46;
