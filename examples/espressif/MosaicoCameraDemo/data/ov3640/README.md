@@ -2,7 +2,7 @@
 
 官方 CameraBoard V1.2 使用 OV3640；CameraBoard V1.4 使用 SC101IOT。部分 Arduino-ESP32 4.x S31 预编译 SDK 已含 SC101IOT，却没有 OV3640。本目录为前者补入官方 OV3640 驱动及静态检测表，不需要重建整个 ESP-IDF。
 
-这是针对 Windows、ESP32-S31、qio_opi、esp_cam_sensor 2.6.0 和官方 RISC-V GCC 15.2.0 的可选适配。它不会给其他组件版本或芯片强行覆盖库。主板 CoreBoard V1.2 和 CameraBoard V1.2 不是同一个版本概念。
+这是针对 Windows、ESP32-S31、qio_opi、esp_cam_sensor 2.7.0 和官方 RISC-V GCC 15.2.0 的可选适配。它不会给其他组件版本或芯片强行覆盖库。主板 CoreBoard V1.2 和 CameraBoard V1.2 不是同一个版本概念。
 
 ## 使用
 
@@ -36,9 +36,9 @@ SdkRoot 应包含 flags、include、lib 和 qio_opi；GccRoot 应包含 bin\risc
 
 源来自 Espressif 官方 esp-video-components，固定 commit：
 
-    ee31057dcf3c652284959283780f591e3d6320f2
+    f9414be3aad71589cdbe4fb963e4a6ffeb080f75
 
-组件版本为 2.6.0。七个官方源/头文件保留原版权和 SPDX 头；完整 Apache-2.0 许可见 LICENSE。PROVENANCE.json 记录上游路径、Git blob SHA 和本地文件 SHA-256。ov3640_config.h 与 PowerShell 脚本是本示例集成文件。
+组件版本为 2.7.0。七个官方源/头文件保留原版权和 SPDX 头；完整 Apache-2.0 许可见 LICENSE。PROVENANCE.json 记录上游路径、Git blob SHA 和本地文件 SHA-256。ov3640_config.h 与 PowerShell 脚本是本示例集成文件。
 
 本适配已使用实际 S31 SDK 完成 C 对象编译和 archive 符号检查。摄像头画面、颜色和整条流水线的性能仍需要在目标硬件上验证。
 

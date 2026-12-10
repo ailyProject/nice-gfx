@@ -61,4 +61,3 @@ typedef struct esp_cam_ctlr_dvp_cam {
 #ifdef __cplusplus
 }
 #endif
-

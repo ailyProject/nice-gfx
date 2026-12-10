@@ -1,7 +1,7 @@
 [
   {
     "path": "apply-dvp-stability.ps1",
-    "sha256": "bc2792f5c03162a445158dede6a82469aa476f54c1a5d364cb0fad5c8b9a3307"
+    "sha256": "2c76e648d244e26173740ae960d426557d9dcf6f5f7dc7c2eb7436686b1e9b92"
   },
   {
     "path": "bsp/CMakeLists.txt",
@@ -24,8 +24,8 @@
     "sha256": "e857059f8a1caa10abaeb85c40e80e898c69857a623c14a196991bdee1731cc8"
   },
   {
-    "path": "esp-idf-94639ab-dvp-stability.patch",
-    "sha256": "162e52043dcf9dd6840fc71163c10e7117b40de1799ed810535db428c5aa07bf"
+    "path": "esp-idf-6.1.1-dvp-stability.patch",
+    "sha256": "be9594e619dcb5c27ef05f6b6d92207ff87404ce24e241325307488ad7fa732b"
   },
   {
     "path": "LICENSE",
@@ -33,54 +33,54 @@
   },
   {
     "path": "original/components/esp_driver_cam/dvp_share_ctrl.h",
-    "sha256": "dbb9798f341d760dcb7330cf0d4b2d899b466fcfaf0d8c42f4e7e517c713e370"
+    "sha256": "80b3a712ad6c3644f21486328138a67845edab19967d02fa637f7b4b5b53a957"
   },
   {
     "path": "original/components/esp_driver_cam/dvp/private_include/esp_cam_ctlr_dvp_cam.h",
-    "sha256": "0273717c6b4b3845f804393e593021bfdc03c30d1b3c580df94bad189ef1f03f"
+    "sha256": "fa662bc82b14b1f2d6dd584ed100f05c0eae1226534bc1e0009393154b9e36cc"
   },
   {
     "path": "original/components/esp_driver_cam/dvp/private_include/esp_cam_ctlr_dvp_dma.h",
-    "sha256": "58744ed11b6908ade4bbe7595494a2264fea8a9634bf190bca647ac920965e0a"
+    "sha256": "d27610d8444325773db6d01577e8fba2a1137a1f61b673e983f692c99f5df364"
   },
   {
     "path": "original/components/esp_driver_cam/dvp/src/esp_cam_ctlr_dvp_cam.c",
-    "sha256": "1c80c277fceb8522cb4d5dc29be3a4c20055ac59c93209d661ad90e89afdfe75"
+    "sha256": "a7af48fc5ad0a8e717aacf754bbffd3f2dc05a7add518024e33c0444d4b841ea"
   },
   {
     "path": "original/components/esp_driver_cam/dvp/src/esp_cam_ctlr_dvp_gdma.c",
-    "sha256": "906b7e3936f35b219c24870d8537d528492d66246eac317b7f46116f0c560b4e"
+    "sha256": "82b394987973060ce2688655bbd18f6623e2c7bd37bd006faac570341787ac68"
   },
   {
     "path": "patched/components/esp_driver_cam/dvp_share_ctrl.h",
-    "sha256": "dbb9798f341d760dcb7330cf0d4b2d899b466fcfaf0d8c42f4e7e517c713e370"
+    "sha256": "80b3a712ad6c3644f21486328138a67845edab19967d02fa637f7b4b5b53a957"
   },
   {
     "path": "patched/components/esp_driver_cam/dvp/private_include/esp_cam_ctlr_dvp_cam.h",
-    "sha256": "0273717c6b4b3845f804393e593021bfdc03c30d1b3c580df94bad189ef1f03f"
+    "sha256": "fa662bc82b14b1f2d6dd584ed100f05c0eae1226534bc1e0009393154b9e36cc"
   },
   {
     "path": "patched/components/esp_driver_cam/dvp/private_include/esp_cam_ctlr_dvp_dma.h",
-    "sha256": "000f5d5dacd93c7b4620e07f70938ac1e24efc69a7db22753ebdd3e8e27f3d29"
+    "sha256": "c34488f694ff1d2b303dcc2f9f8063025f8b8a5123d8e1eb097ee3425019a0d3"
   },
   {
     "path": "patched/components/esp_driver_cam/dvp/src/esp_cam_ctlr_dvp_cam.c",
-    "sha256": "96843f2ed5ebe06dd100fc35e8429e1a46a813793f322a0d75ecff8592bcebcc"
+    "sha256": "fb4bcaed7d2c17e4d5eee6b3541aba72e049af0f05c2fae5c1c684ecf142ba4b"
   },
   {
     "path": "patched/components/esp_driver_cam/dvp/src/esp_cam_ctlr_dvp_gdma.c",
-    "sha256": "3fbcb628851484f13d0a469dedf5be19b9d6c9e14697c2cd52041c621301a3e7"
+    "sha256": "42186237a2e33b506e30e26d2f874bb17068f76fcf5b9f2c02652a7da4dd7a7c"
   },
   {
     "path": "PROVENANCE.json",
-    "sha256": "16450fd64866d5acb8089dcb1bbcf6f2ee0863c4e03fae10ec1383f220d896c3"
+    "sha256": "964cbd6f926fdc343b71fbb49b1364ede0694c3aade3831736af7a0ee6182719"
   },
   {
     "path": "README.txt",
-    "sha256": "e6fcee6fc825878df211c558f9bdd7bd8a6d38c4e7e14982dbfd7380de78cfc0"
+    "sha256": "796377dfcf8258023e27c4edf124c23c155c903f0b4201c681ecd4226801f57e"
   },
   {
     "path": "SOURCE-MANIFEST.json",
-    "sha256": "61318295731c9a786c349f6affaaa74c4d6f7346268b11ce7f1ba3cabca61c57"
+    "sha256": "0610cb3f450e1ddd32a8657d817bc308a3d3c86d8d6c9afc9a71af8c9d688667"
   }
 ]

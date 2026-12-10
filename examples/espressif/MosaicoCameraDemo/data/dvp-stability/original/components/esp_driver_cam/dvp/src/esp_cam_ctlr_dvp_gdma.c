@@ -239,4 +239,3 @@ size_t IRAM_ATTR esp_cam_ctlr_dvp_dma_get_recv_size(esp_cam_ctlr_dvp_dma_t *dma)
 
     return recv_size;
 }
-

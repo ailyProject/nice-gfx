@@ -5,7 +5,7 @@
  */
 
 /* Modified 2026-10-16: applied the public ESP-Mosaico DVP stability patch
- * (BSP e110720fc6eb1f1d208fcbc42f7881ca8ce782d6) to ESP-IDF 94639ab7251.
+ * (BSP e110720fc6eb1f1d208fcbc42f7881ca8ce782d6) to ESP-IDF 051e4c4eb20.
  * Only alignment macro names were adapted to this IDF revision.
  */
 
@@ -117,4 +117,3 @@ size_t esp_cam_ctlr_dvp_dma_get_recv_size(esp_cam_ctlr_dvp_dma_t *dma);
 #ifdef __cplusplus
 }
 #endif
-

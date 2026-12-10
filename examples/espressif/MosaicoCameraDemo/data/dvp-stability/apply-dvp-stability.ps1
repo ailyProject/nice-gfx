@@ -29,7 +29,7 @@ $packageRoot = $PSScriptRoot
 $manifestPath = Join-Path $packageRoot 'SOURCE-MANIFEST.json'
 Require-File $manifestPath
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-if ($manifest.idfCommit -ne '94639ab7251fc8230ca725df638c9a57dbb17153' -or
+if ($manifest.idfCommit -ne '051e4c4eb20346e043cdd47bc388fde75ff8af63' -or
     $manifest.bspCommit -ne 'e110720fc6eb1f1d208fcbc42f7881ca8ce782d6') { throw 'Unsupported source manifest.' }
 foreach ($file in $manifest.files) {
   $path = Join-Path $packageRoot $file.path
@@ -46,8 +46,8 @@ $arExe = Join-Path $GccRoot 'bin\riscv32-esp-elf-ar.exe'
 $script:nmExe = Join-Path $GccRoot 'bin\riscv32-esp-elf-nm.exe'
 foreach ($path in @($definesPath,$cFlagsPath,$includesPath,$configPath,$archivePath,$gccExe,$arExe,$script:nmExe)) { Require-File $path }
 $defines = Get-Content -LiteralPath $definesPath -Raw
-if ($defines -notmatch 'IDF_VER=[^\s]*v6\.1-803-g94639ab7251') {
-  throw 'Only the exact Arduino ESP-IDF v6.1-803-g94639ab7251 SDK is supported. No archive changed.'
+if ($defines -notmatch 'IDF_VER=[^\s]*v6\.1\.1(?:-|\\|")') {
+  throw 'Only the exact Arduino ESP-IDF v6.1.1 SDK is supported. No archive changed.'
 }
 $config = Get-Content -LiteralPath $configPath -Raw
 foreach ($name in @('CONFIG_IDF_TARGET_ESP32S31','CONFIG_SPIRAM','CONFIG_ESP_VIDEO_ENABLE_DVP_VIDEO_DEVICE')) {
@@ -128,7 +128,7 @@ if ($BuildOnly) {
 if ((File-Sha $archivePath) -ne $originalHash) { throw 'SDK archive changed while compiling; refusing concurrent overwrite.' }
 $operationId = [guid]::NewGuid().ToString('N')
 $libraryDirectory = Split-Path $archivePath -Parent
-$backupPath = Join-Path $libraryDirectory ('libesp_driver_cam.a.before-mosaico-dvp-94639ab-' + $operationId + '.bak')
+$backupPath = Join-Path $libraryDirectory ('libesp_driver_cam.a.before-mosaico-dvp-051e4c4-' + $operationId + '.bak')
 $stagePath = Join-Path $libraryDirectory ('libesp_driver_cam.a.mosaico-dvp-stage-' + $operationId)
 Copy-Item -LiteralPath $candidatePath -Destination $stagePath
 [IO.File]::Replace($stagePath,$archivePath,$backupPath)

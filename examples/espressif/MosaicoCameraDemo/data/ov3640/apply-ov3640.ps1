@@ -29,7 +29,7 @@ $packageRoot = $PSScriptRoot
 $provenancePath = Join-Path $packageRoot 'PROVENANCE.json'
 Require-File $provenancePath
 $provenance = Get-Content -LiteralPath $provenancePath -Raw | ConvertFrom-Json
-if ($provenance.componentVersion -ne '2.6.0') { throw 'This adapter package only supports esp_cam_sensor 2.6.0.' }
+if ($provenance.componentVersion -ne '2.7.0') { throw 'This adapter package only supports esp_cam_sensor 2.7.0.' }
 foreach ($file in $provenance.files) {
   $path = Join-Path $packageRoot $file.path
   Require-File $path
@@ -47,10 +47,10 @@ $script:nmExe = Join-Path $GccRoot 'bin\riscv32-esp-elf-nm.exe'
 foreach ($path in @($definesPath,$cFlagsPath,$includesPath,$configPath,$archivePath,$gccExe,$arExe,$script:nmExe)) { Require-File $path }
 $defines = Get-Content -LiteralPath $definesPath -Raw
 foreach ($requirement in @(
-  @{Name='MAJOR'; Value='2'}, @{Name='MINOR'; Value='6'}, @{Name='PATCH'; Value='0'}
+  @{Name='MAJOR'; Value='2'}, @{Name='MINOR'; Value='7'}, @{Name='PATCH'; Value='0'}
 )) {
   if ($defines -notmatch ('(?:^|\s)-DESP_CAM_SENSOR_VER_' + $requirement.Name + '=' + $requirement.Value + '(?:\s|$)')) {
-    throw 'SDK esp_cam_sensor version must be exactly 2.6.0; no archive was changed.'
+    throw 'SDK esp_cam_sensor version must be exactly 2.7.0; no archive was changed.'
   }
 }
 $config = Get-Content -LiteralPath $configPath -Raw
@@ -159,7 +159,7 @@ if ((File-Sha $archivePath) -ne $originalHash) { throw 'SDK archive changed whil
 
 $libraryDirectory = Split-Path $archivePath -Parent
 $operationId = [guid]::NewGuid().ToString('N')
-$backupPath = Join-Path $libraryDirectory ('libespressif__esp_cam_sensor.a.before-ov3640-2.6.0-' + $operationId + '.bak')
+$backupPath = Join-Path $libraryDirectory ('libespressif__esp_cam_sensor.a.before-ov3640-2.7.0-' + $operationId + '.bak')
 $stagePath = Join-Path $libraryDirectory ('libespressif__esp_cam_sensor.a.ov3640-stage-' + $operationId)
 Copy-Item -LiteralPath $candidatePath -Destination $stagePath
 [IO.File]::Replace($stagePath,$archivePath,$backupPath)
@@ -167,7 +167,7 @@ if ((File-Sha $archivePath) -ne $patchedHash -or (File-Sha $backupPath) -ne $ori
   throw "Archive replacement checksum failed. Original backup: $backupPath"
 }
 $marker = [ordered]@{
-  adapter='nice_gfx optional OV3640 adapter'; componentVersion='2.6.0'
+  adapter='nice_gfx optional OV3640 adapter'; componentVersion='2.7.0'
   sourceCommit=$provenance.sourceCommit; compilerMachine=$compilerMachine; compilerVersion=$compilerVersion
   sdkRoot=$SdkRoot; backupPath=$backupPath
   originalArchiveSha256=$originalHash; patchedArchiveSha256=$patchedHash

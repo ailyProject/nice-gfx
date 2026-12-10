@@ -1,8 +1,8 @@
 {
   "adapter": "nice_gfx optional OV3640 adapter",
   "repository": "https://github.com/espressif/esp-video-components",
-  "sourceCommit": "ee31057dcf3c652284959283780f591e3d6320f2",
-  "componentVersion": "2.6.0",
+  "sourceCommit": "f9414be3aad71589cdbe4fb963e4a6ffeb080f75",
+  "componentVersion": "2.7.0",
   "target": "esp32s31",
   "memoryType": "qio_opi",
   "compiler": {
@@ -20,9 +20,9 @@
     },
     {
       "path": "src/esp_cam_sensor_detect.c",
-      "sha256": "260866990510e0beb9e2f274d4b210587c39433f8858ace1aba294beee1a5246",
+      "sha256": "4d5068eb3a78bc2629c10aea494e921a9c92195517a4f6b2efdfaf2ce40cd52e",
       "upstreamPath": "esp_cam_sensor/src/esp_cam_sensor_detect.c",
-      "gitBlobSha": "c6f84d65dbb124942ba3b2ea97e218801adfc5ff"
+      "gitBlobSha": "ae57a1775c389bc5164c9c287919d099221d2fd3"
     },
     {
       "path": "include/ov3640.h",

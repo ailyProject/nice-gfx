@@ -1,7 +1,7 @@
 {
   "description": "Exact ESP-IDF source and publicly published ESP-Mosaico DVP stability workarounds. Workspace preparation only; no SDK archive has been modified.",
   "idfRepository": "https://github.com/espressif/esp-idf",
-  "idfCommit": "94639ab7251fc8230ca725df638c9a57dbb17153",
+  "idfCommit": "051e4c4eb20346e043cdd47bc388fde75ff8af63",
   "bspRepository": "https://github.com/esp-mosaico/esp-mosaico-bsp",
   "bspCommit": "e110720fc6eb1f1d208fcbc42f7881ca8ce782d6",
   "license": "Apache-2.0",
@@ -14,32 +14,32 @@
     {
       "path": "components/esp_driver_cam/dvp/src/esp_cam_ctlr_dvp_cam.c",
       "gitBlobSha": "cb65826f4c22488a681da10be73b3c14749bef80",
-      "url": "https://github.com/espressif/esp-idf/blob/94639ab7251fc8230ca725df638c9a57dbb17153/components/esp_driver_cam/dvp/src/esp_cam_ctlr_dvp_cam.c"
+      "url": "https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_cam/dvp/src/esp_cam_ctlr_dvp_cam.c"
     },
     {
       "path": "components/esp_driver_cam/dvp/src/esp_cam_ctlr_dvp_gdma.c",
       "gitBlobSha": "3467e9d48cc35c4d37fc04872f088c37a21d3d65",
-      "url": "https://github.com/espressif/esp-idf/blob/94639ab7251fc8230ca725df638c9a57dbb17153/components/esp_driver_cam/dvp/src/esp_cam_ctlr_dvp_gdma.c"
+      "url": "https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_cam/dvp/src/esp_cam_ctlr_dvp_gdma.c"
     },
     {
       "path": "components/esp_driver_cam/dvp/private_include/esp_cam_ctlr_dvp_cam.h",
       "gitBlobSha": "3bf5502d942ac43d1274e146a574725c3a41b408",
-      "url": "https://github.com/espressif/esp-idf/blob/94639ab7251fc8230ca725df638c9a57dbb17153/components/esp_driver_cam/dvp/private_include/esp_cam_ctlr_dvp_cam.h"
+      "url": "https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_cam/dvp/private_include/esp_cam_ctlr_dvp_cam.h"
     },
     {
       "path": "components/esp_driver_cam/dvp/private_include/esp_cam_ctlr_dvp_dma.h",
       "gitBlobSha": "70a05bde728f3ea9edb8055c4ab75bd68555dc47",
-      "url": "https://github.com/espressif/esp-idf/blob/94639ab7251fc8230ca725df638c9a57dbb17153/components/esp_driver_cam/dvp/private_include/esp_cam_ctlr_dvp_dma.h"
+      "url": "https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_cam/dvp/private_include/esp_cam_ctlr_dvp_dma.h"
     },
     {
       "path": "components/esp_driver_cam/dvp_share_ctrl.h",
       "gitBlobSha": "3f321fc7eba5ee7548490427fb340588898bbb8b",
-      "url": "https://github.com/espressif/esp-idf/blob/94639ab7251fc8230ca725df638c9a57dbb17153/components/esp_driver_cam/dvp_share_ctrl.h"
+      "url": "https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_cam/dvp_share_ctrl.h"
     },
     {
       "path": "LICENSE",
-      "gitBlobSha": "d645695673349e3947e8e5ae42332d0ac3164cd7",
-      "url": "https://github.com/espressif/esp-idf/blob/94639ab7251fc8230ca725df638c9a57dbb17153/LICENSE"
+      "gitBlobSha": "6b0b1270ff0ca8f03867efcd09ba6ddb6392b1e1",
+      "url": "https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/LICENSE"
     }
   ],
   "bspSources": [

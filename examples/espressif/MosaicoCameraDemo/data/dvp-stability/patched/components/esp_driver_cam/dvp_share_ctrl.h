@@ -26,4 +26,3 @@ esp_err_t dvp_shared_ctrl_declaim_io_signals(void);
 #ifdef __cplusplus
 }
 #endif
-

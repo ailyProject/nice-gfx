@@ -1,7 +1,7 @@
 ESP-Mosaico DVP 帧采集稳定性可选适配包
 
 状态
-适用于 ESP32-S31、Arduino SDK 的 ESP-IDF v6.1-803-g94639ab7251、
+适用于 ESP32-S31、Arduino SDK 的 ESP-IDF v6.1.1、
 qio_opi 配置与官方 RISC-V GCC 15.2.0。仅修改 libesp_driver_cam.a。
 适配效果以目标硬件的实机日志为准。
 
@@ -9,7 +9,7 @@ qio_opi 配置与官方 RISC-V GCC 15.2.0。仅修改 libesp_driver_cam.a。
 公开的 ESP-Mosaico BSP 自动应用同一套 DVP 修复：
 https://github.com/esp-mosaico/esp-mosaico-bsp/blob/e110720fc6eb1f1d208fcbc42f7881ca8ce782d6/components/mosaico_module_camera/CMakeLists.txt
 原始 ESP-IDF:
-https://github.com/espressif/esp-idf/tree/94639ab7251fc8230ca725df638c9a57dbb17153
+https://github.com/espressif/esp-idf/tree/051e4c4eb20346e043cdd47bc388fde75ff8af63
 官方补丁:
 https://github.com/esp-mosaico/esp-mosaico-bsp/blob/e110720fc6eb1f1d208fcbc42f7881ca8ce782d6/components/mosaico_module_camera/patches/esp-idf-dvp-frame-capture-stability.patch
 
@@ -26,7 +26,7 @@ DVP 修复内容
 patched/components/esp_driver_cam/ ：修改后的两个 C 源、两个私有头与共享控制头。
 original/components/esp_driver_cam/ ：精确 IDF 原始源，便于对比与重新应用补丁。
 bsp/ ：两个原始 BSP 补丁、对应的 CMakeLists.txt、README.md 和 LICENSE。
-esp-idf-94639ab-dvp-stability.patch ：适配到精确 IDF 的补丁。
+esp-idf-6.1.1-dvp-stability.patch ：适配到精确 IDF 的补丁。
 PROVENANCE.json ：官方仓库、固定提交、Git blob SHA 与 URL。
 SOURCE-MANIFEST.json ：全部源文件 SHA256 与受支持原始 archive SHA256。
 LICENSE ：Apache-2.0 全文。保留源文件版权及许可证声明。
@@ -51,7 +51,7 @@ GCC 根应包含 bin/riscv32-esp-elf-gcc.exe。
   .\apply-dvp-stability.ps1 -SdkRoot 'C:\path\to\isolated-sdk\esp32s31' -GccRoot 'C:\path\to\riscv32-esp-elf'
 
 脚本要求原始 libesp_driver_cam.a SHA256 精确等于
-979daf20cc2db48e9405ce157d8baf4d1d28f9b3dce59d905be68ae02ef3c6d4，
+df263f9cc3e9889f05d2e858f82c66d4f894098a92406e40c6ed489ef53eed9e，
 并核验目标、IDF 版本、工具链版本、源文件 SHA。
 它只重编 esp_cam_ctlr_dvp_cam.c.obj 与 esp_cam_ctlr_dvp_gdma.c.obj。
 因为私有结构和 init 参数一起改变，两个 object 必须使用同一个补丁后的私有头。
