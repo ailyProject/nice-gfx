@@ -16,8 +16,8 @@ when redistributing source code, firmware or generated assets.
 | Bundled Source Han Mono Latin bitmap subset (`GfxMonoLatin16`) | [Adobe / SIL OFL 1.1](src/Fonts/licenses/SourceHanMono-OFL-1.1.md); [source and conversion](src/Fonts/README.md). Optional fonts carry their own notices in NICE_GFX_Fonts. |
 | Font Awesome graphics | [Bundled Font Awesome license](src/Graphics/LICENSE-Font-Awesome.txt); icon, font and code licenses differ |
 | Font Awesome 6.7.2 raster keyboard icons | CC BY 4.0; Fonticons, Inc.; raster conversion and combined hide icon recorded in [keyboard notice](src/UI/LICENSE-Keyboard-Font-Awesome-6.txt) and `src/UI/detail/KeyboardIcons.h` |
-| OV3640 / DVP camera example patches | Apache-2.0; [OV3640](examples/08_Applications/MosaicoCameraDemo/data/ov3640/LICENSE), [DVP](examples/08_Applications/MosaicoCameraDemo/data/dvp-stability/LICENSE), [BSP](examples/08_Applications/MosaicoCameraDemo/data/dvp-stability/bsp/LICENSE), plus their provenance and modification records |
-| ILI9341_due-derived screenshot helper | `examples/08_Applications/ESP8266_uncannyEyes/screenshotToConsole.ino`: Copyright 2014 Marek Buriak, LGPL-2.1-or-later; [LGPL text](LICENSES/LGPL-2.1-or-later.txt) and [referenced GPLv2 text](LICENSES/GPL-2.0-only.txt) |
+| OV3640 / DVP camera example patches | Apache-2.0; [OV3640](examples/espressif/MosaicoCameraDemo/data/ov3640/LICENSE), [DVP](examples/espressif/MosaicoCameraDemo/data/dvp-stability/LICENSE), [BSP](examples/espressif/MosaicoCameraDemo/data/dvp-stability/bsp/LICENSE), plus their provenance and modification records |
+| ILI9341_due-derived screenshot helper | `examples/espressif/ESP8266_uncannyEyes/screenshotToConsole.ino`: Copyright 2014 Marek Buriak, LGPL-2.1-or-later; [LGPL text](LICENSES/LGPL-2.1-or-later.txt) and [referenced GPLv2 text](LICENSES/GPL-2.0-only.txt) |
 | Independent example contributions | MIT and other notices retained in their source files, including `Orrery/astronomy.h`, `SpriteRotatingCube`, `Arduino_Life` and `Cellular_Automata` |
 
 ## Scope of the graphics attribution record

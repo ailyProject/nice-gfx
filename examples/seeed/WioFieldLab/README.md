@@ -7,18 +7,18 @@ Wio Terminal 的独立应用示例。界面、图片、字体子集和业务代�
 ## 安装与运行
 
 1. 在 Arduino IDE 中安装本仓库版本的 NICE_GFX。在开发板管理器中安装 **Seeed SAMD Boards 1.8.6**，选择 **Seeeduino Wio Terminal**。
-2. 在库管理器中安装 `Seeed Arduino rpcWiFi@1.1.0`、`IRremote@4.4.1` 及其依赖。已验证的依赖版本为 `Seeed Arduino FS@2.1.5`、`Seeed Arduino SFUD@2.0.2`、`Seeed Arduino rpcUnified@2.1.4` 和 `Seeed_Arduino_mbedtls@3.0.2`。
-3. 打开 [WioFieldLab.ino](WioFieldLab.ino)，点击 **验证**。如需复制示例，复制整个 `WioFieldLab` 文件夹。连接板卡、选择串口，然后点击 **上传**。串口监视器使用 **115200** 波特率。
+2. 安装 `nice_gfx_fonts` 字体库，界面使用其中的 `NICE_Font_GfxMonoLatin14.h`。在库管理器中安装 `Seeed Arduino rpcWiFi@1.1.0`、`IRremote@4.4.1` 及其依赖。已验证的依赖版本为 `Seeed Arduino FS@2.1.5`、`Seeed Arduino SFUD@2.0.2`、`Seeed Arduino rpcUnified@2.1.4` 和 `Seeed_Arduino_mbedtls@3.0.2`。
+3. 打开 [WioFieldLab.ino](WioFieldLab.ino)。使用 IDE 默认编译设置时，将同目录 [Config.h](Config.h) 中的 `WIO_ENABLE_WIFI` 设为 `0`，保留 SD 和红外。点击 **验证**，连接板卡、选择串口后点击 **上传**。串口监视器使用 **115200** 波特率。
 
-已安装相同库的 Arduino CLI 也可以直接编译。在 `WioFieldLab` 文件夹内运行：
+已安装相同库的 Arduino CLI 可以在 `WioFieldLab` 文件夹内直接编译离线版。
 
 ```sh
-arduino-cli compile --fqbn Seeeduino:samd:seeed_wio_terminal .
+arduino-cli compile --fqbn Seeeduino:samd:seeed_wio_terminal --build-property compiler.cpp.extra_flags=-DWIO_ENABLE_WIFI=0 .
 ```
 
 页面、图片和字体已经导出到 [ui.h](ui.h)。[WioUiRuntime.cpp](WioUiRuntime.cpp) 为板载 ILI9341 选择分块绘图，并使用实体按键输入。SD、Wi-Fi 和 IR 默认全部启用，可通过 [Config.h](Config.h) 调整。
 
-使用上述版本及板卡默认编译设置，完整应用的 `.bin` 为 501,904 字节，应用分区为 507,904 字节。
+Seeed SAMD 1.8.6 默认编译设置下，应用分区为 507,904 字节。当前库版本的离线版占用 488,744 字节，启用全部功能后链接超出分区 10,464 字节。
 
 ## 页面与操作
 

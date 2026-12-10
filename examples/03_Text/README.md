@@ -13,7 +13,7 @@ flags are required.
 - Smooth_font_gradient demonstrates transparent text over gradient graphics.
 - Smooth_font_reading_Display samples a background color to choose contrast,
   then renders text while preserving the existing graphics.
-- SD_Card reads UTF-8 text from `font-demo.txt` on a card. Its font stays in
+- [ESP32_Smooth_Font_SD](../espressif/ESP32_Smooth_Font_SD/ESP32_Smooth_Font_SD.ino) reads UTF-8 text from `font-demo.txt` on a card. Its font stays in
   Flash. Change `SD_CS` to match your hardware.
 
 `GfxSansCN` and `GfxSerifCN` use four-bit coverage. Flash-constrained builds

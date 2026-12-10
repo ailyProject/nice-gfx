@@ -2,8 +2,8 @@
 #include <NICE_GFX.h>
 #include "FrameRetention.h"
 
-#if !defined(CONFIG_IDF_TARGET_ESP32P4)
-#error "Select ESP32P4 Dev Module and enable PSRAM."
+#if !NICE_GFX_TARGET_ESP32P4X
+#error "Select ESP32P4X (ESP32P4 Dev Module, ChipVariant=postv3) and enable PSRAM."
 #endif
 
 using nice_gfx::Esp32P4XC5FunctionEvBoardDisplay;

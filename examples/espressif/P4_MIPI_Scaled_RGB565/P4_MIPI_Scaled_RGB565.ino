@@ -1,17 +1,18 @@
 #include <Arduino.h>
 #include <NICE_GFX.h>
-#include <Display/Presets/Jc4880ScaledPresentation.h>
+#include <Platform/ESP32/P4MipiScaledPresentation.h>
 #include <algorithm>
 
-#if !NICE_GFX_JC4880_SCALED_PRESENTATION_AVAILABLE
-#error "This example needs ESP32-P4 with ESP-IDF 5.5.5 or 6.1.1"
+#if !NICE_GFX_TARGET_ESP32P4X || !NICE_GFX_P4_MIPI_SCALED_PRESENTATION_AVAILABLE
+#error "Select ESP32P4X (postv3) with PSRAM and ESP-IDF 5.5.5 or 6.1.1."
 #endif
 
 namespace {
-constexpr int SceneWidth = 400;
-constexpr int SceneHeight = 240;
+using Board = nice_gfx::Esp32P4XC5FunctionEvBoardDisplay;
+constexpr int SceneWidth = Board::NativeWidth / 2;
+constexpr int SceneHeight = Board::NativeHeight / 2;
 constexpr uint32_t FrameUs = 16667;
-nice_gfx::Jc4880ScaledPresentation<SceneWidth, SceneHeight> display;
+nice_gfx::P4MipiScaledPresentation<Board, SceneWidth, SceneHeight> display;
 bool ready = false;
 uint32_t nextFrame = 0;
 unsigned barX = 0;
@@ -34,18 +35,18 @@ void drawScene(uint16_t* pixels) {
 
 void checkStatus(nice_gfx::Status status) {
   ready = status == nice_gfx::Status::Ok;
-  if (!ready) Serial.printf("JC4880 presenter stopped, status %u.\n", unsigned(status));
+  if (!ready) Serial.printf("MIPI presenter stopped, status %u.\n", unsigned(status));
 }
 }  // namespace
 
 void setup() {
   Serial.begin(115200);
-  const auto& pins = nice_gfx::Jc4880P443CIWDisplay::preset().pins;
-  if (pins.backlight >= 0) {
+  const auto& pins = Board::defaults().pins;
+  checkStatus(display.begin());
+  if (ready && pins.backlight >= 0) {
     pinMode(pins.backlight, OUTPUT);
     digitalWrite(pins.backlight, HIGH);
   }
-  checkStatus(display.begin());
   nextFrame = micros();
 }
 

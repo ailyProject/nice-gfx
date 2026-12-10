@@ -30,11 +30,6 @@
 arduino-cli compile --fqbn esp32:esp32:esp32s3 --library . examples/10_Performance/Graphics_Benchmark
 ```
 
-Wio Terminal 使用 `Seeeduino:samd:seeed_wio_terminal` 编译，可在
-`BenchmarkApp.h` 将 `kRotation` 设为 3（320×240）。SAMD SPI 后端同步提交，
-Seeed SPI core 可在该路径中使用 DMA。
-64 位计数先转为十进制字符串，兼容 Seeed 工具链的 newlib-nano 格式化实现。
-
 上传后以 **115200 baud** 打开串口。单字符命令无需换行：
 
 | 命令 | 操作 |

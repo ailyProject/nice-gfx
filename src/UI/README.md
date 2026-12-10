@@ -85,7 +85,7 @@ The designer emits a single `ui.h`: `ui_config::load(view)` mounts its immutable
 resources and routing options. Bind declared actions with `ui_config::bind_action`
 and push user-owned data with `view.setText/setValue(ui_config::id("element"), ...)`.
 Keep application data and callback implementations in the sketch. See
-[GfxTouchDemo](../../examples/07_UI/GfxTouchDemo/README.md) for the complete workflow.
+[GfxTouchDemo](../../examples/seeed/GfxTouchDemo/README.md) for the complete workflow.
 
 ## Dynamic and file-backed images
 
@@ -93,7 +93,7 @@ Media nodes, including empty `gfx-media` placeholders, support runtime image
 updates through `setImage`, immutable owning `Image` handles, and
 `setMediaResource`. Updates participate in the normal tiled renderer and retain
 old pixels for in-flight snapshots. `clearImage` blanks content; `resetImage`
-restores the authored source. [DynamicImageDemo](../../examples/07_UI/DynamicImageDemo/README.md)
+restores the authored source. [DynamicImageDemo](../../examples/openjumper/DynamicImageDemo/README.md)
 shows copied uploads, buffer ownership and compiled resource switching.
 
 File-backed media uses `ExternalMediaResource` to locate an immutable byte
@@ -148,7 +148,7 @@ when compiling its `View.cpp` implementation. In that configuration,
 An ordinary Spinbox still supports its +/− controls and directional keys.
 An SPI-only sketch can also set `NICE_GFX_UI_BACKEND_FRAME_COMPOSITION=0`
 in that implementation to use tiled drawing. Wio Field Lab includes these
-settings in its [runtime source](../../examples/08_Applications/WioFieldLab/WioUiRuntime.cpp).
+settings in its [runtime source](../../examples/seeed/WioFieldLab/WioUiRuntime.cpp).
 
 Call all APIs from one UI task. Pointer input is a single pointer sequence; a new
 down cancels the previous sequence. Reentrant pointer injection from an event

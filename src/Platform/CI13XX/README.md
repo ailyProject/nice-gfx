@@ -12,6 +12,6 @@ The default `NICE_GFX_CI13XX_FAST_SPI=1` enables the fast writer on CI13XX RISC-
 
 The current arduino-ci130x core exposes GPIO software SPI with a maximum requested frequency of 4 MHz. This directory does not introduce an independent hardware SPI controller or DMA backend. Initialization, peripheral ownership and transaction locking remain with the Arduino core.
 
-See the [SSD1306 I2C example](../../../examples/01_Basics/CI130X_SSD1306/README.md)
-and [ST7789 software SPI example](../../../examples/01_Basics/CI130X_ST7789/README.md)
+See the [SSD1306 I2C example](../../../examples/chipintelli/CI130X_SSD1306/README.md)
+and [ST7789 software SPI example](../../../examples/chipintelli/CI130X_ST7789/README.md)
 for wiring and hardware results.

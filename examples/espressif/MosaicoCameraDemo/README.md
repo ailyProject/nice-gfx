@@ -50,7 +50,7 @@ CONFIG_SPIRAM=y
 Arduino CLI（用实际 NICE_GFX 路径替换 `<nice_gfx>`）：
 
 ```powershell
-arduino-cli compile --fqbn 'esp32:esp32:esp_mosaico:USBMode=default,CDCOnBoot=cdc,PartitionScheme=app3M_fat9M_16MB' --library '<nice_gfx>' '<nice_gfx>/examples/08_Applications/MosaicoCameraDemo'
+arduino-cli compile --fqbn 'esp32:esp32:esp_mosaico:USBMode=default,CDCOnBoot=cdc,PartitionScheme=app3M_fat9M_16MB' --library '<nice_gfx>' '<nice_gfx>/examples/espressif/MosaicoCameraDemo'
 ```
 
 右上 FPS 是**提交给 UI 的新画面速率**，不是 LCD 扫描/实际完成帧率。串口另外报告画面序号、识别颜色位掩码（bit0 红、bit1 绿、bit2 蓝、bit3 黄）、UI 完成帧数及 UI 动态内存。默认限制转换提交频率为 10 FPS，真实速率还取决于传感器默认模式和屏幕传输。

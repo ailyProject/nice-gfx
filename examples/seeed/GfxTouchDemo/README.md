@@ -1,6 +1,6 @@
 # 编译型 HTML/CSS 触摸界面
 
-在 Arduino IDE 中安装 NICE_GFX 后从示例菜单打开本例。使用 Arduino CLI 时，从 NICE_GFX 仓库根目录运行 `arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32S3 --library . examples/07_UI/GfxTouchDemo`。
+在 Arduino IDE 中安装 NICE_GFX 后从示例菜单打开本例。使用 Arduino CLI 时，从 NICE_GFX 仓库根目录运行 `arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32S3 --library . examples/seeed/GfxTouchDemo`。
 
 本例使用 XIAO ESP32S3 + Round Display（GC9A01 240×240、CHSC6X），接线来自库内已有示例。安装 NICE_GFX，Arduino IDE 选择 XIAO_ESP32S3，打开 `GfxTouchDemo.ino` 编译。
 

@@ -25,7 +25,7 @@ The companion NICE GFX Studio compiles a supported subset of HTML/CSS into nativ
 
 1. Place the `NICE_GFX` folder in your Arduino sketchbook's `libraries/` directory and install the Arduino core for your board.
 2. Open [Hello_Display](examples/01_Basics/Hello_Display/Hello_Display.ino) from the IDE's Examples menu.
-3. Edit the sketch's `Hardware.h` to match your display, pins, rotation, and backlight, then compile and upload.
+3. Check the default display and wiring. To customize this sketch, copy [ExampleBoard.h](src/Display/Presets/ExampleBoard.h) into its `Hardware.h` and adjust the pins, rotation, and backlight. Compile and upload.
 
 Next, try [Basic_Shapes](examples/02_Graphics/Basic_Shapes/Basic_Shapes.ino), [Display_Color_Bars](examples/09_Diagnostics/Display_Color_Bars/Display_Color_Bars.ino), and [Sprite_Basics](examples/05_Sprites/Sprite_Basics/Sprite_Basics.ino). The [example guide](examples/README.md) covers wiring and additional dependencies; the [catalog](examples/CATALOG.md) lists the available sketches.
 
@@ -75,7 +75,20 @@ Choose a preset that matches the controller, resolution, interface, and module w
 | Native e-paper | [E-paper presets](src/Display/Presets/NativeEpaper.h) and [Seeed product status](src/Display/Presets/seeed-epaper-displays.json) |
 | Integrated boards | [Board presets](src/Display/Presets/BoardPresets.h) |
 
-Touch drivers include XPT2046, CST816, FT6x36, GT911, GT1151, and four-wire resistive input. See the [touch drivers](src/Drivers/Touch), [capacitive touch example](examples/06_Touch/Vendor_Capacitive_Touch/Vendor_Capacitive_Touch.ino), and [XPT2046 calibration example](examples/06_Touch/Touch_calibrate/Touch_calibrate.ino).
+Use `nice_gfx::OjOjoyDisplay` or `nice_gfx::WioTerminalDisplay` for the corresponding board's fixed wiring. For a CH13613 wired to your own GPIOs, use `nice_gfx::CH13613_480x480_QSPI` and pass the pins. `nice_gfx::SeeedXiao096_80x160_SPI` takes your SPI pins and uses the Seeed 0.96-inch module's initialization and rotation offsets. Its original name `ST7789_80x160_SPI` selects the same module.
+
+For board presets, `BoardSupport::Ready` means the library provides an implementation. The display type's `available` constant checks the build target. Call `beginChecked()` to get the hardware initialization result.
+
+Use `BoardPresetTraits<Id>::defaults()` for compile-time wiring. Include `<Display/Presets/BoardCatalog.h>` for a standalone catalog lookup with `findBoardPreset(id)` or `boardPresetAt(index)`. When adding a preset, append its numeric slot and wiring to [BoardEntries.inc](src/Display/Presets/detail/BoardEntries.inc), add its [description](src/Display/Presets/detail/BoardDescriptions.inc), and define its construction in [BoardPresets.h](src/Display/Presets/BoardPresets.h).
+
+| P4 build target | Silicon revision | Arduino Chip Variant | Compile-time flag |
+| --- | --- | --- | --- |
+| ESP32P4-OLD | Before 3.00 | `ChipVariant=prev3` | `NICE_GFX_TARGET_ESP32P4_OLD` |
+| ESP32P4X | 3.00 or newer | `ChipVariant=postv3` | `NICE_GFX_TARGET_ESP32P4X` |
+
+Both builds use the SDK target `esp32p4`. The flags reflect the SDK's configured minimum silicon revision. A build with an unknown revision sets both flags to zero. The JC1060 V3 and ESP32-P4X-C5-Function-EV-Board presets require ESP32P4X. The ESP-Mosaico preset requires the ESP32-S31 Arduino variant `esp_mosaico`.
+
+Touch drivers include XPT2046, CST816, FT6x36, GT911, GT1151, and four-wire resistive input. See the [touch drivers](src/Drivers/Touch), [capacitive touch example](examples/waveshare/Vendor_Capacitive_Touch/Vendor_Capacitive_Touch.ino), and [XPT2046 calibration example](examples/06_Touch/Touch_calibrate/Touch_calibrate.ino).
 
 | Platform | Available backends |
 | --- | --- |
@@ -149,7 +162,7 @@ NICE GFX Studio exports pages, components, themes, routing, and hardware configu
 
 The runtime supports buttons, sliders, input fields, an automatic keyboard, gauges, charts, images, scrolling, focus, navigation, and animations. Touch and physical keys use the same event system. Application code retains business data across page changes.
 
-Keep generated resources, adapters, and the runtime compatible. The resource version is defined by `ResourceVersion` in [UI/Compiled.h](src/UI/Compiled.h) and checked by generated headers. See [GfxTouchDemo](examples/07_UI/GfxTouchDemo/README.md) for a complete integration and the [UI runtime guide](src/UI/README.md) for rendering, input, ownership, and motion APIs.
+Keep generated resources, adapters, and the runtime compatible. The resource version is defined by `ResourceVersion` in [UI/Compiled.h](src/UI/Compiled.h) and checked by generated headers. See [GfxTouchDemo](examples/seeed/GfxTouchDemo/README.md) for a complete integration and the [UI runtime guide](src/UI/README.md) for rendering, input, ownership, and motion APIs.
 
 ## Resource requirements
 
@@ -172,8 +185,8 @@ UI rendering uses tiles and configurable caches. Use `runtimeStats()`, `memorySt
 | [Example guide](examples/README.md) and [catalog](examples/CATALOG.md) | Sketch selection, wiring, and dependencies |
 | [Font guide](src/Fonts/README.md) | Font selection, coverage, and subsets |
 | [UI runtime](src/UI/README.md) | Resources, rendering, input, navigation, and animation |
-| [GfxTouchDemo](examples/07_UI/GfxTouchDemo/README.md) | Designer project, generated resources, and event callbacks |
-| [DynamicImageDemo](examples/07_UI/DynamicImageDemo/README.md) | Runtime image updates and ownership |
+| [GfxTouchDemo](examples/seeed/GfxTouchDemo/README.md) | Designer project, generated resources, and event callbacks |
+| [DynamicImageDemo](examples/openjumper/DynamicImageDemo/README.md) | Runtime image updates and ownership |
 | [MonochromeMenu](examples/07_UI/MonochromeMenu/README.md) | Monochrome drawing and key-driven menus |
 | [EpaperRefresh](examples/09_Diagnostics/EpaperRefresh/README.md) | E-paper initialization and refresh scheduling |
 | [Graphics_Benchmark](examples/10_Performance/Graphics_Benchmark/README.md) | Drawing and transfer benchmarks |

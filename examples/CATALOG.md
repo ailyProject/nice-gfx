@@ -1,20 +1,17 @@
 # 示例程序索引
 
-按学习主题查找示例。接线、依赖和布局限制见 [使用说明](README.md)。
+通用示例按学习主题排列，专用示例按开发板品牌或芯片归档。接线、依赖和布局限制见 [使用说明](README.md)。
 
 新增、重命名或迁移示例时，请同步更新此索引中的链接。
 
 ## 01_Basics
 
-- [CI130X_SSD1306](01_Basics/CI130X_SSD1306/CI130X_SSD1306.ino)
-- [CI130X_ST7789](01_Basics/CI130X_ST7789/README.md)
 - [Hello_Display](01_Basics/Hello_Display/Hello_Display.ino)
 
 ## 02_Graphics
 
 - [Arc_meter_demo](02_Graphics/Arc_meter_demo/Arc_meter_demo.ino)
 - [Basic_Shapes](02_Graphics/Basic_Shapes/Basic_Shapes.ino)
-- [CH13613_QSPI_Demo](02_Graphics/CH13613_QSPI_Demo/CH13613_QSPI_Demo.ino)
 - [Colour_Wheel](02_Graphics/Colour_Wheel/Colour_Wheel.ino)
 - [Draw_Arc](02_Graphics/Draw_Arc/Draw_Arc.ino)
 - [Draw_Smooth_Circles](02_Graphics/Draw_Smooth_Circles/Draw_Smooth_Circles.ino)
@@ -68,7 +65,6 @@
 - [Monospace_Fonts](03_Text/Monospace_Fonts/Monospace_Fonts.ino)
 - [RLE_Font_test](03_Text/RLE_Font_test/RLE_Font_test.ino)
 - [RLE_Font_test_Compact](03_Text/RLE_Font_test_Compact/RLE_Font_test_Compact.ino)
-- [SD_Card/ESP32_Smooth_Font_SD](03_Text/SD_Card/ESP32_Smooth_Font_SD/ESP32_Smooth_Font_SD.ino)
 - [SPIFFS/Font_Demo_1](03_Text/SPIFFS/Font_Demo_1/Font_Demo_1.ino)
 - [SPIFFS/Font_Demo_2](03_Text/SPIFFS/Font_Demo_2/Font_Demo_2.ino)
 - [SPIFFS/Font_Demo_3](03_Text/SPIFFS/Font_Demo_3/Font_Demo_3.ino)
@@ -80,7 +76,6 @@
 
 ## 04_Images
 
-- [ESP32_SDcard_jpeg](04_Images/ESP32_SDcard_jpeg/ESP32_SDcard_jpeg.ino)
 - [Flash_PNG](04_Images/Flash_PNG/Flash_PNG.ino)
 - [Flash_transparent_PNG](04_Images/Flash_transparent_PNG/Flash_transparent_PNG.ino)
 - [GFX_Flash_Bitmap](04_Images/GFX_Flash_Bitmap/GFX_Flash_Bitmap.ino)
@@ -117,19 +112,14 @@
 
 ## 06_Touch
 
-- [ESP32S31_GT1151](06_Touch/ESP32S31_GT1151/ESP32S31_GT1151.ino)
 - [On_Off_Button](06_Touch/On_Off_Button/On_Off_Button.ino)
 - [Touch_Controller_Demo](06_Touch/Touch_Controller_Demo/Touch_Controller_Demo.ino)
 - [Touch_calibrate](06_Touch/Touch_calibrate/Touch_calibrate.ino)
-- [Vendor_Capacitive_Touch](06_Touch/Vendor_Capacitive_Touch/Vendor_Capacitive_Touch.ino)
 
 ## 07_UI
 
 - [AnimationGallery](07_UI/AnimationGallery/AnimationGallery.ino)
-- [DynamicImageDemo](07_UI/DynamicImageDemo/DynamicImageDemo.ino)
-- [GfxTouchDemo](07_UI/GfxTouchDemo/GfxTouchDemo.ino)
 - [MonochromeMenu](07_UI/MonochromeMenu/MonochromeMenu.ino)
-- [Waveshare4B](07_UI/Waveshare4B/README.md)（草图内初始化 TCA9554 并控制板级复位）
 
 ## 08_Applications
 
@@ -140,7 +130,6 @@
 - [Cellular_Automata](08_Applications/Cellular_Automata/Cellular_Automata.ino)
 - [Cellular_Automata_Wide](08_Applications/Cellular_Automata_Wide/Cellular_Automata_Wide.ino)
 - [Demo_3D_cube](08_Applications/Demo_3D_cube/Demo_3D_cube.ino)
-- [ESP8266_uncannyEyes](08_Applications/ESP8266_uncannyEyes/ESP8266_uncannyEyes.ino)
 - [GFX_Clock](08_Applications/GFX_Clock/GFX_Clock.ino)
 - [GFX_Clock_Compact](08_Applications/GFX_Clock_Compact/GFX_Clock_Compact.ino)
 - [GFX_Clock_Digital](08_Applications/GFX_Clock_Digital/GFX_Clock_Digital.ino)
@@ -159,9 +148,7 @@
 - [GFX_ring_meter](08_Applications/GFX_ring_meter/GFX_ring_meter.ino)
 - [Graph_2](08_Applications/Graph_2/Graph_2.ino)
 - [Julia_Set](08_Applications/Julia_Set/Julia_Set.ino)
-- [MosaicoCameraDemo](08_Applications/MosaicoCameraDemo/MosaicoCameraDemo.ino)
 - [Pong_v3](08_Applications/Pong_v3/Pong_v3.ino)
-- [WioFieldLab](08_Applications/WioFieldLab/WioFieldLab.ino)
 
 ## 09_Diagnostics
 
@@ -172,16 +159,12 @@
 - [GFX_ReadWrite_Test](09_Diagnostics/GFX_ReadWrite_Test/GFX_ReadWrite_Test.ino)
 - [GFX_Read_Reg](09_Diagnostics/GFX_Read_Reg/GFX_Read_Reg.ino)
 - [GFX_Screen_Capture](09_Diagnostics/GFX_Screen_Capture/GFX_Screen_Capture.ino)
-- [P4XC5_Display](09_Diagnostics/P4XC5_Display/README.md)（乐鑫 ESP32-P4X-C5 配套 7 英寸屏）
 - [Read_ID_bitbash](09_Diagnostics/Read_ID_bitbash/Read_ID_bitbash.ino)
-- [SeeedEpaper](09_Diagnostics/SeeedEpaper/SeeedEpaper.ino)
 - [Test_Touch_Controller](09_Diagnostics/Test_Touch_Controller/Test_Touch_Controller.ino)
-- [WifiduinoS31_RGB](09_Diagnostics/WifiduinoS31_RGB/README.md)（ESP32-S31、2.8 寸 EP28062S 与 GT911）
 
 ## 10_Performance
 
 - [Bouncy_Circles](10_Performance/Bouncy_Circles/Bouncy_Circles.ino)
-- [CH13613_Runtime_Benchmark](10_Performance/CH13613_Runtime_Benchmark/CH13613_Runtime_Benchmark.ino)
 - [Flash_Jpg_DMA](10_Performance/Flash_Jpg_DMA/Flash_Jpg_DMA.ino)
 - [GFX_Char_times](10_Performance/GFX_Char_times/GFX_Char_times.ino)
 - [GFX_Char_times_Compact](10_Performance/GFX_Char_times_Compact/GFX_Char_times_Compact.ino)
@@ -192,12 +175,53 @@
 - [GFX_graphicstest_one_lib_Wide](10_Performance/GFX_graphicstest_one_lib_Wide/GFX_graphicstest_one_lib_Wide.ino)
 - [GFX_graphicstest_small](10_Performance/GFX_graphicstest_small/GFX_graphicstest_small.ino)
 - [Graphics_Benchmark](10_Performance/Graphics_Benchmark/Graphics_Benchmark.ino)
-- [P4_MIPI_Dirty_Copy](10_Performance/P4_MIPI_Dirty_Copy/README.md)
-- [P4_PJPG_Benchmark](10_Performance/P4_PJPG_Benchmark/P4_PJPG_Benchmark.ino)
 - [SpriteRotatingCube](10_Performance/SpriteRotatingCube/SpriteRotatingCube.ino)
 - [UGFX_Demo_Wide](10_Performance/UGFX_Demo_Wide/UGFX_Demo_Wide.ino)
 - [UGFX_demo](10_Performance/UGFX_demo/UGFX_demo.ino)
 - [UGFX_demo_fast](10_Performance/UGFX_demo_fast/UGFX_demo_fast.ino)
 - [Viewport_graphicstest](10_Performance/Viewport_graphicstest/Viewport_graphicstest.ino)
-- [WioTerminal_Validation](10_Performance/WioTerminal_Validation/WioTerminal_Validation.ino)
 - [boing_ball](10_Performance/boing_ball/boing_ball.ino)
+
+## ch13613
+
+- [CH13613_QSPI_Demo](ch13613/CH13613_QSPI_Demo/CH13613_QSPI_Demo.ino)
+- [CH13613_Runtime_Benchmark](ch13613/CH13613_Runtime_Benchmark/CH13613_Runtime_Benchmark.ino)
+
+## chipintelli
+
+[ChipIntelli CI130X 开发板用法](chipintelli/README.md)
+
+- [CI130X_SSD1306](chipintelli/CI130X_SSD1306/README.md)
+- [CI130X_ST7789](chipintelli/CI130X_ST7789/README.md)
+
+## espressif
+
+- [ESP32_Smooth_Font_SD](espressif/ESP32_Smooth_Font_SD/ESP32_Smooth_Font_SD.ino)
+- [ESP32_SDcard_jpeg](espressif/ESP32_SDcard_jpeg/ESP32_SDcard_jpeg.ino)
+- [ESP32S31_GT1151](espressif/ESP32S31_GT1151/ESP32S31_GT1151.ino)
+- [ESP8266_uncannyEyes](espressif/ESP8266_uncannyEyes/ESP8266_uncannyEyes.ino)
+- [MosaicoCameraDemo](espressif/MosaicoCameraDemo/MosaicoCameraDemo.ino)
+- [P4XC5_Display](espressif/P4XC5_Display/README.md)（乐鑫 ESP32-P4X-C5 配套 7 英寸屏）
+- [P4_MIPI_Scaled_RGB565](espressif/P4_MIPI_Scaled_RGB565/README.md)（低分辨率画布经 PPA 缩放至全屏）
+- [P4_MIPI_Dirty_Copy](espressif/P4_MIPI_Dirty_Copy/README.md)（MIPI 局部上传、耗时和像素校验）
+- [P4_PJPG_Benchmark](espressif/P4_PJPG_Benchmark/P4_PJPG_Benchmark.ino)
+
+## openjumper
+
+- [DynamicImageDemo](openjumper/DynamicImageDemo/DynamicImageDemo.ino)
+- [WifiduinoS31_RGB](openjumper/WifiduinoS31_RGB/README.md)（ESP32-S31、2.8 寸 EP28062S 与 GT911）
+
+## waveshare
+
+- [Vendor_Capacitive_Touch](waveshare/Vendor_Capacitive_Touch/Vendor_Capacitive_Touch.ino)
+- [Waveshare4B](waveshare/Waveshare4B/README.md)（草图内初始化 TCA9554 并控制板级复位）
+
+## seeed
+
+[Seeed 开发板用法](seeed/README.md)
+
+- [GfxTouchDemo](seeed/GfxTouchDemo/GfxTouchDemo.ino)
+- [WioTerminal_Hello](seeed/WioTerminal_Hello/WioTerminal_Hello.ino)
+- [WioFieldLab](seeed/WioFieldLab/WioFieldLab.ino)
+- [WioTerminal_Validation](seeed/WioTerminal_Validation/WioTerminal_Validation.ino)
+- [SeeedEpaper](seeed/SeeedEpaper/SeeedEpaper.ino)

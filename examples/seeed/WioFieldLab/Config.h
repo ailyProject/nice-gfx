@@ -1,5 +1,5 @@
 #pragma once
-// Set all three options to 0 to use only NICE_GFX and the board core.
+// Set all three options to 0 to build without SD, Wi-Fi or IR support.
 #ifndef WIO_ENABLE_SD
 #define WIO_ENABLE_SD 1
 #endif

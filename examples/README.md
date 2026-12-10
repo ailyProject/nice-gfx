@@ -1,6 +1,6 @@
 # Arduino 示例程序
 
-示例按“要学习的功能”组织，编号表示建议学习顺序。开发板、屏幕控制器、分辨率和引脚属于硬件配置，不作为示例分类。所有草图的主文件与所在文件夹同名，可从 Arduino IDE 的 NICE_GFX 示例菜单打开。
+编号目录按功能组织，编号表示建议学习顺序。绑定具体开发板、品牌模块或芯片的示例放在对应的小写目录。草图主文件与所在文件夹同名，可从 Arduino IDE 的 NICE_GFX 示例菜单打开。
 
 单色屏可从[反白菜单](07_UI/MonochromeMenu/README.md)开始。电子纸的初始化、局刷与非阻塞更新见[刷新诊断](09_Diagnostics/EpaperRefresh/README.md)。预设与平台限制见[显示设备与平台](../README_ZH.md#显示设备与平台)。
 
@@ -12,17 +12,28 @@
 | `04_Images` | 位图、JPEG、PNG、Flash 与文件系统 | [GFX_Flash_Bitmap](04_Images/GFX_Flash_Bitmap/GFX_Flash_Bitmap.ino) |
 | `05_Sprites` | 离屏绘制、色深、滚动、旋转与透明合成 | [Sprite_Basics](05_Sprites/Sprite_Basics/Sprite_Basics.ino) |
 | `06_Touch` | 触摸接线、校准、采样和按钮交互 | [Touch_calibrate](06_Touch/Touch_calibrate/Touch_calibrate.ino) |
-| `07_UI` | 编译型界面、组件事件、动画与动态图像 | [GfxTouchDemo](07_UI/GfxTouchDemo/README.md) |
-| `08_Applications` | 时钟、仪表、图表、游戏、传感器与相机应用 | [WioFieldLab](08_Applications/WioFieldLab/README.md) |
+| `07_UI` | 菜单、组件与动画 | [AnimationGallery](07_UI/AnimationGallery/README.md) |
+| `08_Applications` | 时钟、仪表、图表与游戏 | [GFX_Clock](08_Applications/GFX_Clock/GFX_Clock.ino) |
 | `09_Diagnostics` | 显示信息、色序、读写与触摸诊断 | [Display_Color_Bars](09_Diagnostics/Display_Color_Bars/Display_Color_Bars.ino) |
 | `10_Performance` | 绘图、DMA、传输与 UI 性能测试 | [Graphics_Benchmark](10_Performance/Graphics_Benchmark/README.md) |
+
+按硬件查找示例：
+
+| 目录 | 硬件与用途 |
+| --- | --- |
+| [chipintelli](chipintelli/README.md) | CI130X 驱动 SSD1306 I²C 单色屏或 ST7789 软件 SPI 彩屏 |
+| [ch13613](CATALOG.md#ch13613) | ESP32-S3 驱动 CH13613 QSPI 屏，测试 DMA 传输 |
+| [espressif](CATALOG.md#espressif) | ESP8266、ESP32 系列芯片及乐鑫开发板，包括 Mosaico、S31-Korvo，以及 P4X-C5 的 MIPI 缩放显示和局部更新 |
+| [openjumper](CATALOG.md#openjumper) | OJoy ESP32-S3 的动态图像与触摸，Wifiduino S31 搭配 EP28062S 的 RGB 显示诊断 |
+| [seeed](seeed/README.md) | Wio Terminal、XIAO 圆屏触摸和 EE04 电子纸 |
+| [waveshare](CATALOG.md#waveshare) | 4B 板载屏初始化和 1.9 英寸模块电容触摸 |
 
 [查看全部示例](CATALOG.md)。
 
 ## 运行通用示例
 
 1. 安装 NICE_GFX 和所用开发板的 Arduino core。
-2. 打开 Hello_Display，修改草图内的 `Hardware.h`，核对显示类型、构造函数引脚、默认旋转与背光。
+2. 打开 Hello_Display，对照下方的示例接线核对显示类型、引脚、旋转与背光。接线不同时，按「硬件配置」修改草图内的 `Hardware.h`。
 3. 在 IDE 中选择实际开发板，编译并上传；串口使用 115200 baud。
 4. 依次运行 Basic_Shapes、Display_Color_Bars 和 Sprite_Basics，检查图形、色序和离屏绘制。
 
@@ -38,13 +49,12 @@ Hello_Display、Basic_Shapes 和 Display_Color_Bars 的 `ExampleDrawing.h` 将�
 
 ## 硬件配置
 
-每个通用草图自带可编辑的 `Hardware.h`。硬件预设的类型名可以包含控制器、接口与尺寸，例如 `ILI9341_240x320_SPI`；它们描述设备能力。新增示例应放入对应功能目录，硬件差异在草图配置中处理。
+通用草图的 `Hardware.h` 引用库内的 [ExampleBoard.h](../src/Display/Presets/ExampleBoard.h)，共用默认接线。若要单独调整一个示例，将这个共享头文件的内容复制到该草图的 `Hardware.h`，再修改对应平台下的显示类型、构造引脚或触摸配置。
 
-各草图的 `Hardware.h` 提供以下**示例接线**，须按实际硬件修改：
+共享配置为外接屏提供以下示例接线。
 
 | 目标 | 显示器 | 示例连接 |
 | --- | --- | --- |
-| Wio Terminal | 板载 ILI9341 / SPI3 | 无需外接；通用入口默认旋转 3，打开 LCD_BACKLIGHT |
 | ESP32-S3 | CH13613 QSPI | CS 45、reset 7、clock 17、D0…D3 为 8/16/15/18 |
 | 经典 ESP32 | ILI9341 SPI | CS 5、DC 2、reset 4、clock 18、MOSI 23、MISO 19 |
 | 其他 ESP32 目标 | ILI9341 SPI | CS 7、DC 2、reset 3、clock 4、MOSI 6、MISO 5 |
@@ -52,9 +62,9 @@ Hello_Display、Basic_Shapes 和 Display_Color_Bars 的 `ExampleDrawing.h` 将�
 | RP2040 | ILI9341 SPI | CS 17、DC 20、reset 21、clock 18、MOSI 19、MISO 16 |
 | 其他 Arduino core | ILI9341 SPI | CS 10、DC 9、reset 8，使用 variant SPI 引脚 |
 
-通用入口的旋转由 `exampleRotation()` 设置，背光引脚由 `exampleBacklightPin()` 设置，均在本地 Hardware.h 内。其他已有示例可能在 setup 中自行设置旋转，修改时以该草图为准。
+通用入口通过 `exampleRotation()` 读取旋转方向，通过 `exampleBacklightPin()` 读取背光引脚。部分草图在 `setup()` 中自行设置旋转。
 
-触摸示例的 `exampleAttachTouch(gfx)` 构造独立的 XPT2046 控制器。ESP32-S3 示例使用外接 XPT2046，clock、MOSI、MISO、CS 分别连接 GPIO 10、11、12、13。Wio Terminal 没有板载触摸，函数返回 `Unsupported`。其他触摸芯片参见[电容触摸示例](06_Touch/Vendor_Capacitive_Touch/Vendor_Capacitive_Touch.ino)和[触摸驱动目录](../src/Drivers/Touch)。
+外接 XPT2046 的触摸示例通过 `exampleAttachTouch(gfx)` 初始化控制器。ESP32-S3 示例的 clock、MOSI、MISO、CS 分别连接 GPIO 10、11、12、13。其他触摸芯片参见[电容触摸示例](waveshare/Vendor_Capacitive_Touch/Vendor_Capacitive_Touch.ino)和[触摸驱动目录](../src/Drivers/Touch)。
 
 ## 示例布局与依赖
 
@@ -62,16 +72,12 @@ Hello_Display、Basic_Shapes 和 Display_Color_Bars 的 `ExampleDrawing.h` 将�
 
 主库仅提供 `GfxMonoLatin16`，使用 `gfx.setFont(nice_gfx::fonts::GfxMonoLatin16)` 选择。含 `NICE_Font_*.h` 的示例还需安装 `nice_gfx_fonts`；每个头文件只引入对应字体。Sprite 单独选字。详见[字体示例说明](03_Text/README.md)与[字体指南](../src/Fonts/README.md)。
 
-JPEG/PNG 解码、SD/文件系统、Wi-Fi 和传感器等依赖按各草图安装。面板或外设专用示例列出各自的硬件要求，见 [CH13613 QSPI](02_Graphics/CH13613_QSPI_Demo/CH13613_QSPI_Demo.ino) 和 [MosaicoCameraDemo](08_Applications/MosaicoCameraDemo/README.md)。
+JPEG/PNG 解码、SD/文件系统、Wi-Fi 和传感器等依赖按各草图安装。面板或外设专用示例列出各自的硬件要求，见 [CH13613 QSPI](ch13613/CH13613_QSPI_Demo/CH13613_QSPI_Demo.ino) 和 [MosaicoCameraDemo](espressif/MosaicoCameraDemo/README.md)。
 
-[Waveshare4B](07_UI/Waveshare4B/README.md) 复用库的 ST7701 显示驱动、GT911 触摸驱动和通用命令回调。草图负责 TCA9554 扩展引脚、面板命令传输及显示屏与触摸的复位顺序。
+[Waveshare4B](waveshare/Waveshare4B/README.md) 复用库的 ST7701 显示驱动、GT911 触摸驱动和通用命令回调。草图负责 TCA9554 扩展引脚、面板命令传输及显示屏与触摸的复位顺序。
 
-GfxTouchDemo 附可导入的编辑器项目、生成的 `ui.h` 和业务回调。[WioFieldLab](08_Applications/WioFieldLab/README.md) 包含七页界面、传感器、CSV、红外和 Wi-Fi。安装示例列出的库后，可直接在 Arduino IDE 中打开草图编译。两例均随附编译后的界面资源，修改设计后应使用与运行库 ABI 匹配的 Studio 编译器重新导出。
+GfxTouchDemo 附可导入的编辑器项目、生成的 `ui.h` 和业务回调。安装示例列出的库后，可直接在 Arduino IDE 中打开草图编译。修改设计后应使用与运行库 ABI 匹配的 Studio 编译器重新导出。
 
 ## 维护
 
-每个示例独立维护自己的 `Hardware.h`、绘图辅助头文件和资源；复制单个草图文件夹即可保留配置。修改接线或辅助函数时，直接编辑该草图内的文件。新增或迁移草图时，同步更新 [示例索引](CATALOG.md)，确认主文件与文件夹同名、本地包含完整、文档链接有效。
-
-## ChipIntelli CI130X
-
-[CI130X_SSD1306](01_Basics/CI130X_SSD1306/README.md) 使用固定 SDA/SCL 和 400 kHz I2C，每秒更新运行时间。[CI130X_ST7789](01_Basics/CI130X_ST7789/README.md) 演示软件 SPI 彩屏。平台限制见 [CI13XX 平台说明](../src/Platform/CI13XX/README.md)。
+通用示例复用库内默认配置。新增草图若依赖某款板的固定接线、上电时序或板载外设，放入对应品牌目录；演示特定芯片接口时，可按芯片或芯片厂商归档。复制单个草图时请保留该文件夹内的辅助头文件与资源。迁移后同步更新[示例索引](CATALOG.md)、编译命令和 IDE 菜单路径。

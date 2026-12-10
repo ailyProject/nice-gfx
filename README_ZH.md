@@ -25,7 +25,7 @@ NICE_GFX 是支持彩色屏、单色显示和电子纸的 Arduino / ESP-IDF 图�
 
 1. 将 `NICE_GFX` 文件夹放入 Arduino 草图簿的 `libraries/`，安装所用开发板的 Arduino core。
 2. 从 IDE 示例菜单打开 [Hello_Display](examples/01_Basics/Hello_Display/Hello_Display.ino)。
-3. 修改草图内的 `Hardware.h`，核对显示类型、引脚、旋转和背光，再编译上传。
+3. 核对默认屏幕和接线。如需单独调整该草图，将 [ExampleBoard.h](src/Display/Presets/ExampleBoard.h) 的内容复制到草图内的 `Hardware.h`，修改引脚、旋转和背光后编译上传。
 
 接着可运行 [Basic_Shapes](examples/02_Graphics/Basic_Shapes/Basic_Shapes.ino)、[Display_Color_Bars](examples/09_Diagnostics/Display_Color_Bars/Display_Color_Bars.ino) 与 [Sprite_Basics](examples/05_Sprites/Sprite_Basics/Sprite_Basics.ino)。接线与额外依赖见 [示例说明](examples/README.md)，全部草图见 [示例索引](examples/CATALOG.md)。
 
@@ -75,7 +75,20 @@ void loop() {}
 | 原生电子纸 | [电子纸预设](src/Display/Presets/NativeEpaper.h) 与 [Seeed 产品状态](src/Display/Presets/seeed-epaper-displays.json) |
 | 集成开发板 | [板级预设](src/Display/Presets/BoardPresets.h) |
 
-触摸驱动包括 XPT2046、CST816、FT6x36、GT911、GT1151 及四线电阻屏。入口见 [触摸驱动目录](src/Drivers/Touch)、[电容触摸示例](examples/06_Touch/Vendor_Capacitive_Touch/Vendor_Capacitive_Touch.ino) 和 [XPT2046 校准示例](examples/06_Touch/Touch_calibrate/Touch_calibrate.ino)。
+OJoy 和 Wio Terminal 的固定接线分别使用 `nice_gfx::OjOjoyDisplay` 和 `nice_gfx::WioTerminalDisplay`。自行接线的 CH13613 使用 `nice_gfx::CH13613_480x480_QSPI` 并传入引脚。Seeed 0.96 英寸模组使用 `nice_gfx::SeeedXiao096_80x160_SPI`，可自行指定 SPI 接线，并保留该模组的初始化序列和旋转偏移。旧名 `ST7789_80x160_SPI` 指向同一模组。
+
+板卡目录的 `BoardSupport::Ready` 表示库已实现预设，板类的 `available` 表示当前编译目标符合要求。设备实际初始化的结果由 `beginChecked()` 返回。
+
+需要编译期接线参数时，使用 `BoardPresetTraits<Id>::defaults()`。枚举或查找板卡可单独包含 `<Display/Presets/BoardCatalog.h>`，调用 `boardPresetAt(index)` 或 `findBoardPreset(id)`。新增预设时，在 [BoardEntries.inc](src/Display/Presets/detail/BoardEntries.inc) 末尾追加稳定序号与接线，在[目录说明](src/Display/Presets/detail/BoardDescriptions.inc)中登记板名与构建选项，再在[板类定义](src/Display/Presets/BoardPresets.h)中选择面板和启动方式。
+
+| P4 编译目标 | 芯片修订 | Arduino Chip Variant | 编译期判断 |
+| --- | --- | --- | --- |
+| ESP32P4-OLD | 低于 3.00 | `ChipVariant=prev3` | `NICE_GFX_TARGET_ESP32P4_OLD` |
+| ESP32P4X | 3.00 及以上 | `ChipVariant=postv3` | `NICE_GFX_TARGET_ESP32P4X` |
+
+两类芯片的 SDK target 均为 `esp32p4`。以上宏读取 SDK 配置的最低芯片修订，修订未知时两者均为 0。JC1060 V3 和 ESP32-P4X-C5-Function-EV-Board 预设要求 ESP32P4X。ESP-Mosaico 预设要求 ESP32-S31 的 Arduino 变体 `esp_mosaico`。
+
+触摸驱动包括 XPT2046、CST816、FT6x36、GT911、GT1151 及四线电阻屏。入口见 [触摸驱动目录](src/Drivers/Touch)、[电容触摸示例](examples/waveshare/Vendor_Capacitive_Touch/Vendor_Capacitive_Touch.ino) 和 [XPT2046 校准示例](examples/06_Touch/Touch_calibrate/Touch_calibrate.ino)。
 
 | 平台 | 可用后端 |
 | --- | --- |
@@ -90,7 +103,7 @@ void loop() {}
 
 屏幕电源、时序、色序和引脚应与实际模组匹配。电子纸应先查看产品目录中的协议实现与实屏验证状态。[刷新示例](examples/09_Diagnostics/EpaperRefresh/README.md) 展示如何通过 `pollDisplay()` 推进刷新；`wait()` 完成传输不代表面板的光学刷新已经结束。
 
-ESP32-P4X-C5-Function-EV-Board 的原配 RGB565 预设在匹配的 ESP-IDF 6.1.1 和 postv3 构建上默认请求三缓冲。显示任务应固定在核 1。三缓冲分配失败时，预设会尝试双缓冲。应用可通过 `copyStats().framebufferCount` 确认实际使用的缓冲数量。
+ESP32-P4X-C5-Function-EV-Board 的原配 RGB565 预设在 ESP-IDF 6.1.1 的 ESP32P4X 构建上默认请求三缓冲。显示任务应固定在核 1。三缓冲分配失败时，预设会尝试双缓冲。应用可通过 `copyStats().framebufferCount` 确认实际使用的缓冲数量。
 
 固定画布小于面板时，可用 [MIPI 视口](src/Platform/ESP32/MipiViewportBackend.h) 指定画布位置。它把逻辑脏区映射到原生缓冲，保留实际行跨度供竖屏和缓存合成使用。
 
@@ -155,7 +168,7 @@ NICE GFX Studio 可导出页面、组件、主题、路由和硬件配置，生�
 
 运行库支持按钮、滑块、输入框、自动键盘、仪表、图表、图片、滚动、焦点、导航和动画。触摸与实体按键使用同一事件系统，业务数据由应用代码保存并在切换页面后继续使用。
 
-生成资源、适配器与运行库须保持兼容。资源版本由 [UI/Compiled.h](src/UI/Compiled.h) 中的 `ResourceVersion` 定义，并由生成头文件检查。完整接入方式见 [GfxTouchDemo](examples/07_UI/GfxTouchDemo/README.md)，渲染、输入、资源所有权与动效 API 见 [UI 运行库说明](src/UI/README.md)。
+生成资源、适配器与运行库须保持兼容。资源版本由 [UI/Compiled.h](src/UI/Compiled.h) 中的 `ResourceVersion` 定义，并由生成头文件检查。完整接入方式见 [GfxTouchDemo](examples/seeed/GfxTouchDemo/README.md)，渲染、输入、资源所有权与动效 API 见 [UI 运行库说明](src/UI/README.md)。
 
 ### ESP32-P4 旋转 MIPI 屏的纵向列表
 
@@ -175,7 +188,7 @@ ESP32-P4 的以下路径同时支持 ESP-IDF 5.5.5 和 6.1.1。使用 CMake 组�
 | RGB565 DMA2D 矩形拷贝、PPA 混合与填充 | 检查源和目标的内存类型、对齐、加密与缓冲区所有权。奇数坐标或宽度还需所用路径允许奇数区域。 |
 | MIPI 局部帧继承、预取与原生呈现 | 原子显示根据缓冲数与后端能力选择路径。预取由 `NICE_GFX_P4_MIPI_INHERIT_PREFETCH` 单独控制。原生 IDF 构建按 DPI 驱动源码指纹选择由 SDK 完成帧提交写回，驱动不同则由库显式写回。 |
 | JPEG/PJPG 输出缓冲 | 对齐且解码覆盖整个分配区的编译期双平面 PJPG 可以省去预清零。P4 压缩输入继续使用解码器的 DMA 暂存区。 |
-| 布局、文字、轮廓、图表和绘制暂存 | 对最低目标修订为 v3 或更高的 P4，可在**整个固件**的编译选项中设置 `NICE_GFX_P4_PERFORMANCE_PROFILE=1`。该配置启用几何与文字缓存、轮廓绘制加速及原生暂存和呈现，按需使用更多内存。 |
+| 布局、文字、轮廓、图表和绘制暂存 | ESP32P4X 可在**整个固件**的编译选项中设置 `NICE_GFX_P4_PERFORMANCE_PROFILE=1`。该配置启用几何与文字缓存、轮廓绘制加速及原生暂存和呈现，按需使用更多内存。 |
 
 
 | 资源 | 使用要求 |
@@ -197,8 +210,8 @@ UI 采用分块绘制和可配置缓存。可通过 `runtimeStats()`、`memorySt
 | [示例说明](examples/README.md) 与 [索引](examples/CATALOG.md) | 草图选择、接线与依赖 |
 | [字体使用指南](FONTS.md) | 内置字体、扩展安装、中文示例与旧项目迁移 |
 | [UI 运行库](src/UI/README.md) | 资源、渲染、输入、导航与动画 |
-| [GfxTouchDemo](examples/07_UI/GfxTouchDemo/README.md) | 设计器工程、生成资源与事件回调 |
-| [DynamicImageDemo](examples/07_UI/DynamicImageDemo/README.md) | 运行时图片更新与所有权 |
+| [GfxTouchDemo](examples/seeed/GfxTouchDemo/README.md) | 设计器工程、生成资源与事件回调 |
+| [DynamicImageDemo](examples/openjumper/DynamicImageDemo/README.md) | 运行时图片更新与所有权 |
 | [MonochromeMenu](examples/07_UI/MonochromeMenu/README.md) | 单色绘图与按键菜单 |
 | [EpaperRefresh](examples/09_Diagnostics/EpaperRefresh/README.md) | 电子纸初始化与刷新调度 |
 | [Graphics_Benchmark](examples/10_Performance/Graphics_Benchmark/README.md) | 绘图与传输性能测试 |

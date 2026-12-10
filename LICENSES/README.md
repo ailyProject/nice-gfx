@@ -15,6 +15,6 @@ Preserve applicable notices when redistributing code, firmware, fonts or generat
 | Font Awesome graphics | [Font Awesome license](../src/Graphics/LICENSE-Font-Awesome.txt) |
 | Generated Font Awesome keyboard icons | [Keyboard icon notice and license](../src/UI/LICENSE-Keyboard-Font-Awesome-6.txt) |
 | Bundled bitmap fonts | [Per-font licenses and notices](../src/Fonts/licenses) |
-| OV3640 camera example sources | [OV3640 license](../examples/08_Applications/MosaicoCameraDemo/data/ov3640/LICENSE) |
-| DVP camera stability example sources | [DVP license](../examples/08_Applications/MosaicoCameraDemo/data/dvp-stability/LICENSE), [BSP license](../examples/08_Applications/MosaicoCameraDemo/data/dvp-stability/bsp/LICENSE) |
-| ILI9341_due-derived screenshot helper | Copyright in `examples/08_Applications/ESP8266_uncannyEyes/screenshotToConsole.ino`; [LGPL-2.1-or-later](LGPL-2.1-or-later.txt), [referenced GPLv2](GPL-2.0-only.txt) |
+| OV3640 camera example sources | [OV3640 license](../examples/espressif/MosaicoCameraDemo/data/ov3640/LICENSE) |
+| DVP camera stability example sources | [DVP license](../examples/espressif/MosaicoCameraDemo/data/dvp-stability/LICENSE), [BSP license](../examples/espressif/MosaicoCameraDemo/data/dvp-stability/bsp/LICENSE) |
+| ILI9341_due-derived screenshot helper | Copyright in `examples/espressif/ESP8266_uncannyEyes/screenshotToConsole.ino`; [LGPL-2.1-or-later](LGPL-2.1-or-later.txt), [referenced GPLv2](GPL-2.0-only.txt) |
