@@ -139,3 +139,6 @@ sdkconfig.old
 *.tmp
 *.temp
 *.log
+
+/test/
+/tests/
