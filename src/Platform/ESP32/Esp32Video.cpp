@@ -2472,11 +2472,7 @@ void VideoTransport::delayMs(uint32_t ms) { esp32_platform::delayMillis(ms); }
 #if SOC_LCD_RGB_SUPPORTED
 RgbConfig::RgbConfig() {
   rgb.data_width = 16;
-#if defined(ESP_IDF_VERSION_MAJOR) && ESP_IDF_VERSION_MAJOR >= 6
   rgb.in_color_format = rgb.out_color_format = LCD_COLOR_FMT_RGB565;
-#else
-  rgb.bits_per_pixel = 16;
-#endif
   rgb.clk_src = LCD_CLK_SRC_DEFAULT;
   rgb.hsync_gpio_num = rgb.vsync_gpio_num = rgb.de_gpio_num = rgb.pclk_gpio_num = rgb.disp_gpio_num = decltype(rgb.disp_gpio_num)(-1);
   for (size_t i = 0; i < sizeof(rgb.data_gpio_nums) / sizeof(rgb.data_gpio_nums[0]); ++i)
@@ -2511,16 +2507,11 @@ Status Esp32Rgb::beginConfigured() {
   if (cleaned != Status::Ok) return cleaned;
   const auto *profile = videoControllerProfile(config_.controller, VideoInterface::RGB);
   if (!profile || !profile->supportsRgb) return fail(Status::Unsupported);
-#if defined(ESP_IDF_VERSION_MAJOR) && ESP_IDF_VERSION_MAJOR >= 6
   // IDF 6 replaces bits_per_pixel with input/output color formats. Zero output
   // means the SDK uses the input format; other outputs require conversion.
   if (config_.rgb.in_color_format != LCD_COLOR_FMT_RGB565 ||
       (config_.rgb.out_color_format && config_.rgb.out_color_format != LCD_COLOR_FMT_RGB565))
     return fail(Status::Unsupported);
-#else
-  const size_t bpp = config_.rgb.bits_per_pixel ? config_.rgb.bits_per_pixel : config_.rgb.data_width;
-  if (bpp != 16) return fail(Status::Unsupported);
-#endif
   if (config_.panel.bits_per_pixel != 16 || config_.rgb.flags.no_fb ||
       !(profile->rgbBitsMask & (1UL << 16))) return fail(Status::Unsupported);
   if (config_.rgb.data_width != 8 && config_.rgb.data_width != 16) return fail(Status::Unsupported);
@@ -2769,8 +2760,8 @@ Status Esp32Mipi::begin() {
     void *front=nullptr,*back=nullptr;
 #if NICE_GFX_P4_NATIVE_PRESENTATION_AVAILABLE
     void *third=nullptr;
-    error=config_.dpi.num_fbs==3?esp_lcd_dpi_panel_get_frame_buffer(panel_,3,&front,&back,&third,static_cast<void**>(nullptr)):
-      esp_lcd_dpi_panel_get_frame_buffer(panel_,2,&front,&back,static_cast<void**>(nullptr));
+    error=config_.dpi.num_fbs==3?esp_lcd_dpi_panel_get_frame_buffer(panel_,3,&front,&back,&third):
+      esp_lcd_dpi_panel_get_frame_buffer(panel_,2,&front,&back);
     mipiSdkFramebufferCount_=uint8_t(config_.dpi.num_fbs);
     if(config_.dpi.num_fbs==3&&(!third||third==front||third==back))return fail(Status::InvalidArgument);
     mipiFrames_[2]=static_cast<uint16_t*>(third);

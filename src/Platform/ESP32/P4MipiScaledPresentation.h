@@ -121,13 +121,11 @@ class P4MipiScaledPresentation : private nice_gfx::Esp32Mipi {
 
     void* frames[ScanCount]{};
     esp_err_t mapped;
-    // IDF 5.5.5 consumes one extra variadic entry after storing the last frame.
-    auto* sentinel = static_cast<void**>(nullptr);
     if constexpr (TripleScanout) {
       mapped = esp_lcd_dpi_panel_get_frame_buffer(panel_, ScanCount, &frames[0], &frames[1],
-                                                  &frames[2], sentinel);
+                                                  &frames[2]);
     } else {
-      mapped = esp_lcd_dpi_panel_get_frame_buffer(panel_, ScanCount, &frames[0], &frames[1], sentinel);
+      mapped = esp_lcd_dpi_panel_get_frame_buffer(panel_, ScanCount, &frames[0], &frames[1]);
     }
     if (mapped != ESP_OK) return setupFailed(Status::IoError);
     size_t alignment = 0;

@@ -19,6 +19,8 @@ The companion NICE GFX Studio compiles a supported subset of HTML/CSS into nativ
 - [Source layout](#source-layout)
 - [License and attribution](#license-and-attribution)
 
+ESP32 builds require Arduino-ESP32 4.0.0 or newer and its ESP-IDF 6.1.1 or newer SDK. Native ESP-IDF builds require ESP-IDF 6.1.1 or newer.
+
 ## Quick start
 
 ### Arduino

@@ -214,11 +214,9 @@ class Context {
     if(!ram(out,outBytes,outExternal)||!ram(in,inBytes,inExternal))return false;
     // This qualified implementation does not claim encrypted/ECC PSRAM.
     if((outExternal||inExternal)&&flashEncryptionEnabled())return false;
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6,1,0)
     // Odd RGB565 crops need byte-granular access across both entire images.
     if(dma2d_get_buffer_alignment_constraint(t.pixels)>1||
        dma2d_get_buffer_alignment_constraint(s.data)>1)return false;
-#endif
 #if defined(CONFIG_SPIRAM_ECC_ENABLE) && CONFIG_SPIRAM_ECC_ENABLE
     if(outExternal||inExternal)return false;
 #endif

@@ -36,14 +36,8 @@
 #define NICE_GFX_UI_CAN_BORROW_JPEG_FLASH 0
 #endif
 #if NICE_GFX_SDK_P4_JPEG_FRAMEBUFFER
-#if NICE_GFX_IDF_AT_LEAST(6, 0, 0)
 #include <esp_cache.h>
-#if NICE_GFX_IDF_AT_LEAST(6, 1, 0)
 #include <esp_private/dma2d.h>
-#endif
-#else
-#include <esp_dma_utils.h>
-#endif
 #define NICE_GFX_UI_CAN_DECODE_JPEG_FRAMEBUFFER 1
 #else
 #define NICE_GFX_UI_CAN_DECODE_JPEG_FRAMEBUFFER NICE_GFX_UI_CAN_BORROW_JPEG_FLASH
@@ -76,20 +70,11 @@ inline bool jpegImmutableFramebufferSource(const uint8_t *bytes,size_t count){
 }
 inline bool jpegFramebufferAligned(const void *pixels,size_t bytes){
 #if NICE_GFX_SDK_P4_JPEG_FRAMEBUFFER
-#if NICE_GFX_IDF_AT_LEAST(6, 0, 0)
   // IDF 6 removed esp_dma_utils' public helpers. Match the JPEG driver's
   // cache-line (or 4-byte) alignment and DMA2D memory constraints instead.
   size_t alignment=esp_cache_get_line_size_by_addr(pixels);if(!alignment)alignment=4;
   if((reinterpret_cast<uintptr_t>(pixels)&(alignment-1))||(bytes&(alignment-1)))return false;
-#if NICE_GFX_IDF_AT_LEAST(6, 1, 0)
   return dma2d_get_buffer_alignment_constraint(pixels)<=1;
-#else
-  return true;
-#endif
-#else
-  esp_dma_mem_info_t memory{};memory.dma_alignment_bytes=4;
-  return esp_dma_is_buffer_alignment_satisfied(pixels,bytes,memory);
-#endif
 #elif NICE_GFX_UI_CAN_BORROW_JPEG_FLASH
   (void)bytes;return dma2d_get_buffer_alignment_constraint(pixels)<=1;
 #else

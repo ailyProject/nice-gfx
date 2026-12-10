@@ -180,7 +180,7 @@ NICE GFX Studio 可导出页面、组件、主题、路由和硬件配置，生�
 
 ### ESP32-P4 与 ESP-IDF 6.1.1
 
-ESP32-P4 的以下路径同时支持 ESP-IDF 5.5.5 和 6.1.1。使用 CMake 组件时由库声明 SDK 依赖。
+ESP32 的最低版本为 Arduino-ESP32 4.0.0 和 ESP-IDF 6.1.1。以下 P4 加速路径在 IDF 6.1.1 上验证。使用 CMake 组件时由库声明 SDK 依赖。
 
 | 功能 | 启用条件 |
 | --- | --- |

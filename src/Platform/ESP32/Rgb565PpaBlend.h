@@ -24,9 +24,7 @@
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
 #include <esp_private/esp_cache_private.h>
 #endif
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6,1,0)
 #include <esp_private/dma2d.h>
-#endif
 #include <esp_timer.h>
 #if defined(CONFIG_IDF_TARGET_ESP32S31)
 #include <atomic>
@@ -40,14 +38,14 @@
 // invalidates the matching OUT window itself. BG == OUT is supported. Avoid
 // repeating those same cache operations for every small UI overlay.
 // P4 retains a post-DMA invalidation; its driver invalidates before DMA.
-#if defined(CONFIG_IDF_TARGET_ESP32S31) && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6,1,0)
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
 #define NICE_GFX_S31_OVERLAY_DRIVER_CACHE_SYNC 1
 #else
 #define NICE_GFX_S31_OVERLAY_DRIVER_CACHE_SYNC 0
 #endif
 #endif
 #ifndef NICE_GFX_P4_PPA_DRIVER_INPUT_CACHE_SYNC
-// Verified 5.5.5 and 6.1.1 BLEND writes back complete, L2-aligned BG/FG row windows;
+// The verified IDF 6.1.1 BLEND driver writes back complete, L2-aligned BG/FG row windows;
 // FILL writes back its complete output rows before invalidating them. With
 // BG == OUT those windows match our post-DMA invalidation exactly. Keep the
 // explicit compatibility path for SDKs whose implementation was not audited.
@@ -309,11 +307,7 @@ class Context {
     const auto *last=reinterpret_cast<const void*>(base+bytes-1);
     if(!((esp_ptr_internal(target.pixels)&&esp_ptr_internal(last))||(esp_ptr_external_ram(target.pixels)&&esp_ptr_external_ram(last))))return Status::Unsupported;
     const size_t line=cacheLineSize(target.pixels);if(!line||(line&(line-1))||bytes%line||base%line)return Status::Unsupported;
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6,1,0)
     if(!dma2d_check_transaction_alignment_constraint(target.pixels,target.stride,r.width,size_t(r.x),16))return Status::Unsupported;
-#elif defined(CONFIG_IDF_TARGET_ESP32S31)
-    if((target.stride*2|size_t(r.x)*2|size_t(r.width)*2)&15u)return Status::Unsupported;
-#endif
     if(!fillClient_){ppa_client_config_t config={};config.oper_type=PPA_OPERATION_FILL;config.max_pending_trans_num=1;config.data_burst_length=PPA_DATA_BURST_LENGTH_128;
       const auto error=ppa_register_client(&config,&fillClient_);if(error!=ESP_OK){stats_.lastError=error;
         if(error==ESP_ERR_NOT_SUPPORTED){++stats_.rejected;return Status::Unsupported;}
@@ -349,10 +343,8 @@ class Context {
     if(!line||bytes%line||base%line||base>UINTPTR_MAX-bytes)return Status::Unsupported;
     const auto *last=reinterpret_cast<const void*>(base+bytes-1);
     if(!((esp_ptr_internal(target.pixels)&&esp_ptr_internal(last))||(esp_ptr_external_ram(target.pixels)&&esp_ptr_external_ram(last))))return Status::Unsupported;
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6,1,0)
     if(!dma2d_check_transaction_alignment_constraint(target.pixels,target.stride,r.width,size_t(r.x),16)||
        !dma2d_check_transaction_alignment_constraint(target.pixels,target.stride*2,r.width,size_t(r.x)*2,8))return Status::Unsupported;
-#endif
     if(!alpha)return Status::Ok;
     if(!client_){ppa_client_config_t cfg={};cfg.oper_type=PPA_OPERATION_BLEND;cfg.max_pending_trans_num=1;cfg.data_burst_length=PPA_DATA_BURST_LENGTH_128;
       const auto error=ppa_register_client(&cfg,&client_);if(error!=ESP_OK){stats_.lastError=error;++stats_.failures;return Status::Unsupported;}}
@@ -389,21 +381,8 @@ class Context {
     const auto ram=[](const void *first,size_t bytes){const auto *last=static_cast<const uint8_t *>(first)+bytes-1;
       return (esp_ptr_external_ram(first)&&esp_ptr_external_ram(last))||(esp_ptr_internal(first)&&esp_ptr_internal(last));};
     if(!ram(target.pixels,target.stride*target.height*2)||!ram(source.data,source.stride*source.height*overlayPixelBytes(source.format)))return false;
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6,1,0)
     return dma2d_check_transaction_alignment_constraint(target.pixels,target.stride,width,size_t(x),16)&&
       dma2d_check_transaction_alignment_constraint(source.data,source.stride,width,sourceX,uint32_t(overlayPixelBytes(source.format)*8));
-#else
-    // P4 without PSRAM ECC accepts arbitrary RGB/alpha pixel/block offsets. Its
-    // aligned picture bases/rows stay validated above; do not inherit the
-    // older S31/MSPI 16-byte ROI restriction for these native RAM pictures.
-#if defined(CONFIG_IDF_TARGET_ESP32P4) && !CONFIG_SPIRAM_ECC_ENABLE
-    return true;
-#endif
-    // Older SDKs do not expose the runtime MSPI/ECC alignment query. Keep a
-    // conservative complete 16-byte window instead of risking DMA rejection.
-    return !((target.stride*2|size_t(x)*2|width*2|source.stride*overlayPixelBytes(source.format)|
-      sourceX*overlayPixelBytes(source.format)|width*overlayPixelBytes(source.format))&15);
-#endif
 #else
     (void)target;(void)x;(void)y;(void)source;(void)sourceX;(void)sourceY;(void)width;(void)height;return false;
 #endif
@@ -514,12 +493,8 @@ class Context {
       const auto *outputEnd=reinterpret_cast<const uint8_t*>(target.pixels)+target.stride*target.height*2-1;
       if(!((esp_ptr_internal(source.data)&&esp_ptr_internal(inputEnd))||(esp_ptr_external_ram(source.data)&&esp_ptr_external_ram(inputEnd)))||
          !((esp_ptr_internal(target.pixels)&&esp_ptr_internal(outputEnd))||(esp_ptr_external_ram(target.pixels)&&esp_ptr_external_ram(outputEnd)))){++stats_.wireCopy.rejectedMemory;return Status::Unsupported;}
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6,1,0)
       if(!dma2d_check_transaction_alignment_constraint(source.data,source.stride,width,sourceX,16)||
          !dma2d_check_transaction_alignment_constraint(target.pixels,target.stride,width,size_t(x),16)){++stats_.wireCopy.rejectedDmaAlignment;return Status::Unsupported;}
-#else
-      if((reinterpret_cast<uintptr_t>(source.data)|reinterpret_cast<uintptr_t>(target.pixels)|source.stride*2|target.stride*2|sourceX*2|size_t(x)*2|width*2)&15u){++stats_.wireCopy.rejectedDmaAlignment;return Status::Unsupported;}
-#endif
 #else
       return Status::Unsupported;
 #endif

@@ -1,5 +1,8 @@
 # Native ESP-IDF is the default. Arduino-as-a-component callers explicitly set
 # NICE_GFX_ARDUINO_COMPONENT to arduino or espressif__arduino-esp32.
+if(DEFINED IDF_VERSION_MAJOR AND "${IDF_VERSION_MAJOR}.${IDF_VERSION_MINOR}.${IDF_VERSION_PATCH}" VERSION_LESS "6.1.1")
+    message(FATAL_ERROR "NICE_GFX requires ESP-IDF 6.1.1 or newer")
+endif()
 set(nice_gfx_root "${CMAKE_CURRENT_LIST_DIR}")
 
 # Build profiles only select translation units. They do not change public APIs,
@@ -34,11 +37,7 @@ set(nice_gfx_requires esp_lcd esp_driver_spi esp_driver_gpio esp_driver_i2c esp_
     esp_hw_support esp_system esp_mm esp_psram heap freertos)
 if(IDF_TARGET MATCHES "^(esp32p4|esp32s31)$")
     list(APPEND nice_gfx_requires esp_driver_ppa)
-    if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
-        list(APPEND nice_gfx_requires esp_driver_dma efuse)
-    else()
-        list(APPEND nice_gfx_requires bootloader_support)
-    endif()
+    list(APPEND nice_gfx_requires esp_driver_dma efuse)
     if(NICE_GFX_ENABLE_UI)
         list(APPEND nice_gfx_requires esp_driver_jpeg)
     endif()

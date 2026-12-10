@@ -119,7 +119,7 @@ BacklightOutput::~BacklightOutput() {
 Status BacklightOutput::checkLevel(uint8_t level) const {
   if (!bound()) return Status::Unsupported;
   if (level == 0 || level == 255) return Status::Ok;
-#if defined(ARDUINO_ARCH_ESP32) && SOC_LEDC_SUPPORTED && ESP_ARDUINO_VERSION_MAJOR >= 2
+#if defined(ARDUINO_ARCH_ESP32) && SOC_LEDC_SUPPORTED
   return Status::Ok;
 #elif defined(ARDUINO_ARCH_CI13XX)
   return (g_APinDescription[pin_].capabilities & PIN_CAP_PWM) ? Status::Ok : Status::Unsupported;
@@ -149,7 +149,7 @@ Status BacklightOutput::write(uint8_t level) {
     digitalWrite(pin_, duty ? HIGH : LOW);
     return Status::Ok;
   }
-#if defined(ARDUINO_ARCH_ESP32) && SOC_LEDC_SUPPORTED && ESP_ARDUINO_VERSION_MAJOR >= 3
+#if defined(ARDUINO_ARCH_ESP32) && SOC_LEDC_SUPPORTED
   if (!pwmActive_) {
     if (!ledcAttach(pin_, 5000, 8)) return Status::IoError;
     pwmActive_ = true;
@@ -157,8 +157,7 @@ Status BacklightOutput::write(uint8_t level) {
   return ledcWrite(pin_, duty) ? Status::Ok : Status::IoError;
 #elif defined(ARDUINO_ARCH_SAMD) || defined(ARDUINO_ARCH_CI13XX) || defined(digitalPinHasPWM) || \
       defined(ARDUINO_ARCH_RENESAS) || defined(ESP8266) || defined(ARDUINO_ARCH_RP2040) || \
-      defined(ARDUINO_ARCH_MBED_RP2040) || \
-      (defined(ARDUINO_ARCH_ESP32) && SOC_LEDC_SUPPORTED && ESP_ARDUINO_VERSION_MAJOR == 2)
+      defined(ARDUINO_ARCH_MBED_RP2040)
 #if defined(ESP8266) && defined(PWMRANGE)
   analogWrite(pin_, (uint32_t(duty) * PWMRANGE + 127) / 255);
 #else
@@ -167,9 +166,7 @@ Status BacklightOutput::write(uint8_t level) {
   // Core PWM counters may reserve the top tick. Restore GPIO ownership for
   // the two endpoints so off and full are electrically constant.
   if (duty == 0 || duty == 255) {
-#if defined(ARDUINO_ARCH_ESP32) && ESP_ARDUINO_VERSION_MAJOR == 2
-    ledcDetachPin(pin_);
-#elif defined(ARDUINO_ARCH_MBED)
+#if defined(ARDUINO_ARCH_MBED)
     // The mbed Arduino core releases its per-pin PwmOut for negative values.
     analogWrite(pin_, -1);
 #endif
@@ -187,10 +184,8 @@ Status BacklightOutput::write(uint8_t level) {
 
 BacklightOutput::~BacklightOutput() {
   if (!pwmActive_) return;
-#if defined(ARDUINO_ARCH_ESP32) && SOC_LEDC_SUPPORTED && ESP_ARDUINO_VERSION_MAJOR >= 3
+#if defined(ARDUINO_ARCH_ESP32) && SOC_LEDC_SUPPORTED
   ledcDetach(pin_);
-#elif defined(ARDUINO_ARCH_ESP32) && SOC_LEDC_SUPPORTED && ESP_ARDUINO_VERSION_MAJOR == 2
-  ledcDetachPin(pin_);
 #else
   write(0);
 #endif

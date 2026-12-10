@@ -32,7 +32,7 @@
 
 // Opt in through a target-wide compiler definition. All translation units
 // must use the same profile. The tested configuration uses ESP32P4X,
-// ESP-IDF 5.5.5 or 6.1.1 and 32 MiB PSRAM. Allocators retain their reserve/OOM fallbacks.
+// ESP-IDF 6.1.1 and 32 MiB PSRAM. Allocators retain their reserve/OOM fallbacks.
 #ifndef NICE_GFX_P4_PERFORMANCE_PROFILE
 #define NICE_GFX_P4_PERFORMANCE_PROFILE 0
 #endif
