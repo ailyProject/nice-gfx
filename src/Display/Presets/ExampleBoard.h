@@ -2,15 +2,23 @@
 #include <NICE_GFX.h>
 #include <Platform/Arduino/TouchSpi.h>
 
-// Default configuration. Sketches own their Hardware.h configuration.
-// One owning display object for this example. Change the ordinary
-// constructor arguments below to match your wiring. Platform checks select
-// sample connections; no display pin or controller selection macros are used.
+// Shared wiring for the Arduino examples. Copy this file into a sketch's
+// Hardware.h to customize its pins, orientation or touch controller locally.
 namespace nice_gfx {
 
+inline Status exampleTouchWait(void *context) {
+  NICE_GFX &display = *static_cast<NICE_GFX *>(context);
+  return display.wait();
+}
+
 #if defined(SEEED_WIO_TERMINAL)
-using ExampleDisplay = ILI9341_240x320_SAMD_SPI;
-#elif defined(CONFIG_IDF_TARGET_ESP32S3)
+using ExampleDisplay = WioTerminalDisplay;
+inline uint8_t exampleRotation() { return ExampleDisplay::defaults().rotation; }
+inline int exampleBacklightPin() { return ExampleDisplay::defaults().pins.backlight; }
+inline Status exampleAttachTouch(NICE_GFX &) { return Status::Unsupported; }
+#else
+
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
 class ExampleDisplay : public CH13613_480x480_QSPI {
  public: ExampleDisplay() : CH13613_480x480_QSPI(45, 7, 17, 8, 16, 15, 18) {}
 };
@@ -39,38 +47,13 @@ class ExampleDisplay : public ILI9341_240x320_SPI {
 };
 #endif
 
-// Default orientation for the generic entry examples; change it here.
-inline uint8_t exampleRotation() {
-#if defined(SEEED_WIO_TERMINAL)
-  return 3;
-#else
-  return 0;
-#endif
-}
-
-// Most sample modules tie backlight to power; Wio has a dedicated control pin.
-// Set a GPIO here for other modules with an independent backlight input.
-inline int exampleBacklightPin() {
-#if defined(SEEED_WIO_TERMINAL)
-  return LCD_BACKLIGHT;
-#else
-  return -1;
-#endif
-}
-
-inline Status exampleTouchWait(void *context) {
-  NICE_GFX &display = *static_cast<NICE_GFX *>(context);
-  return display.wait();
-}
+inline uint8_t exampleRotation() { return 0; }
+// Set a GPIO for a module with a separate backlight input.
+inline int exampleBacklightPin() { return -1; }
 
 // The bundled touch sketches contain one display. This helper owns their one
 // optional touch controller and binds shared-master waiting to that display.
 inline Status exampleAttachTouch(NICE_GFX &display) {
-#if defined(SEEED_WIO_TERMINAL)
-  // The production Wio Terminal has no fitted touchscreen controller.
-  (void)display;
-  return Status::Unsupported;
-#else
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   // Optional external XPT2046; this is not a CH13613 built-in touch controller.
   static TouchSoftwareSpi bus(TouchPins(10, 11, 12, 13));
@@ -89,8 +72,8 @@ inline Status exampleAttachTouch(NICE_GFX &display) {
   Status s = touch.begin();
   if (s == Status::Ok) display.attachTouch(touch);
   return s;
-#endif
 }
+#endif
 
 } // namespace nice_gfx
 
