@@ -106,7 +106,7 @@ static bool motionRange32(int64_t origin,int32_t stepX,int32_t stepY,int32_t wid
 #endif
 #if NICE_GFX_UI_KEYED_PIE
 struct KeyedPieUiStats {
-  nice_gfx::platform::rgb565_p4_blend::SafeStats safe;
+  nice_gfx::platform::native_blend::SafeStats safe;
   uint64_t rows=0,eligibleBlocks=0,acceptedBlocks=0,fallbackBlocks=0,keyBlocks=0,peelPixels=0,pathMicros=0;
 #if NICE_GFX_UI_AXIS_MEDIA_PIE
   uint64_t axisDraws=0,axisRuns=0,axisDirectBlocks=0,axisScratchBlocks=0,axisAcceptedBlocks=0,axisFallbackBlocks=0;
@@ -177,8 +177,8 @@ __attribute__((noinline,optimize("O3")))
 __attribute__((noinline))
 #endif
 NICE_GFX_UI_MEDIA_SHAPE_IRAM_ATTR void motionAxisMediaPieRun(uint16_t *destination,const uint16_t *source,size_t count,uint8_t alpha,
-    const nice_gfx::platform::rgb565_p4_blend::Plan &plan,
-    nice_gfx::platform::rgb565_p4_blend::SafeStats &safe,AxisMediaPieCounts &stats){
+    const nice_gfx::platform::native_blend::Plan &plan,
+    nice_gfx::platform::native_blend::SafeStats &safe,AxisMediaPieCounts &stats){
   // This isolated noinline helper owns128 bytes of stack, not every media draw.
   alignas(16) uint16_t scratch[64];
   const auto cpu=[&](uint16_t *out,const uint16_t *front,size_t pixels) NICE_GFX_UI_MEDIA_SHAPE_IRAM_ATTR {
@@ -192,13 +192,13 @@ NICE_GFX_UI_MEDIA_SHAPE_IRAM_ATTR void motionAxisMediaPieRun(uint16_t *destinati
   size_t blocks=count/8;const size_t tail=count%8;
   if(!(reinterpret_cast<uintptr_t>(source)&15)){
     if(blocks){stats.eligible+=blocks;stats.direct+=blocks;
-      if(nice_gfx::platform::rgb565_p4_blend::tryBlocks(destination,source,blocks,plan,&safe))stats.accepted+=blocks;
+      if(nice_gfx::platform::native_blend::tryBlocks(destination,source,blocks,plan,&safe))stats.accepted+=blocks;
       else{stats.fallback+=blocks;cpu(destination,source,blocks*8);}
       destination+=blocks*8;source+=blocks*8;
     }
   }else while(blocks){const size_t chunk=std::min<size_t>(blocks,8);const size_t pixels=chunk*8;
     memcpy(scratch,source,pixels*sizeof(uint16_t));stats.eligible+=chunk;stats.scratch+=chunk;
-    if(nice_gfx::platform::rgb565_p4_blend::tryBlocks(destination,scratch,chunk,plan,&safe))stats.accepted+=chunk;
+    if(nice_gfx::platform::native_blend::tryBlocks(destination,scratch,chunk,plan,&safe))stats.accepted+=chunk;
     else{stats.fallback+=chunk;cpu(destination,source,pixels);}
     destination+=pixels;source+=pixels;blocks-=chunk;
   }
@@ -206,11 +206,11 @@ NICE_GFX_UI_MEDIA_SHAPE_IRAM_ATTR void motionAxisMediaPieRun(uint16_t *destinati
 }
 struct AxisMediaPieDraw {
   const MotionMedia32Tile &tile;KeyedPieUiStats *ui=nullptr;uint32_t started=0;uint64_t rows=0;AxisMediaPieCounts counts;
-  alignas(16) unsigned char planStorage[sizeof(nice_gfx::platform::rgb565_p4_blend::Plan)];
-  nice_gfx::platform::rgb565_p4_blend::Plan *plan=nullptr;
+  alignas(16) unsigned char planStorage[sizeof(nice_gfx::platform::native_blend::Plan)];
+  nice_gfx::platform::native_blend::Plan *plan=nullptr;
   explicit AxisMediaPieDraw(const MotionMedia32Tile &p,bool opaque):tile(p){
-    if(!opaque&&p.alpha>0&&p.alpha<255&&p.pieUi&&nice_gfx::platform::rgb565_p4_blend::verified()){
-      ui=p.pieUi;started=p.pieClock?p.pieClock():0;plan=new(planStorage) nice_gfx::platform::rgb565_p4_blend::Plan(p.alpha);
+    if(!opaque&&p.alpha>0&&p.alpha<255&&p.pieUi&&nice_gfx::platform::native_blend::verified()){
+      ui=p.pieUi;started=p.pieClock?p.pieClock():0;plan=new(planStorage) nice_gfx::platform::native_blend::Plan(p.alpha);
     }
   }
   AxisMediaPieDraw(const AxisMediaPieDraw&)=delete;AxisMediaPieDraw&operator=(const AxisMediaPieDraw&)=delete;
@@ -587,7 +587,7 @@ __attribute__((noinline,optimize("O3")))
 __attribute__((noinline))
 #endif
 void motionMediaNativeKeyedRowsPie(const MotionMedia32Tile &p,const uint16_t *sampleX,
-    int32_t first,int32_t end,const nice_gfx::platform::rgb565_p4_blend::Plan &plan){
+    int32_t first,int32_t end,const nice_gfx::platform::native_blend::Plan &plan){
   auto &ui=*p.pieUi;const uint16_t key=p.colorKey;const uint8_t alpha=p.alpha;
   const int32_t count=end-first;
   const uint32_t started=p.pieClock?p.pieClock():0;
@@ -640,7 +640,7 @@ void motionMediaNativeKeyedRowsPie(const MotionMedia32Tile &p,const uint16_t *sa
       if(mask==255){
         int32_t stop=b+1;while(stop<blockCount&&occupied[stop]==255)++stop;
         const size_t blocks=size_t(stop-b);eligible+=blocks;
-        if(nice_gfx::platform::rgb565_p4_blend::tryBlocks(target+x,source+x,blocks,plan,&ui.safe))accepted+=blocks;
+        if(nice_gfx::platform::native_blend::tryBlocks(target+x,source+x,blocks,plan,&ui.safe))accepted+=blocks;
         else {fallback+=blocks;for(int32_t at=x;at<prefix+stop*8;at+=2)pair(at,3);}
         b=stop;
       }else{
@@ -667,7 +667,7 @@ __attribute__((noinline,optimize("O3")))
 __attribute__((noinline))
 #endif
 void motionMediaNativeKeyedRowsPie(const MotionMedia32Tile &p,const uint16_t *sampleX,
-    int32_t first,int32_t end,const nice_gfx::platform::rgb565_p4_blend::Plan &plan){
+    int32_t first,int32_t end,const nice_gfx::platform::native_blend::Plan &plan){
   auto &ui=*p.pieUi;const uint16_t key=p.colorKey;const uint8_t alpha=p.alpha;
   const int32_t count=end-first;
   const uint32_t started=p.pieClock?p.pieClock():0;
@@ -709,7 +709,7 @@ void motionMediaNativeKeyedRowsPie(const MotionMedia32Tile &p,const uint16_t *sa
       }
       if(blocks){
         ui.eligibleBlocks+=blocks;
-        if(nice_gfx::platform::rgb565_p4_blend::tryBlocks(target+x,source+x,blocks,plan,&ui.safe)){
+        if(nice_gfx::platform::native_blend::tryBlocks(target+x,source+x,blocks,plan,&ui.safe)){
           ui.acceptedBlocks+=blocks;x+=int32_t(blocks*8);continue;
         }
         ui.fallbackBlocks+=blocks;
@@ -826,8 +826,8 @@ static NICE_GFX_UI_MEDIA_SHAPE_IRAM_ATTR void motionMediaNativeKeyedRows(const M
 #if NICE_GFX_UI_KEYED_PIE
   // Preserve all cache fast paths above. This opt-in targets only direct rowMap.
   // An unverified/unsupported binary keeps its original sampler, with no scratch.
-  if(!Opaque&&p.pieUi&&nice_gfx::platform::rgb565_p4_blend::verified()){
-    const nice_gfx::platform::rgb565_p4_blend::Plan plan(alpha);
+  if(!Opaque&&p.pieUi&&nice_gfx::platform::native_blend::verified()){
+    const nice_gfx::platform::native_blend::Plan plan(alpha);
     motionMediaNativeKeyedRowsPie(p,sampleX,first,end,plan);return;
   }
 #endif

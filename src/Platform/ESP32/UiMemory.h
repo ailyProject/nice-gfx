@@ -3,7 +3,15 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <esp_heap_caps.h>
+#if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32P4)
+#include <esp_memory_utils.h>
+#endif
 namespace nice_gfx { namespace platform {
+inline void *allocateUiControl(size_t bytes) { return heap_caps_malloc(bytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT); }
+#if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32P4)
+inline bool isFlashMapped(const void *p) { return esp_ptr_in_drom(p); }
+inline bool isInternalMemory(const void *p) { return esp_ptr_internal(p); }
+#endif
 inline void *allocateUiNativeStage(size_t bytes) {
   return heap_caps_aligned_alloc(64,bytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_DMA|MALLOC_CAP_8BIT);
 }

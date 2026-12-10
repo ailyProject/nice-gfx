@@ -6,6 +6,9 @@
 #include "../ESP32/UiMemory.h"
 #else
 namespace nice_gfx { namespace platform {
+inline void *allocateUiControl(size_t bytes) {return ::malloc(bytes);}
+inline bool isFlashMapped(const void *) {return false;}
+inline bool isInternalMemory(const void *) {return false;}
 inline void *allocateUiTile(size_t) { return nullptr; }
 inline void *allocateUiNativeStage(size_t) { return nullptr; }
 inline void freeUiNativeStage(void *p) { ::free(p); }

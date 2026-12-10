@@ -9,7 +9,6 @@
 #if defined(NICE_GFX_P4_PIE_DIAGNOSTIC_SATURATION_PROBE) && NICE_GFX_P4_PIE_DIAGNOSTIC_SATURATION_PROBE
 #error Live UI must not enable the diagnostic saturation probe
 #endif
-#include "../Platform/ESP32/Rgb565P4BlendSafe.h"
 #endif
 #ifndef NICE_GFX_UI_TEXT_LAYOUT_MEMO
 #define NICE_GFX_UI_TEXT_LAYOUT_MEMO 1
@@ -75,10 +74,6 @@
 #ifndef NICE_GFX_UI_FLAT_TEXT_ALPHA
 #define NICE_GFX_UI_FLAT_TEXT_ALPHA 1
 #endif
-#if defined(CONFIG_IDF_TARGET_ESP32S31) || defined(CONFIG_IDF_TARGET_ESP32P4)
-#include <esp_memory_utils.h>
-#include <esp_heap_caps.h>
-#endif
 #include "../Platform/Common/UiMemory.h"
 #include "detail/ImageStorage.h"
 #include "detail/MediaPixel.h"
@@ -86,7 +81,6 @@
 #include "detail/ExternalMedia.h"
 #include "detail/PjpgRaster.h"
 #include "detail/JpegPrefetch.h"
-#include "../Platform/ESP32/Rgb565NativeCopy.h"
 #ifndef NICE_GFX_UI_JPEG_PREFETCH_COPY
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
 #define NICE_GFX_UI_JPEG_PREFETCH_COPY 3
@@ -489,15 +483,15 @@ struct View::Impl {
   // it in internal SRAM while large decoded surfaces remain in PSRAM. The
   // ordinary allocation is still available when internal SRAM is exhausted.
   static void *operator new(size_t bytes){
-    if(void *memory=heap_caps_malloc(bytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT))return memory;
+    if(void *memory=platform::allocateUiControl(bytes))return memory;
     return ::operator new(bytes);
   }
   static void *operator new(size_t bytes,const std::nothrow_t &tag)noexcept{
-    if(void *memory=heap_caps_malloc(bytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT))return memory;
+    if(void *memory=platform::allocateUiControl(bytes))return memory;
     return ::operator new(bytes,tag);
   }
-  static void operator delete(void *memory)noexcept{heap_caps_free(memory);}
-  static void operator delete(void *memory,const std::nothrow_t &)noexcept{heap_caps_free(memory);}
+  static void operator delete(void *memory)noexcept{platform::freeUiMemory(memory);}
+  static void operator delete(void *memory,const std::nothrow_t &)noexcept{platform::freeUiMemory(memory);}
 #endif
   static const char *translateProjectText(const ProjectLocaleDesc *locale, const char *source) {
     if (!source) return "";
@@ -3782,10 +3776,10 @@ struct View::Impl {
 #if NICE_GFX_UI_NATIVE_CACHE_REPAIR && defined(CONFIG_IDF_TARGET_ESP32P4)
     if(!alpha||renderOrder!=PixelOrder::Native||buildingSurface||snapshotTransition||rasterFrame.preview.page||!nativeOverlayTarget||stagingNativeTarget||focusStyle(index)||snapshotPressed==index)return Status::Unsupported;
     const auto &n=rasterFrame.current.page->nodes[index];const auto &v=rasterFrame.current.values[index];
-    if(n.kind!=Kind::Media||v.imageOverride||(v.flags&Disabled)||!n.media||n.media->bytesPerPixel!=2||!n.media->width||!n.media->height||v.mediaFrame>=n.media->frames||!esp_ptr_in_drom(n.media->pixels))return Status::Unsupported;
+    if(n.kind!=Kind::Media||v.imageOverride||(v.flags&Disabled)||!n.media||n.media->bytesPerPixel!=2||!n.media->width||!n.media->height||v.mediaFrame>=n.media->frames||!platform::isFlashMapped(n.media->pixels))return Status::Unsupported;
     if(n.motion){const auto &pose=motionPose(*rasterFrame.current.page,rasterFrame.current.values,index);if(pose.scale!=1024||pose.rotation%360)return Status::Unsupported;}
     const size_t frameBytes=mediaFrameBytes(*n.media);const uintptr_t address=reinterpret_cast<uintptr_t>(n.media->pixels);
-    if(!frameBytes||n.media->frames>(UINTPTR_MAX-address)/frameBytes||!esp_ptr_in_drom(reinterpret_cast<const void*>(address+frameBytes*n.media->frames-1)))return Status::Unsupported;
+    if(!frameBytes||n.media->frames>(UINTPTR_MAX-address)/frameBytes||!platform::isFlashMapped(reinterpret_cast<const void*>(address+frameBytes*n.media->frames-1)))return Status::Unsupported;
     for(uint16_t parent=v.parent;parent!=NoParent;parent=rasterFrame.current.values[parent].parent)if(rasterFrame.current.values[parent].flags&Disabled)return Status::Unsupported;
     const auto &style=styleFor(*rasterFrame.current.page,rasterFrame.current.values,index);
     if(style.radius||style.borderWidth||style.gradient||style.paddingTop||style.paddingRight||style.paddingBottom||style.paddingLeft)return Status::Unsupported;
@@ -3849,8 +3843,8 @@ struct View::Impl {
     clipped=intersect(box,clipped);if(clipped.width<=0||clipped.height<=0)return Status::Ok;
     const size_t stride=mediaStrideBytes(m),bytes=mediaFrameBytes(m,stride);const uint8_t *frame=mediaPixels(m);
     const uintptr_t address=reinterpret_cast<uintptr_t>(frame);
-    if(!bytes||m.frames>(UINTPTR_MAX-address)/bytes||!esp_ptr_in_drom(m.pixels)||!esp_ptr_in_drom(frame)||
-       !esp_ptr_in_drom(reinterpret_cast<const void *>(address+bytes*m.frames-1)))return Status::Unsupported;
+    if(!bytes||m.frames>(UINTPTR_MAX-address)/bytes||!platform::isFlashMapped(m.pixels)||!platform::isFlashMapped(frame)||
+       !platform::isFlashMapped(reinterpret_cast<const void *>(address+bytes*m.frames-1)))return Status::Unsupported;
     platform::OverlayView overlay;
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
     if(!keyedMediaPpaCache.resolveFrame(m,v.mediaFrame,uint16_t(box.width),uint16_t(box.height),overlay))return Status::Unsupported;
@@ -4254,7 +4248,7 @@ struct View::Impl {
        !r.x&&r.y>=0&&r.width>0&&r.height>0&&size_t(r.width)==target->width&&target->stride==target->width&&
        uint64_t(r.width)*uint64_t(r.height)>=4096){
       const auto *source=systemModalPanelSurface(lease);
-      const size_t line=nice_gfx::platform::rgb565_ppa::cacheLineSize(target->pixels);
+      const size_t line=platform::render_backend::nativeCacheLineSize(target->pixels);
       // Use the existing native fill threshold and actual SDK cache line.
       // Whole cache rows exclude the neighboring bar and CPU host painters.
       if(source&&line&&!((target->stride*2)%line)){
@@ -5682,7 +5676,7 @@ struct View::Impl {
           const PixelView pixels(prefetched.pixels,prefetched.width,prefetched.height,prefetched.strideBytes/2,PixelOrder::Native);
 #if NICE_GFX_UI_JPEG_PREFETCH_COPY == 2
           if(prefetched.width==target.width&&prefetched.height==target.height&&prefetched.strideBytes==target.strideBytes&&prefetched.capacityBytes>=bytes)
-            decoded=nice_gfx::platform::rgb565_native_copy::copy(nativeFrame.frame.pixels,prefetched.pixels,bytes/2).ok?Status::Ok:Status::Unsupported;
+            decoded=platform::render_backend::copyNativePixels(nativeFrame.frame.pixels,prefetched.pixels,bytes/2)?Status::Ok:Status::Unsupported;
 #elif NICE_GFX_UI_JPEG_PREFETCH_COPY == 1
           if(prefetched.width==target.width&&prefetched.height==target.height&&prefetched.strideBytes==target.strideBytes&&prefetched.capacityBytes>=bytes){
             memcpy(nativeFrame.frame.pixels,prefetched.pixels,bytes);decoded=Status::Ok;
@@ -7270,7 +7264,9 @@ bool View::startsAnotherFixedTab(int32_t x,int32_t y) const {
      s.contactModal>=0||(s.transition.active&&!s.transition.tabSlide))return false;
   // A short missing sample near the same finger belongs to the held gesture.
   const int slop=s.coordinated()?8:7;
-  if(std::abs(int64_t(x)-s.x)<slop&&std::abs(int64_t(y)-s.y)<slop)return false;
+  const int64_t dx = int64_t(x) - s.x;
+  const int64_t dy = int64_t(y) - s.y;
+  if (-slop < dx && dx < slop && -slop < dy && dy < slop) return false;
   const Rect body=s.navigationViewport(s.page().path);
   if(contains(body,s.startX,s.startY)||contains(body,x,y))return false;
   const int oldNav=s.nearestNavigation(s.target), newNav=s.nearestNavigation(s.hit(x,y));
@@ -7314,7 +7310,7 @@ RuntimeStats View::runtimeStats()const{
   result.systemModalBaseLivePins=s.systemModalBaseLive.owner==s.frameSourceOwner&&s.systemModalBaseLive.slot<s.surfaces.size()?1:0;
   result.systemModalBaseFramePins=s.systemModalBaseFrame.owner==s.frameSourceOwner&&s.systemModalBaseFrame.slot<s.surfaces.size()?1:0;
 #if NICE_GFX_UI_KEYED_PIE
-  const auto &pie=s.keyedPieUi;result.uiPieEnabled=true;result.uiPieGateOpen=nice_gfx::platform::rgb565_p4_blend::verified();
+  const auto &pie=s.keyedPieUi;result.uiPieEnabled=true;result.uiPieGateOpen=nice_gfx::platform::native_blend::verified();
   result.uiPieRows=pie.rows;result.uiPieEligibleBlocks=pie.eligibleBlocks;result.uiPieAcceptedBlocks=pie.acceptedBlocks;result.uiPieFallbackBlocks=pie.fallbackBlocks;
   result.uiPieKeyBlocks=pie.keyBlocks;result.uiPiePeelPixels=pie.peelPixels;result.uiPiePathMicros=pie.pathMicros;
 #if NICE_GFX_UI_AXIS_MEDIA_PIE
@@ -7353,7 +7349,7 @@ RuntimeStats View::runtimeStats()const{
   result.fixedChromeBytes=s.fixedChromeCache.bytes()+s.fixedChromeKeyScratch.capacity();
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32S31)
-  result.controlInternal=esp_ptr_internal(impl_);
+  result.controlInternal=platform::isInternalMemory(impl_);
 #endif
   result.overlayPreflightMicros=overlay.overlayPreflightMicros;result.overlayDriverMicros=overlay.overlayDriverMicros;
   result.overlaySyncMicros=overlay.overlaySyncMicros;result.overlayPreflightCalls=overlay.overlayPreflightCalls;
