@@ -43,7 +43,7 @@ static inline bool validArguments(uint16_t *dst,const uint16_t *src,size_t block
 }
 struct alignas(16) ContextImage {uint32_t q[32];uint32_t sar;};
 static __attribute__((always_inline)) inline void readContext(ContextImage &image){
-  asm volatile(".option push\n.option arch, +xesppie\n"
+  asm volatile(".option push\n.option arch, +xespv\n"
     "mv s9, %[p]\n"
     "esp.vst.128.ip q0,s9,16\nesp.vst.128.ip q1,s9,16\n"
     "esp.vst.128.ip q2,s9,16\nesp.vst.128.ip q3,s9,16\n"
@@ -53,7 +53,7 @@ static __attribute__((always_inline)) inline void readContext(ContextImage &imag
     ::[p]"r"(&image):"s9","t3","memory");
 }
 static __attribute__((always_inline)) inline void writeContext(const ContextImage &image){
-  asm volatile(".option push\n.option arch, +xesppie\n"
+  asm volatile(".option push\n.option arch, +xespv\n"
     "mv s9, %[p]\n"
     "esp.vld.128.ip q0,s9,16\nesp.vld.128.ip q1,s9,16\n"
     "esp.vld.128.ip q2,s9,16\nesp.vld.128.ip q3,s9,16\n"

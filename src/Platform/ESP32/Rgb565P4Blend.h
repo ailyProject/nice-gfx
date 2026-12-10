@@ -52,7 +52,7 @@ inline bool taskContext(){
 static __attribute__((noinline,optimize("O3"))) IRAM_ATTR void rawBlocks(uint16_t *destination,const uint16_t *source,size_t blocks,const Plan &plan){
   if(!blocks)return;
   alignas(16) uint32_t saved[32];
-  asm volatile(".option push\n.option arch, +xesppie\n"
+  asm volatile(".option push\n.option arch, +xespv\n"
     "mv t6, %[dst]\n"
     "mv t5, %[src]\n"
     "mv s9, %[saved]\n"

@@ -815,6 +815,8 @@ class TileCanvas : public NICE_GFX {
   // Core 1 owns S31's PIE coprocessor. These caller-saved vector registers
   // are used only in a normal, yieldable task; IRQ/critical/Core 0 use C++.
   static __attribute__((noinline)) IRAM_ATTR void pieCopy64(uint16_t *&dst,const uint8_t *&src,size_t blocks) {
+    register const uint8_t *source asm("t5") = src;
+    register uint16_t *destination asm("t6") = dst;
     asm volatile(
       "1:\n"
       "esp.vld.128.ip q0, %[src], 16\n"
@@ -827,7 +829,9 @@ class TileCanvas : public NICE_GFX {
       "esp.vst.128.ip q3, %[dst], 16\n"
       "addi %[blocks], %[blocks], -1\n"
       "bnez %[blocks], 1b\n"
-      : [dst] "+&r"(dst), [src] "+&r"(src), [blocks] "+&r"(blocks) : : "memory");
+      : [dst] "+&r"(destination), [src] "+&r"(source), [blocks] "+&r"(blocks) : : "memory");
+    src = source;
+    dst = destination;
   }
 #endif
   static void copyRow(uint16_t *dst,const uint8_t *src,size_t pixels) {

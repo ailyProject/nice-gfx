@@ -23,14 +23,14 @@ struct State{bool tested=false,enabled=false,testing=false;};
 inline State &state(){static State value;return value;}
 inline bool task(){return xPortGetCoreID()==1&&!xPortInIsrContext()&&xPortCanYield();}
 static __attribute__((noinline)) IRAM_ATTR void copyBlocks(void *destination,const void *source,size_t blocks){
-  asm volatile(".option push\n.option arch, +xesppie\n"
+  asm volatile(".option push\n.option arch, +xespv\n"
     "mv t6, %[dst]\nmv t5, %[src]\n1:\n"
     "esp.vld.128.ip q0, t5, 16\nesp.vst.128.ip q0, t6, 16\n"
     "addi %[blocks], %[blocks], -1\nbnez %[blocks], 1b\n.option pop\n"
     :[blocks] "+&r"(blocks):[dst] "r"(destination),[src] "r"(source):"t5","t6","memory");
 }
 static __attribute__((noinline)) IRAM_ATTR void fillBlocks(void *destination,const void *pattern,size_t blocks){
-  asm volatile(".option push\n.option arch, +xesppie\n"
+  asm volatile(".option push\n.option arch, +xespv\n"
     "mv t6, %[dst]\nmv t5, %[pattern]\nesp.vld.128.ip q0, t5, 0\n1:\n"
     "esp.vst.128.ip q0, t6, 16\naddi %[blocks], %[blocks], -1\nbnez %[blocks], 1b\n.option pop\n"
     :[blocks] "+&r"(blocks):[dst] "r"(destination),[pattern] "r"(pattern):"t5","t6","memory");
