@@ -47,6 +47,7 @@ class MipiDisplay : public OwnedDisplay<Esp32Mipi,detail::VideoPanel<Width,Heigh
   using Base=OwnedDisplay<Esp32Mipi,detail::VideoPanel<Width,Height>>;
   static MipiConfig config(MipiConfig value) { value.controller=Controller; return value; }
  public:
+  static constexpr int NativeWidth = Width, NativeHeight = Height;
   explicit MipiDisplay(const MipiConfig &value)
     : Base(detail::videoOptions(value.dpi.video_timing.h_size,value.dpi.video_timing.v_size),-1,config(value)) {}
 };

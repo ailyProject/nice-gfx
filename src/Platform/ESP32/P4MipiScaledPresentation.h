@@ -22,13 +22,13 @@
 #include <cstdint>
 #include <type_traits>
 
-#include "NearestScanout.h"
+#include "../../Display/NearestScanout.h"
 #include "P4Rgb565Scale.h"
 
 namespace nice_gfx {
 
-// Owns one portrait MIPI panel for the lifetime of the firmware. Landscape input
-// rotates 90 degrees clockwise into native scanout memory. Use a global
+// Owns one MIPI panel for the lifetime of the firmware. A landscape scene
+// scales directly onto a landscape panel or rotates clockwise onto a portrait panel. Use a global
 // instance and one producer task. The application handles backlight and touch.
 // AllowNearFit permits a centered output with a bounded total margin per axis.
 // Use64BytePpaBursts lets a measured workload trade PPA throughput for shorter
@@ -38,30 +38,35 @@ template<class Panel, int SceneWidth, int SceneHeight, bool Threaded = true, boo
          bool AllowNearFit = false, int MaxMargin = 4, bool Use64BytePpaBursts = false,
          int SceneStride = SceneWidth>
 class P4MipiScaledPresentation : private nice_gfx::Esp32Mipi {
-  static constexpr int PortraitWidth = Panel::NativeWidth;
-  static constexpr int PortraitHeight = Panel::NativeHeight;
-  static constexpr size_t ScanBytes = PortraitWidth * PortraitHeight * sizeof(uint16_t);
+  static constexpr int NativeWidth = Panel::NativeWidth;
+  static constexpr int NativeHeight = Panel::NativeHeight;
+  static constexpr bool RotateClockwise = NativeWidth <= NativeHeight || SceneWidth < SceneHeight;
+  static constexpr int TargetWidth = RotateClockwise ? NativeHeight : NativeWidth;
+  static constexpr int TargetHeight = RotateClockwise ? NativeWidth : NativeHeight;
+  static constexpr size_t ScanBytes = NativeWidth * NativeHeight * sizeof(uint16_t);
   static constexpr size_t SceneBytes = size_t(SceneStride) * SceneHeight * sizeof(uint16_t);
   static constexpr uint32_t TimeoutUs = 250000;
   static constexpr int ScanCount = TripleScanout ? 3 : 2;
   static constexpr uint32_t ScanHistory = 32;
   static constexpr uint32_t PaceHistory = 384;  // More than five seconds of 60 Hz scanout.
   static constexpr bool ExactAspect = SceneWidth > 0 && SceneHeight > 0 &&
-                                      PortraitHeight * SceneHeight == PortraitWidth * SceneWidth;
-  static constexpr bool ExactScale = SceneWidth > 0 && PortraitHeight * 16 % SceneWidth == 0;
+                                      TargetWidth * SceneHeight == TargetHeight * SceneWidth;
+  static constexpr bool ExactScale = SceneWidth > 0 && TargetWidth * 16 % SceneWidth == 0;
   static constexpr bool ExactFit = ExactAspect && ExactScale;
   // 1.5x yields 801 samples from 534 columns. A CPU scale samples the
   // complete scene into 800 columns without cropping or leaving a margin.
-  static constexpr bool UseSoftwareFit = AllowNearFit && PortraitWidth == 480 && PortraitHeight == 800 && SceneWidth == 534 && SceneHeight == 320;
+  static constexpr bool UseSoftwareFit = AllowNearFit && NativeWidth == 480 && NativeHeight == 800 && SceneWidth == 534 && SceneHeight == 320;
   // SRM truncates each scaled extent to whole pixels before rotation.
-  static constexpr int ScaleX16 = SceneWidth > 0 ? (PortraitHeight * 16 + 15) / SceneWidth : 0;
-  static constexpr int ScaleY16 = SceneHeight > 0 ? (PortraitWidth * 16 + 15) / SceneHeight : 0;
-  static constexpr int OutputWidth = SceneHeight * ScaleY16 / 16;
-  static constexpr int OutputHeight = SceneWidth * ScaleX16 / 16;
-  static constexpr int OffsetX = (PortraitWidth - OutputWidth) / 2;
-  static constexpr int OffsetY = (PortraitHeight - OutputHeight) / 2;
+  static constexpr int ScaleX16 = SceneWidth > 0 ? (TargetWidth * 16 + 15) / SceneWidth : 0;
+  static constexpr int ScaleY16 = SceneHeight > 0 ? (TargetHeight * 16 + 15) / SceneHeight : 0;
+  static constexpr int ScaledWidth = SceneWidth * ScaleX16 / 16;
+  static constexpr int ScaledHeight = SceneHeight * ScaleY16 / 16;
+  static constexpr int OutputWidth = RotateClockwise ? ScaledHeight : ScaledWidth;
+  static constexpr int OutputHeight = RotateClockwise ? ScaledWidth : ScaledHeight;
+  static constexpr int OffsetX = (NativeWidth - OutputWidth) / 2;
+  static constexpr int OffsetY = (NativeHeight - OutputHeight) / 2;
   static constexpr bool HasMargins = !ExactFit && !UseSoftwareFit &&
-                                     (OutputWidth != PortraitWidth || OutputHeight != PortraitHeight);
+                                     (OutputWidth != NativeWidth || OutputHeight != NativeHeight);
   static_assert(SceneWidth > 0 && SceneHeight > 0, "The scene dimensions must be positive");
   static_assert(SceneStride >= SceneWidth, "The scene stride must include every visible pixel in a row");
   static_assert(AllowNearFit || ExactAspect,
@@ -70,15 +75,15 @@ class P4MipiScaledPresentation : private nice_gfx::Esp32Mipi {
                 "The PPA scale must be exactly representable in sixteenths");
   static_assert(!AllowNearFit || ExactFit || UseSoftwareFit ||
                     (ScaleX16 > 0 && ScaleX16 < 256 * 16 && ScaleY16 > 0 && ScaleY16 < 256 * 16 &&
-                     OutputWidth <= PortraitWidth && OutputHeight <= PortraitHeight &&
-                     PortraitWidth - OutputWidth <= MaxMargin && PortraitHeight - OutputHeight <= MaxMargin),
+                     OutputWidth <= NativeWidth && OutputHeight <= NativeHeight &&
+                     NativeWidth - OutputWidth <= MaxMargin && NativeHeight - OutputHeight <= MaxMargin),
                 "The quantized PPA viewport must fit within the configured panel margin");
 
  public:
   using Status = nice_gfx::Status;
   static constexpr int InputStride = SceneStride;
-  static constexpr int ContentWidth = UseSoftwareFit ? PortraitHeight : OutputHeight;
-  static constexpr int ContentHeight = UseSoftwareFit ? PortraitWidth : OutputWidth;
+  static constexpr int ContentWidth = UseSoftwareFit ? TargetWidth : ScaledWidth;
+  static constexpr int ContentHeight = UseSoftwareFit ? TargetHeight : ScaledHeight;
 
   struct Stats {
     uint32_t submitted = 0;
@@ -291,9 +296,13 @@ class P4MipiScaledPresentation : private nice_gfx::Esp32Mipi {
         sequence != stats_.submitted || status_ != Status::Ok) return false;
     const auto* native = scan_[front_];
     if (esp_cache_msync(scan_[front_], ScanBytes, ESP_CACHE_MSYNC_FLAG_DIR_M2C) != ESP_OK) return false;
-    for (int x = 0; x < PortraitHeight; ++x)
-      for (int y = 0; y < PortraitWidth; ++y)
-        dst[y * PortraitHeight + x] = native[x * PortraitWidth + PortraitWidth - 1 - y];
+    if constexpr (RotateClockwise) {
+      for (int x = 0; x < NativeHeight; ++x)
+        for (int y = 0; y < NativeWidth; ++y)
+          dst[y * NativeHeight + x] = native[x * NativeWidth + NativeWidth - 1 - y];
+    } else {
+      std::copy_n(native, ScanBytes / sizeof(uint16_t), dst);
+    }
     return true;
   }
 
@@ -350,7 +359,7 @@ class P4MipiScaledPresentation : private nice_gfx::Esp32Mipi {
  private:
   explicit P4MipiScaledPresentation(const nice_gfx::MipiConfig &config)
       : nice_gfx::Esp32Mipi(config) {
-    if (config.dpi.video_timing.h_size != PortraitWidth || config.dpi.video_timing.v_size != PortraitHeight)
+    if (config.dpi.video_timing.h_size != NativeWidth || config.dpi.video_timing.v_size != NativeHeight)
       status_ = Status::InvalidArgument;
   }
   using nice_gfx::Esp32Mipi::poll;
@@ -582,7 +591,7 @@ class P4MipiScaledPresentation : private nice_gfx::Esp32Mipi {
 
   void scaleToScanout(int target) {
     auto* const scanout = scan_[target];
-    detail::nearestRotatedScanout<SceneWidth,SceneHeight,SceneStride,PortraitHeight,PortraitWidth>(
+    detail::nearestRotatedScanout<SceneWidth,SceneHeight,SceneStride,NativeHeight,NativeWidth>(
         scene_[queued_],scanout);
     if (esp_cache_msync(scanout,ScanBytes,ESP_CACHE_MSYNC_FLAG_DIR_C2M) != ESP_OK) {
       failTransfer();
@@ -610,8 +619,8 @@ class P4MipiScaledPresentation : private nice_gfx::Esp32Mipi {
       }
     }
     auto op = rgb565Scale(scene_[queued_], SceneStride, SceneWidth, SceneHeight,
-        scan_[target], ScanBytes, PortraitWidth, PortraitHeight, float(ScaleX16) / 16,
-        float(ScaleY16) / 16, PPA_SRM_ROTATION_ANGLE_270, OffsetX, OffsetY);
+        scan_[target], ScanBytes, NativeWidth, NativeHeight, float(ScaleX16) / 16,
+        float(ScaleY16) / 16, RotateClockwise ? PPA_SRM_ROTATION_ANGLE_270 : PPA_SRM_ROTATION_ANGLE_0, OffsetX, OffsetY);
     op.mode = PPA_TRANS_MODE_NON_BLOCKING;
     op.user_data = this;
 
@@ -639,7 +648,7 @@ class P4MipiScaledPresentation : private nice_gfx::Esp32Mipi {
     const int interruptCore = scanCore_.load(std::memory_order_acquire);
     uint32_t beforeSubmit = 0;
     if constexpr (CollectPacing) beforeSubmit = scanSequence_.load(std::memory_order_acquire);
-    if (esp_lcd_panel_draw_bitmap(panel_, 0, 0, PortraitWidth, 1, scan_[readyTarget_]) != ESP_OK) {
+    if (esp_lcd_panel_draw_bitmap(panel_, 0, 0, NativeWidth, 1, scan_[readyTarget_]) != ESP_OK) {
       failTransfer();
       return;
     }
