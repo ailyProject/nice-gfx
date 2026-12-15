@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include "Outline.h"
 #define NICE_GFX_MONO_FALLBACK_VERSION 1
 #define NICE_GFX_MONO_COVERAGE_VERSION 1
 #define NICE_GFX_MONO_ASCII_ADVANCE_VERSION 1
@@ -27,7 +28,27 @@ struct MonoFont {
   const uint8_t *advances = nullptr; // Optional advance per glyph, in codepoint-index order.
   int8_t xOffset = 0;
   const MonoAsciiMetric *asciiMetrics = nullptr; // Printable ASCII, indexed by codepoint - 32.
+
+  // A size descriptor shares its outline data with every other size.
+  // Keeping the rasterizer behind this pointer lets bitmap-only builds omit it.
+  decltype(&detail::outlineRow) outline = nullptr;
 };
+
+inline MonoFont makeOutlineFont(const uint8_t *data, uint8_t px) {
+  MonoFont result{};
+
+  if (!data || px < 8 || px > 64 || !detail::outlineByte(data + 2) ||
+      detail::outlineWidth(data, px) > 96) return result;
+
+  result.bitmap = data;
+  result.count = detail::outlineWord(data);
+  result.width = result.baseline = px;
+  result.height = uint8_t(detail::outlineHeight(px));
+  result.bitsPerPixel = 4;
+  result.outline = detail::outlineRow;
+
+  return result;
+}
 
 namespace detail {
 const uint8_t *monoGlyph(const MonoFont &font, uint16_t codepoint);

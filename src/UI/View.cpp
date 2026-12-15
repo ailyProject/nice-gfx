@@ -193,6 +193,10 @@ uint16_t switchColor(uint16_t from,uint16_t to,uint16_t position) {
 
 bool validFont(const MonoFont &font) {
   if(!font.bitmap||!font.count||!font.width||!font.height||font.baseline>font.height)return false;
+
+  if(font.outline)return font.width<=64&&font.height==nice_gfx::detail::outlineHeight(font.width)&&
+      nice_gfx::detail::outlineEntry(font.bitmap,'?');
+
   if(!font.codepoints)return font.count>=95;
 
   // monoGlyph uses binary search and falls back to '?'. A malformed index must
@@ -4151,6 +4155,7 @@ struct View::Impl {
     const MonoFont *font=s.font;
 
     for(unsigned level=0;font&&level<2;++level){
+      if(font->outline)return false; // This fast path assumes fixed-stride bitmaps.
       if(aliases(font,sizeof(*font))||!font->height||!font->count)return false;
 
       const size_t row=nice_gfx::detail::monoStride(*font);
@@ -5966,13 +5971,17 @@ Status View::clearImage(Id id) {
 Status View::clearImageOnPage(const char *path, Id id) {
   auto &s = *impl_;
   const int pageIndex = s.routeIndex(path);
+
   if (pageIndex < 0 || s.history.empty()) return Status::InvalidArgument;
   if (pageIndex == s.history.back()) return clearImage(id);
 
   const auto &page = s.project->pages[pageIndex];
+
   for (size_t index = 0; index < page.count; ++index) {
     if (page.nodes[index].id != id) continue;
+
     auto &state = s.pages[size_t(pageIndex)][index];
+
     if (state.imageOverride && state.image.impl_ && !state.image.impl_->flash) {
       state.image = Image();
       state.mediaFrame = 0;
@@ -5981,8 +5990,10 @@ Status View::clearImageOnPage(const char *path, Id id) {
       s.surfaceWarmPending = !s.surfaces.empty();
       ++s.surfaceMutationEpoch;
     }
+
     return Status::Ok;
   }
+
   return Status::InvalidArgument;
 }
 

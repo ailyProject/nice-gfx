@@ -170,6 +170,30 @@ int16_t NICE_GFX::drawChar(uint16_t uniCode, int32_t x, int32_t y)
 {
   if (!_monoFont) return 0;
   const nice_gfx::MonoFont *mono = _monoFont;
+  if (mono->outline) {
+    const uint8_t *entry = nice_gfx::detail::monoGlyph(*mono, uniCode);
+    if (!entry) return 0;
+
+    const int px = mono->width;
+    const int advance = nice_gfx::detail::outlineAdvance(mono->bitmap, entry, px) * textsize;
+    if (textcolor != textbgcolor) fillRect(x, y, advance, mono->height * textsize, textbgcolor);
+    const int64_t origin = int64_t(x) + nice_gfx::detail::outlineLeft(mono->bitmap, px) * textsize;
+    const uint16_t width = uint16_t(nice_gfx::detail::outlineWidth(mono->bitmap, px));
+    int32_t l, t, r, b;
+    if (!textRenderClip(l, t, r, b) || origin < INT32_MIN || origin > INT32_MAX ||
+        origin + _xDatum >= r || origin + _xDatum + width * textsize <= l) return advance;
+
+    uint8_t row[48];
+    const nice_gfx::TextGlyph image = {row, width, 1, uint16_t((width + 1) / 2), nice_gfx::TextEncoding::Coverage4};
+    for (int line = 0; line < mono->height; ++line) {
+      const int64_t yy = int64_t(y) + line * textsize;
+      if (yy + _yDatum >= b || yy > INT32_MAX) break;
+      if (yy + _yDatum + textsize <= t) continue;
+      if (mono->outline(mono->bitmap, entry, px, line, row))
+        renderTextGlyph(image, int32_t(origin), int32_t(yy), textcolor, textcolor, textsize, false);
+    }
+    return advance;
+  }
   if (const nice_gfx::MonoFont *fallback = nice_gfx::detail::monoFallback(*mono, uniCode)) {
     // Nearest-neighbor resampling to the primary font's square em keeps CJK
     // text the same height at every integer scale, including small fonts.

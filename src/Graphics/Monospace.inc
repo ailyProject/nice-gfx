@@ -4,6 +4,7 @@ namespace nice_gfx {
 namespace detail {
 const uint8_t *monoGlyphExact(const MonoFont &font, uint16_t codepoint) {
   if (codepoint < 32 || codepoint == 127) return nullptr;
+  if (font.outline) return outlineEntry(font.bitmap, codepoint);
   uint16_t index = 0;
   if (!font.codepoints) {
     if (codepoint > 126 || codepoint - 32 >= font.count) return nullptr;
@@ -32,6 +33,10 @@ const MonoFont *monoFallback(const MonoFont &font, uint16_t codepoint) {
 }
 uint8_t monoAdvance(const MonoFont &font, uint16_t codepoint) {
   if (codepoint < 32 || codepoint == 127) return 0;
+  if (font.outline) {
+    const uint8_t *entry = monoGlyph(font, codepoint);
+    return entry ? outlineAdvance(font.bitmap, entry, font.width) : 0;
+  }
   if(monoFallback(font,codepoint))return font.height;
   if(font.asciiMetrics&&codepoint<=126)return pgm_read_byte(&font.asciiMetrics[codepoint-32].advance);
   if (font.advances) {
