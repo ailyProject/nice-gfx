@@ -138,6 +138,37 @@ ID-based getters, setters and bounds queries address the active page. Keep data
 for other pages in application state and refresh the active page on RouteChange;
 an ID absent from the active page makes a setter return false without a mutation.
 
+## Virtual joystick
+
+A `<gfx-joystick>` control produces `Event::joystick`. You can also poll
+`view.joystick(id)` on the active page. Its `x` and `y` axes range from
+−32767 to 32767, positive right and down. The ordinary event coordinates
+remain pointer pixels. `event.value` mirrors the direction mask, with
+left = 1, right = 2, up = 4 and down = 8. Four-way mode only restricts
+the mask. The analog axes remain continuous.
+
+Use `Input` for motion and stopping. Release and cancellation send a neutral
+sample with `active == false`. Only a normal release also sends `Change`.
+Each View handles one pointer sequence at a time.
+
+For a host that routes its own touch contacts, include `<UI/Joystick.h>`.
+Keep one `nice_gfx::Joystick` per player. Call `move` on pointer down and
+subsequent moves from that contact, then `cancel` on release or interruption.
+
+```cpp
+nice_gfx::Joystick stick;
+nice_gfx::JoystickRect pad{0, 0, 128, 128};
+if (stick.move(1, 96, 64, pad, nice_gfx::JoystickMode::FixedEight)) {
+  const auto sample = stick.sample();  // x = 32767, directions = StickRight
+}
+stick.cancel();
+```
+
+The two optional arguments to `sample` are the digital and analog deadzones
+as fractions of full travel. They default to 0.20 and 0.12. Floating modes
+anchor to the initial press and accept a rectangular activation region.
+The browser counterpart is `@nice-gfx/html-ui/joystick`.
+
 ## Input and navigation
 
 Text fields and the on-screen keyboard are enabled by default. Firmware that

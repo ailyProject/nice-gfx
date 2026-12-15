@@ -27,7 +27,7 @@ namespace nice_gfx { namespace htmlui {
 constexpr uint32_t ResourceVersion = 19;
 constexpr uint16_t NoParent = 0xffff;
 using Id = uint32_t;
-enum class Kind : uint8_t { Container, Text, Button, Range, Checkbox, Switch, Progress, Scroll, Pager, Label, Icon, Media, Gauge, Ring, LineChart, BarChart, Spinbox, Shape, InputField };
+enum class Kind : uint8_t { Container, Text, Button, Range, Checkbox, Switch, Progress, Scroll, Pager, Label, Icon, Media, Gauge, Ring, LineChart, BarChart, Spinbox, Shape, InputField, Joystick };
 enum class RouteAction : uint8_t { None, Push, Replace, Back, Home };
 enum NodeFlags : uint16_t { Hidden = 1, Disabled = 2, Clip = 4, Horizontal = 8, Transparent = 16,
   TouchNone = 32, TouchPanX = 64, TouchPanY = 128, OverscrollContain = 256,
@@ -190,6 +190,8 @@ struct NodeDesc {
   Rect rect;
   Style style;
   const char *text;
+  // Kind::Joystick uses the existing slots for its direction mask, JoystickMode,
+  // digital deadzone (%) and analog deadzone (%) respectively.
   int32_t value, minimum, maximum, step;
   uint16_t flags;
   const char *route;

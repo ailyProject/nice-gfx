@@ -376,7 +376,7 @@ Rect intersect(Rect a, Rect b) {
   int32_t d = int32_t(std::min<int64_t>(int64_t(a.y)+a.height,int64_t(b.y)+b.height));
   return {x,y,std::max<int32_t>(0,r-x),std::max<int32_t>(0,d-y)};
 }
-bool control(Kind k) { return k==Kind::InputField || k==Kind::Spinbox || k==Kind::Button || k==Kind::Range || k==Kind::Checkbox || k==Kind::Switch; }
+bool control(Kind k) { return k==Kind::Joystick || k==Kind::InputField || k==Kind::Spinbox || k==Kind::Button || k==Kind::Range || k==Kind::Checkbox || k==Kind::Switch; }
 bool scrolling(Kind k) { return k==Kind::Scroll || k==Kind::Pager; }
 bool hasText(Kind k) { return k==Kind::InputField || instrumentKind(k) || k==Kind::Text || k==Kind::Label || k==Kind::Button || k==Kind::Checkbox; }
 uint16_t switchColor(uint16_t from,uint16_t to,uint16_t position) {
@@ -539,7 +539,7 @@ struct View::Impl {
   };
   #include "detail/MotionRuntime.inc.h"
   struct Listener { Id id; EventType type; EventHandler callback; void *context; bool capture; bool defaultAction=false; bool scoped=false; bool uiAction=false; };
-  enum class Drag { None, Range, Scroll, Pager, Back, Home, Group, Gesture, Custom, Consumed, Media };
+  enum class Drag { None, Joystick, Range, Scroll, Pager, Back, Home, Group, Gesture, Custom, Consumed, Media };
   struct MediaTween { const PageDesc *page;uint16_t node,from,to;uint32_t at,duration;bool pending; };
   std::vector<MediaPlaybackDesc> mediaPolicies;
   std::vector<MediaTween> mediaTweens;
@@ -895,6 +895,11 @@ struct View::Impl {
 #endif
   }
   int snapshotPressed=-1;
+  // One pointer per View. Snapshot the visual offset once per frame so DMA
+  // tiles never see a mixture of two samples, including on pointer release.
+  Joystick stick;
+  JoystickSample stickSample{};
+  int32_t stickX=0,stickY=0,snapshotStickX=0,snapshotStickY=0,snapshotKnobX=0,snapshotKnobY=0;
   const InputConfig *input=nullptr;
   const FocusStyleDesc *focusStyles=nullptr;size_t focusStyleCount=0;Id snapshotFocusId=0;
   mutable const InputConfig *focusIndexConfig=nullptr;
@@ -1948,6 +1953,7 @@ struct View::Impl {
     for(int level=viewportOverlayLevels;level>=0;--level)for(int i=int(page().count)-1;i>=0;--i)
       if(viewportOverlayDepth(page(),state(),i)==level)
       if(inInputLayer(i,modal)&&policy(i).pointerEvents&&visible(page(),state(),i,true)&&opacity(page(),state(),i)>0&&contains(rect(i),px,py)&&contains(clip(page(),state(),i),px,py)) {
+        if(page().nodes[i].kind==Kind::Joystick&&!joystickHit(i,px,py))continue;
         if(page().nodes[i].motion){const auto &m=motionPose(page(),state(),i);if(!motion_geometry::contains(poseRect(page(),state(),i),m.scale,m.rotation,px,py,m.reveal,page().nodes[i].motion->flags,page().nodes[i].motion->pivotX,page().nodes[i].motion->pivotY,page().nodes[i].kind==Kind::Shape))continue;}
         return i;
       }
@@ -2200,6 +2206,7 @@ struct View::Impl {
     const int *chain=path.data();const size_t length=path.size();
     struct DepthGuard {size_t &depth;~DepthGuard(){--depth;}} depthGuard{eventDepth};
     Event event{type,EventPhase::Target,page().nodes[index].id,page().nodes[index].id,x,y,state()[index].value};
+    if(page().nodes[index].kind==Kind::Joystick)event.joystick=joystickSample(index);
     if(type==EventType::AnimationEnd)event.value=animationEndValue;
 #if NICE_GFX_UI_ENABLE_TEXT_INPUT
     if(type==EventType::Input||type==EventType::Change||type==EventType::Submit) {
@@ -2251,7 +2258,9 @@ struct View::Impl {
     if(!down) {if(restore)settleMotion(false,groupMotion.updated);else abortGroup();return;}
     const int canceledOwner=owner;const bool notifyOwner=coordinated()&&canceledOwner>=0&&!customCompatibility&&ownerStarted&&!ownerFinished;
     ownerFinished=true;
-    down=false; cancelTarget();
+    down=false;
+    if(drag==Drag::Joystick)releaseJoystick(activeControl,false);
+    cancelTarget();
     if(notifyOwner)dispatch(canceledOwner,EventType::GestureCancel);
     // A canceled pager drag returns to its last committed page.
     if(drag==Drag::Pager&&owner>=0) { state()[owner].scrollX=state()[owner].value*pagerStride(owner); invalidate(owner); }
@@ -2640,6 +2649,7 @@ struct View::Impl {
   bool setValue(int i,int32_t v,bool animated=true) {
     animated=animated&&!displayPolicy.slowRefresh;
     if(i<0) return false;
+    if(page().nodes[i].kind==Kind::Joystick)return false;
     if(page().nodes[i].kind==Kind::Pager) return setPage(i,v,true);
 #if NICE_GFX_UI_ENABLE_TEXT_INPUT
     if(page().nodes[i].kind==Kind::InputField){
@@ -2784,6 +2794,45 @@ struct View::Impl {
     if(change&&emit) dispatch(i,EventType::PageChange);
     return true;
   }
+  static int32_t joystickRadius(Rect r,bool floating) {
+    return std::max<int32_t>(1,std::min(r.width,r.height)/(floating?3:2));
+  }
+  static JoystickRect joystickBounds(Rect r,bool floating) {
+    if(floating)return {double(r.x),double(r.y),double(r.width),double(r.height)};
+    const double radius=joystickRadius(r,false);
+    return {r.x+r.width/2-radius,r.y+r.height/2-radius,radius*2,radius*2};
+  }
+  bool joystickHit(int i,int32_t px,int32_t py) const {
+    const Rect r=contentBox(rect(i),styleFor(page(),state(),i));
+    if(r.width<2||r.height<2||!contains(r,px,py))return false;
+    return Joystick::floating(JoystickMode(page().nodes[i].minimum))||Joystick::contains(joystickBounds(r,false),px,py);
+  }
+  JoystickSample joystickSample(int i) const {
+    return i>=0&&i==activeControl&&stick.active()?stickSample:JoystickSample{};
+  }
+  void moveJoystick(int i) {
+    const auto &n=page().nodes[i];
+    const Rect r=contentBox(rect(i),styleFor(page(),state(),i));
+    const auto mode=JoystickMode(n.minimum);
+    const bool floating=Joystick::floating(mode);
+    const int32_t radius=joystickRadius(r,floating);
+    if(!stick.move(0,x,y,joystickBounds(r,floating),mode,{},radius*.5))return;
+    // Clamp only the visual base. A floating contact at an edge still starts at rest.
+    stickX=clamp32(int32_t(stick.originX)-r.x,radius,r.width-radius);
+    stickY=clamp32(int32_t(stick.originY)-r.y,radius,r.height-radius);
+    stickSample=stick.sample(n.maximum*.01,n.step*.01);
+    state()[i].value=stickSample.directions;
+    invalidate(i);
+    dispatch(i,EventType::Input);
+  }
+  void releaseJoystick(int i,bool commit) {
+    if(!stick.active())return;
+    stick.cancel();
+    state()[i].value=0;
+    invalidate(i);
+    dispatch(i,EventType::Input);
+    if(commit&&down)dispatch(i,EventType::Change);
+  }
   void range(int i) {
     const NodeDesc &n=page().nodes[i];const Style &style=styleFor(page(),state(),i);Rect r=contentBox(rect(i),style);
     const auto geometry=detail::rangeGeometry(r,style,(n.flags&VerticalRange)!=0,true,state()[i].value,n.minimum,n.maximum);
@@ -2829,6 +2878,11 @@ struct View::Impl {
     invalidate(activeControl);
     const bool accepted=dispatch(target,EventType::PointerDown);
     if(coordinated())defaultsBlocked=!accepted;
+    if(accepted&&down&&activeControl==target&&target>=0&&page().nodes[target].kind==Kind::Joystick) {
+      drag=Drag::Joystick;
+      moveJoystick(target);
+      endProcessing();return;
+    }
     if(accepted&&down)for(const auto &pair:systemChromePairs)if(pair.page==history.back()){
       if(descendant(target,pair.bar)){systemChromePanel=pair.panel;systemChromeOpening=true;systemChromeHandle=false;break;}
       if(target==pair.handle||systemPanelBlank(target,pair.panel)){systemChromePanel=pair.panel;systemChromeOpening=false;systemChromeHandle=target==pair.handle;break;}
@@ -2855,6 +2909,10 @@ struct View::Impl {
     // A listener may cancel, hide or disable the target. Do not acquire a
     // gesture owner (especially an edge-back preview) after that cancellation.
     if(!down) { endProcessing();return; }
+    if(drag==Drag::Joystick) {
+      if(defaultMove)moveJoystick(activeControl);
+      endProcessing();return;
+    }
     // A custom map/canvas handler can consume a move while retaining this
     // pointer's target. Do not turn it into a built-in drag and PointerCancel;
     // later samples/up still belong to that handler, and a drag cannot click.
@@ -3001,7 +3059,10 @@ struct View::Impl {
       }
     }
     if(coordinated()&&owner>=0&&!customCompatibility&&ownerStarted){ownerFinished=true;dispatch(owner,EventType::GestureEnd);if(!down){endProcessing();return;}}
-    if(drag==Drag::Gesture&&gesture) {
+    if(drag==Drag::Joystick) {
+      releaseJoystick(oldControl,perform);
+      if(!down){endProcessing();return;}
+    } else if(drag==Drag::Gesture&&gesture) {
       const bool horizontal=!verticalSwipe(gesture->direction);
       const int32_t distance=gesture->direction==SwipeDirection::Left?startX-x:gesture->direction==SwipeDirection::Right?x-startX:gesture->direction==SwipeDirection::Up?startY-y:y-startY;
       const int32_t cross=horizontal?abs(y-startY):abs(x-startX);
@@ -4422,6 +4483,25 @@ struct View::Impl {
         if(displayPolicy.monochrome&&j!=v.value)canvas.drawRoundRect(left+j*step,top,size,size,size/2,DisplayPolicy::foregroundOn(s.background));
         else canvas.fillRoundRect(left+j*step,top,size,size,size/2,displayPolicy.monochrome?DisplayPolicy::foregroundOn(s.background):(j==v.value?s.fillColor:s.trackColor));
       }
+    } else if(v.kind==Kind::Joystick&&r.width>=2&&r.height>=2) {
+      // The full activation area remains transparent. Blend the moving circle
+      // once against each underlying tile pixel, including images and gradients.
+      const int32_t cap=std::max<int32_t>(1,std::min(r.width,r.height)/4);
+      const int32_t cx=r.x+clamp32(pressed?snapshotStickX+snapshotKnobX:r.width/2,cap,r.width-cap);
+      const int32_t cy=r.y+clamp32(pressed?snapshotStickY+snapshotKnobY:r.height/2,cap,r.height-cap);
+      if(displayPolicy.monochrome){
+        canvas.fillRoundRect(cx-cap,cy-cap,2*cap,2*cap,cap,DisplayPolicy::foregroundOn(monoBackground));
+      }else{
+        const uint8_t alpha=pressed?144:112;
+        const int32_t bottom=std::min(clipped.y+clipped.height,cy+cap);
+        for(int32_t py=std::max(clipped.y,cy-cap);py<bottom;++py){
+          const double dy=py+.5-cy;
+          const int32_t half=int32_t(std::sqrt(double(cap)*cap-dy*dy)+.5);
+          const int32_t right=std::min(clipped.x+clipped.width,cx+half);
+          for(int32_t px=std::max(clipped.x,cx-half);px<right;++px)
+            canvas.drawPixel(px,py,rgb565_blend::color(s.thumbColor,canvas.readPixel(px,py),alpha));
+        }
+      }
     } else if(v.kind==Kind::Range||v.kind==Kind::Progress) {
       const auto g=detail::rangeGeometry(r,s,(n.flags&VerticalRange)!=0,v.kind==Kind::Range,v.value,n.minimum,n.maximum);
       if(v.kind==Kind::Progress&&s.batteryFill){
@@ -5229,6 +5309,12 @@ struct View::Impl {
     rasterFrame.current.page=&page();
     if(!offscreenPoseOnly)rasterFrame.current.values=state();
     rasterFrame.current.motions=pageMotions[history.back()];snapshotPressed=down&&!canceled&&activeControl>=0&&nodeContains(activeControl,x,y)?activeControl:-1;
+    if(down&&drag==Drag::Joystick&&stick.active()){
+      snapshotPressed=activeControl;snapshotStickX=stickX;snapshotStickY=stickY;
+      const Rect r=contentBox(rect(activeControl),styleFor(page(),state(),activeControl));
+      const double travel=joystickRadius(r,Joystick::floating(stick.mode))*.5;
+      snapshotKnobX=int32_t(std::floor(stick.x*travel+.5));snapshotKnobY=int32_t(std::floor(stick.y*travel+.5));
+    }
     nativeStageCaptureSnapshot();
 #if NICE_GFX_UI_ENABLE_TEXT_INPUT
     if(buildKeyboard(softInput))invalidateKeyboardKeys();snapshotKeyboard=softInput;snapshotKeyboard.pressed=keyboardPressed;
@@ -6081,7 +6167,8 @@ Status View::mount(const ProjectDesc &p) {
     for(uint16_t k=0;k<j;++k)if(strcmp(p.pages[k].path,page.path)==0)return Status::InvalidArgument;
     for(uint16_t i=0;i<page.count;++i) {
       const NodeDesc &n=page.nodes[i];
-      if(uint8_t(n.kind)>uint8_t(Kind::InputField)||!validShape(n))return Status::InvalidArgument;
+      if(n.kind==Kind::Joystick&&(n.value||n.minimum<0||n.minimum>3||n.maximum<0||n.maximum>99||n.step<0||n.step>99))return Status::InvalidArgument;
+      if(uint8_t(n.kind)>uint8_t(Kind::Joystick)||!validShape(n))return Status::InvalidArgument;
 #if !NICE_GFX_UI_ENABLE_TEXT_INPUT
       if(n.kind==Kind::InputField||(n.kind==Kind::Spinbox&&n.inputField&&!n.inputField->readOnly))return Status::Unsupported;
 #endif
@@ -7029,6 +7116,7 @@ bool View::setChartValue(Id id,uint8_t series,uint16_t index,int32_t value){auto
 bool View::appendChartValue(Id id,uint8_t series,int32_t value){auto &s=*impl_;int i=s.find(id);if(i<0||!chartKind(s.page().nodes[i].kind))return false;bool ok=s.instrument(i).append(*s.page().nodes[i].instrument,series,value);if(ok)s.invalidate(i);return ok;}
 bool View::setChartSeries(Id id,uint8_t series,const int32_t *values,size_t count){auto &s=*impl_;int i=s.find(id);if(i<0||!chartKind(s.page().nodes[i].kind))return false;const auto &a=*s.page().nodes[i].instrument;if(series>=a.seriesCount||count>a.capacity||(count&&!values))return false;const auto &old=*s.state()[i].instrument;bool same=old.count[series]==count;if(same)for(size_t j=0;j<count;++j)if(old.value(a,series,int(j))!=values[j]){same=false;break;}if(same)return true;auto &v=s.instrument(i);auto &data=v.writable();v.head[series]=0;v.count[series]=uint16_t(count);for(size_t j=0;j<a.capacity;++j)data[size_t(series)*a.capacity+j]=j<count?values[j]:ChartNone;s.invalidate(i);return true;}
 int32_t View::chartValue(Id id,uint8_t series,uint16_t index)const{auto &s=*impl_;int i=s.find(id);return i<0||!chartKind(s.page().nodes[i].kind)?ChartNone:s.state()[i].instrument->value(*s.page().nodes[i].instrument,series,index);}
+JoystickSample View::joystick(Id id)const{return impl_->project?impl_->joystickSample(impl_->find(id)):JoystickSample{};}
 int32_t View::value(Id id)const{int i=impl_->valueTarget(id);return i<0?0:impl_->state()[i].value;}
 Status View::setImage(Id id,const ImageView &source) {
   int index=-1;const Status target=impl_->imageTarget(id,index);if(target!=Status::Ok)return target;

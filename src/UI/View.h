@@ -4,6 +4,8 @@
 #include "detail/IncrementalFrameGeometry.h"
 #include "detail/AxisMediaPpa.h"
 #include "Compiled.h"
+#include "Joystick.h"
+#define NICE_GFX_UI_JOYSTICK_VERSION 1
 #include "Keys.h"
 #include "MenuMotion.h"
 #include "MonochromeEffects.h"
@@ -74,6 +76,7 @@ struct Event {
   RouteAction routeAction = RouteAction::None;
   Id component = 0; // Public authoring component containing the target, if any.
   int32_t optionIndex = -1; // Option intent; Click remains cancelable before commit.
+  JoystickSample joystick{}; // Input and Change. x/y above remain pointer pixels.
   void stopPropagation() { propagationStopped = true; }
   void stopImmediatePropagation() { immediatePropagationStopped = propagationStopped = true; }
   void preventDefault() { if (cancelable) defaultPrevented = true; }
@@ -615,6 +618,7 @@ class View {
   // retain their normal value semantics. Setters remain silent.
   bool setValue(Id id, int32_t value, bool animateSwitch = true);
   int32_t value(Id id) const;
+  JoystickSample joystick(Id id) const;
   // Media nodes only, including empty gfx-media placeholders. Ordinary upload
   // copies pixels before returning; Image overload shares immutable ownership.
   // A frame already submitted keeps its old source. Failure leaves state intact.
