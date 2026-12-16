@@ -133,6 +133,7 @@ struct MemoryStats {
   size_t residentPages=0, residentNodes=0, stateBytes=0, snapshotBytes=0;
   size_t geometryBytes=0, payloadBytes=0, tileBytes=0, scratchBytes=0;
   size_t cacheBytes=0;
+  size_t glyphCacheBytes=0; // Included in cacheBytes. Shared by views on this display.
 
   size_t totalBytes() const { return stateBytes+snapshotBytes+geometryBytes+payloadBytes+tileBytes+scratchBytes+cacheBytes; }
 };
@@ -449,6 +450,7 @@ class View {
   // Extra pixels worth repainting to avoid one more window/submit operation.
   // Defaults to 32. Changes require an idle raster frame and retain dirty work.
   bool configureMergeSlack(uint32_t pixels);
+  bool configureMergeCost(uint32_t windowNs, uint32_t transferNs = 0, uint32_t paintNs = 0);
   uint32_t mergeSlack() const;
   // Restart on the next tick, or pass an explicit clock shared with tick().
   // stopAnimation restores the authored position and full opacity.

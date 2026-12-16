@@ -1,4 +1,5 @@
 #include "View.h"
+#include "../Graphics/IconRows.h"
 // Arduino compiles every library translation unit, including on AVR targets
 // whose toolchains have no STL containers. Keep basic display use available;
 // the compiled UI requires a platform with a full C++ standard library.
@@ -737,13 +738,13 @@ struct View::Impl {
 
   // Synchronous transports finish reading each tile before returning; only
   // asynchronous DMA can overlap two tiles and needs the second allocation.
-  Impl(NICE_GFX &d, size_t n):display(d),first(n?n:DisplayPolicy::from(d.displayCapabilities()).defaultTilePixels(d.width())),second(d.asynchronous()?first.size():0),canvas(d.width(),d.height()),capacity(first.size()) {
+  Impl(NICE_GFX &d, size_t n):display(d),first(n?n:DisplayPolicy::from(d.displayCapabilities()).defaultTilePixels(d.width())),second(d.asynchronous()?first.size():0),canvas(d),capacity(first.size()) {
     tileBuffers[0]=first.data();tileBuffers[1]=second.size()?second.data():nullptr;
     tileCount=second.size()?2:1;
     refresh=new RefreshScheduler<16>(d,first.data(),second.data(),capacity);
   }
 
-  Impl(NICE_GFX &d,uint16_t *a,uint16_t *b,size_t n):display(d),canvas(d.width(),d.height()),capacity(n) {
+  Impl(NICE_GFX &d,uint16_t *a,uint16_t *b,size_t n):display(d),canvas(d),capacity(n) {
     tileBuffers[0]=a;tileBuffers[1]=b;
     tileCount=b?2:1;
     refresh=new RefreshScheduler<16>(d,a,b,n);
@@ -3151,7 +3152,7 @@ struct View::Impl {
 
     const uint64_t previousHits=textMaskCache.hits(),previousBuilds=textMaskCache.builds(),previousRejects=textMaskCache.rejected();
     const uint32_t resolveStarted=profilingClock?profilingClock():0;
-    detail::TextMaskView mask;const bool resolved=textMaskCache.resolve(layout,mask);
+    detail::TextMaskView mask;const bool resolved=textMaskCache.resolve(layout,mask,&display);
 
     if(profilingClock)stats.textResolveMicros+=profilingClock()-resolveStarted;
 
@@ -3222,7 +3223,7 @@ struct View::Impl {
     const detail::TextMaskLayout layout{style.font,value.text.c_str(),paintCache->lines.data()+geometry.lineFirst,
       geometry.lineCount,box.width,box.height,geometry.textY,style.fontSize,style.textAlign,(value.flags&NoAntialias)==0};
 
-    detail::TextMaskView mask;if(!textMaskCache.resolve(layout,mask))return Status::Unsupported;
+    detail::TextMaskView mask;if(!textMaskCache.resolve(layout,mask,&display))return Status::Unsupported;
 
     stats.textMaskRoiPixels+=uint64_t(clipped.width)*clipped.height;
 
@@ -5333,7 +5334,10 @@ Status View::mount(const ProjectDesc &p) {
 
       if((n.kind==Kind::Range||n.kind==Kind::Progress)&&(n.maximum<=n.minimum||n.step<=0))return Status::InvalidArgument;
       if(n.kind==Kind::Media&&n.media){if(!validMedia(*n.media))return Status::InvalidArgument;if(mediaJpeg(*n.media)&&!s.jpegCache.available())return Status::Unsupported;}
-      if(n.kind==Kind::Icon && !(n.flags&Hidden) && (!n.icon || !n.icon->bitmap || !n.icon->width || !n.icon->height || n.icon->width>128 || n.icon->height>128 || (n.icon->bitsPerPixel!=0&&n.icon->bitsPerPixel!=1&&n.icon->bitsPerPixel!=4) || n.icon->bytes!=(n.icon->bitsPerPixel==4?(n.icon->width+1)/2:(n.icon->width+7)/8)*n.icon->height))return Status::InvalidArgument;
+
+      if (n.kind == Kind::Icon && !(n.flags & Hidden) &&
+          (!n.icon || !nice_gfx::detail::validIcon(*n.icon))) return Status::InvalidArgument;
+
       if(n.kind==Kind::Pager&&contentBox(n.rect,n.style).width<=0)return Status::InvalidArgument;
 
       if(n.pager.indicatorHeight) {
@@ -6144,6 +6148,11 @@ RenderBudget View::renderBudget()const{return impl_->renderBudget;}
 bool View::configurePpaBlend(bool enabled){auto &s=*impl_;if(s.processing||s.refresh->busy())return false;s.ppaBlendEnabled=enabled;return true;}
 bool View::ppaBlendEnabled()const{return impl_->ppaBlendEnabled;}
 bool View::configureMergeSlack(uint32_t pixels){return !impl_->processing&&impl_->refresh->configureMergeSlack(pixels);}
+
+bool View::configureMergeCost(uint32_t windowNs, uint32_t transferNs, uint32_t paintNs) {
+  return !impl_->processing && impl_->refresh->configureMergeCost(windowNs, transferNs, paintNs);
+}
+
 uint32_t View::mergeSlack()const{return impl_->refresh->mergeSlack();}
 
 MemoryStats View::memoryStats()const{const auto &s=*impl_;MemoryStats m;
@@ -6208,6 +6217,12 @@ MemoryStats View::memoryStats()const{const auto &s=*impl_;MemoryStats m;
   }
 
   m.cacheBytes=s.surfacePixels*sizeof(uint16_t)+s.jpegPrefetch.stats().outputBytes;
+
+  if (const auto *cache = s.display.glyphCache()) {
+    m.glyphCacheBytes = sizeof(*cache) + cache->capacity();
+    m.cacheBytes += m.glyphCacheBytes;
+  }
+
 #if NICE_GFX_UI_FIXED_CHROME_PPA
   m.cacheBytes+=s.fixedChromeCache.bytes()+s.fixedChromeKeyScratch.capacity();
 

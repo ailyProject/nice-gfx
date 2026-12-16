@@ -38,7 +38,7 @@ __attribute__((optimize("O3")))
 #endif
 void NICE_GFX::renderTextGlyph(const nice_gfx::TextGlyph &glyph, int32_t x, int32_t y,
     uint32_t foreground, uint32_t background, uint8_t scale, bool opaque,
-    uint16_t targetWidth, uint16_t targetHeight)
+    uint16_t targetWidth, uint16_t targetHeight, const FilledCell *cell)
 {
   if (_vpOoB || !scale || !glyph.width || !glyph.height || !glyph.data) return;
   const uint16_t glyphWidth = targetWidth ? targetWidth : glyph.width;
@@ -115,12 +115,19 @@ void NICE_GFX::renderTextGlyph(const nice_gfx::TextGlyph &glyph, int32_t x, int3
       if (width > length) width = length;
       const int64_t spanX = left + int64_t(sx) * rasterScale;
       const int64_t spanY = top + int64_t(sy) * rasterScale;
+      if (cell && coverage < 15) {
+        const int64_t edge = spanX < cell->left ? cell->left : cell->right;
+        if (spanX < edge && spanX + int64_t(width) * rasterScale > edge)
+          width = uint32_t((edge - spanX) / rasterScale);
+      }
       const int64_t x0 = spanX < clipLeft ? clipLeft : spanX;
       const int64_t y0 = spanY < clipTop ? clipTop : spanY;
       const int64_t x1 = spanX + width * rasterScale > clipRight ? clipRight : spanX + width * rasterScale;
       const int64_t y1 = spanY + rasterScale > clipBottom ? clipBottom : spanY + rasterScale;
       if (x1 > x0 && y1 > y0) {
-        if (textRenderSpan(int32_t(x0), int32_t(y0), int32_t(x1 - x0), int32_t(y1 - y0),
+        if (cell && coverage < 15 && x0 >= cell->left && x1 <= cell->right) {
+          fillRect(int32_t(x0), int32_t(y0), int32_t(x1 - x0), int32_t(y1 - y0), cell->colors[coverage]);
+        } else if (textRenderSpan(int32_t(x0), int32_t(y0), int32_t(x1 - x0), int32_t(y1 - y0),
                            color, opaque ? 15 : coverage)) {
           // The target owns both the clipped span and its RGB565 underlay.
         } else if (opaque || coverage == 15) {
@@ -183,14 +190,36 @@ int16_t NICE_GFX::drawChar(uint16_t uniCode, int32_t x, int32_t y)
     if (!textRenderClip(l, t, r, b) || origin < INT32_MIN || origin > INT32_MAX ||
         origin + _xDatum >= r || origin + _xDatum + width * textsize <= l) return advance;
 
+    if (int64_t(y) + _yDatum >= b || int64_t(y) + _yDatum + mono->height * textsize <= t) return advance;
+
+    FilledCell cell;
+    const bool known = _panel && textcolor != textbgcolor && _antialiasing;
+    if (known) {
+      cell.left = int64_t(x) + _xDatum;
+      cell.right = cell.left + advance;
+      for (uint8_t level = 0; level < 16; ++level)
+        cell.colors[level] = nice_gfx::textCoverageColor(textcolor, textbgcolor, level);
+    }
+
+    auto *cache = acquireGlyphCache();
+    const auto mask = cache ? cache->resolve(*mono, entry) : nice_gfx::OutlineGlyphCache::Mask{};
     uint8_t row[48];
     const nice_gfx::TextGlyph image = {row, width, 1, uint16_t((width + 1) / 2), nice_gfx::TextEncoding::Coverage4};
-    for (int line = 0; line < mono->height; ++line) {
+    const int first = mask.data ? mask.top : 0;
+    const int last = mask.data ? first + mask.rows : mono->height;
+    for (int line = first; line < last; ++line) {
       const int64_t yy = int64_t(y) + line * textsize;
       if (yy + _yDatum >= b || yy > INT32_MAX) break;
       if (yy + _yDatum + textsize <= t) continue;
-      if (mono->outline(mono->bitmap, entry, px, line, row))
-        renderTextGlyph(image, int32_t(origin), int32_t(yy), textcolor, textcolor, textsize, false);
+      if (mask.data) {
+        memset(row, 0, image.stride);
+        memcpy(row + mask.xByte, mask.data + (line - first) * mask.pitch, mask.pitch);
+      } else if (!mono->outline(mono->bitmap, entry, px, line, row)) {
+        continue;
+      }
+
+      renderTextGlyph(image, int32_t(origin), int32_t(yy), textcolor, textcolor, textsize,
+                      false, 0, 0, known ? &cell : nullptr);
     }
     return advance;
   }

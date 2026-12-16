@@ -30,6 +30,7 @@
 #include "../Fonts/FontOptions.h"
 #include "Icon.h"
 #include "../Fonts/Monospace.h"
+#include "../Fonts/OutlineGlyphCache.h"
 #include "../Display/Panel.h"
 #include "../Drivers/Touch/TouchController.h"
 #include "../Core/Geometry.h"
@@ -367,6 +368,12 @@ class NICE_GFX : public nice_gfx::PrintBase { friend class GFX_Sprite; // Sprite
 #endif
   void setCursor(int16_t x, int16_t y);
   int16_t getCursorX(void), getCursorY(void);
+
+  // Glyph caching is off by default. Supplied caches remain caller-owned.
+  // Passing nullptr disables caching, including automatic allocation.
+  void setGlyphCache(nice_gfx::OutlineGlyphCache *cache);
+  nice_gfx::OutlineGlyphCache *glyphCache() const;
+
   void setTextColor(uint16_t color);
   void setTextColor(uint16_t foreground, uint16_t background);
   void setTextSize(uint8_t size);
@@ -482,6 +489,15 @@ class NICE_GFX : public nice_gfx::PrintBase { friend class GFX_Sprite; // Sprite
  //--------------------------------------- private ------------------------------------//
  private:
   const nice_gfx::MonoFont *_monoFont = nullptr;
+
+  enum class GlyphCacheMode : uint8_t { Pending, Owned, Borrowed, Shared };
+  union {
+    nice_gfx::OutlineGlyphCache *_glyphCache = nullptr;
+    NICE_GFX *_glyphCacheSource; // Shared targets follow the display's current cache.
+  };
+  GlyphCacheMode _glyphCacheMode = GlyphCacheMode::Borrowed;
+  nice_gfx::OutlineGlyphCache *acquireGlyphCache();
+
   bool _antialiasing = true;
 
   nice_gfx::Backend *_panel = nullptr; // Internal reference; the concrete display owns its backend and transport.
@@ -521,7 +537,7 @@ class NICE_GFX : public nice_gfx::PrintBase { friend class GFX_Sprite; // Sprite
     WriteScope &operator=(const WriteScope &) = delete;
   };
   explicit NICE_GFX(nice_gfx::Backend &panel); // Internal facade binding only.
-  NICE_GFX(int16_t width, int16_t height); // Offscreen renderer, used by Sprite.
+  NICE_GFX(int16_t width, int16_t height, NICE_GFX *display = nullptr);
 
   // Font decoding is shared; virtual fillRect supplies the memory span target.
   // Packed Sprite colors are indices/bits instead of RGB565 blend colors.
@@ -546,9 +562,17 @@ class NICE_GFX : public nice_gfx::PrintBase { friend class GFX_Sprite; // Sprite
   // result leaves all pixels untouched and retains the shared run renderer.
   virtual bool textRenderGrayGlyph(const nice_gfx::TextGlyph &,uint16_t,uint16_t,int64_t,int64_t,
       const nice_gfx::TextRasterClip &,uint16_t,uint16_t,bool) { return false; }
+  void drawPackedIcon(int32_t x, int32_t y, const nice_gfx::MonoIcon &icon,
+                      uint16_t ink, uint16_t background, uint8_t scale, bool opaque);
+
+  struct FilledCell {
+    int64_t left, right;
+    uint16_t colors[16];
+  };
+
   void renderTextGlyph(const nice_gfx::TextGlyph &glyph, int32_t x, int32_t y,
       uint32_t foreground, uint32_t background, uint8_t scale, bool opaque,
-      uint16_t targetWidth = 0, uint16_t targetHeight = 0);
+      uint16_t targetWidth = 0, uint16_t targetHeight = 0, const FilledCell *cell = nullptr);
 
   int32_t  _init_width, _init_height; // Display w/h as input, used by setRotation()
   int32_t  _width, _height;           // Display w/h as modified by current rotation

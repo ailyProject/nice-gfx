@@ -2,12 +2,71 @@
 ** Function name:           NICE_GFX
 ** Description:             Bind a panel or create an offscreen renderer
 ***************************************************************************************/
-NICE_GFX::NICE_GFX(nice_gfx::Backend &panel) : NICE_GFX(panel.width(), panel.height()) { _panel = &panel; }
+#if NICE_GFX_AUTO_GLYPH_CACHE
+#include "../Platform/Common/GlyphMemory.h"
+#include <new>
+#endif
 
-NICE_GFX::~NICE_GFX() { if (_panel) _panel->finish(); }
+NICE_GFX::NICE_GFX(nice_gfx::Backend &panel) : NICE_GFX(panel.width(), panel.height()) {
+  _panel = &panel;
+#if NICE_GFX_AUTO_GLYPH_CACHE
+  _glyphCacheMode = GlyphCacheMode::Pending;
+#endif
+}
 
-NICE_GFX::NICE_GFX(int16_t w, int16_t h)
+NICE_GFX::~NICE_GFX() {
+  if (_panel) _panel->finish();
+#if NICE_GFX_AUTO_GLYPH_CACHE
+  setGlyphCache(nullptr);
+#endif
+}
+
+void NICE_GFX::setGlyphCache(nice_gfx::OutlineGlyphCache *cache) {
+#if NICE_GFX_AUTO_GLYPH_CACHE
+  if (_glyphCacheMode == GlyphCacheMode::Owned) {
+    if (_glyphCache == cache) return;
+    _glyphCache->~OutlineGlyphCache();
+    nice_gfx::platform::freeGlyphMemory(_glyphCache);
+  }
+#endif
+
+  _glyphCache = cache;
+  _glyphCacheMode = GlyphCacheMode::Borrowed;
+}
+
+nice_gfx::OutlineGlyphCache *NICE_GFX::glyphCache() const {
+  return _glyphCacheMode == GlyphCacheMode::Shared ? _glyphCacheSource->glyphCache() : _glyphCache;
+}
+
+nice_gfx::OutlineGlyphCache *NICE_GFX::acquireGlyphCache() {
+#if NICE_GFX_AUTO_GLYPH_CACHE
+  if (_glyphCacheMode == GlyphCacheMode::Shared) return _glyphCacheSource->acquireGlyphCache();
+  if (_glyphCacheMode != GlyphCacheMode::Pending) return _glyphCache;
+
+  // A failed probe must not cause heap queries on every glyph or tile.
+  _glyphCacheMode = GlyphCacheMode::Borrowed;
+
+  const auto block = nice_gfx::platform::allocateGlyphMemory(_psram_enable);
+  if (block.data) {
+    using Cache = nice_gfx::OutlineGlyphCache;
+    auto *storage = static_cast<uint8_t *>(block.data) + sizeof(Cache);
+    _glyphCache = new (block.data) Cache(storage, block.bytes - sizeof(Cache));
+    _glyphCacheMode = GlyphCacheMode::Owned;
+  }
+
+  return _glyphCache;
+#else
+  return glyphCache();
+#endif
+}
+
+NICE_GFX::NICE_GFX(int16_t w, int16_t h, NICE_GFX *display)
 {
+  if (display) {
+    _glyphCacheSource = display;
+    _glyphCacheMode = GlyphCacheMode::Shared;
+  }
+
   _init_width  = _width  = w;
   _init_height = _height = h;
 

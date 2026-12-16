@@ -544,7 +544,7 @@ void paintTransformedNode(int i,Rect clipped,const DirtyRect &area,uint16_t *pix
     }
     return;
   }
-  if(n.kind==Kind::Icon&&n.icon&&transparent&&!border&&!gradient){
+  if(n.kind==Kind::Icon&&n.icon&&!nice_gfx::detail::packedIcon(*n.icon)&&transparent&&!border&&!gradient){
     const Rect glyph=intersect(mask,{content.x,content.y,n.icon->width,n.icon->height});
     if(glyph.width<=0||glyph.height<=0)return;
     int64_t iconU,iconV;inverse.point(box,clipped.x,clipped.y,iconU,iconV);
@@ -628,6 +628,8 @@ void paintTransformedNode(int i,Rect clipped,const DirtyRect &area,uint16_t *pix
       return;
     }
   }
+  uint8_t iconRow[64];
+  int32_t decodedIconY = -1;
   for(int32_t y=clipped.y;y<clipped.y+clipped.height;++y){
     int64_t localX,localY;inverse.point(box,clipped.x,y,localX,localY);
     int64_t dx,dy;inverse.offset100(box,clipped.x,y,dx,dy);
@@ -657,8 +659,16 @@ void paintTransformedNode(int i,Rect clipped,const DirtyRect &area,uint16_t *pix
         if(detail::sampleMediaPixel(*source,frame,sourceStride,size_t(textureX>>16),size_t(textureY>>16),ram,order,sample)){color=sample;painted=true;}
       }else if(n.kind==Kind::Icon&&n.icon){
         const int32_t ix=lx-content.x,iy=ly-content.y;const MonoIcon &icon=*n.icon;
-        if(ix>=0&&iy>=0&&ix<icon.width&&iy<icon.height){const bool gray=icon.bitsPerPixel==4;const size_t row=gray?(icon.width+1)/2:(icon.width+7)/8;
-          const uint8_t b=pgm_read_byte(icon.bitmap+size_t(iy)*row+size_t(gray?ix/2:ix/8));
+        if (ix >= 0 && iy >= 0 && ix < icon.width && iy < icon.height) {
+          const bool packed = nice_gfx::detail::packedIcon(icon);
+          const bool gray = packed || icon.bitsPerPixel == 4;
+          const size_t row = gray ? (icon.width + 1) / 2 : (icon.width + 7) / 8;
+          if (packed && decodedIconY != iy) {
+            if (!nice_gfx::detail::decodeIconRow(icon, iy, iconRow)) return;
+            decodedIconY = iy;
+          }
+          const uint8_t b = packed ? iconRow[ix / 2] :
+              pgm_read_byte(icon.bitmap + size_t(iy) * row + size_t(gray ? ix / 2 : ix / 8));
           uint8_t coverage=gray?uint8_t(((ix&1)?b&15:b>>4)*17):uint8_t((b&(0x80>>(ix&7)))?255:0);
           if(v.flags&NoAntialias)coverage=coverage>=128?255:0;
           if(coverage){color=coverage==255?style.color:rgb565_blend::color(style.color,color,coverage);painted=true;}

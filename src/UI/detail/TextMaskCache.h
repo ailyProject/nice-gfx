@@ -52,8 +52,8 @@ struct TextMaskView {
 // receives its exact final 0..15 coverage; it never reads or stores RGB565.
 class TextMaskCanvas final : public NICE_GFX {
  public:
-  TextMaskCanvas(int16_t width,int16_t height,uint8_t *pixels,size_t stride)
-    : NICE_GFX(width,height),pixels_(pixels),stride_(stride) {
+  TextMaskCanvas(int16_t width,int16_t height,uint8_t *pixels,size_t stride,NICE_GFX *display=nullptr)
+    : NICE_GFX(width,height,display),pixels_(pixels),stride_(stride) {
     setViewport(0,0,width,height,false);
     setTextColor(0xffff); // Equal foreground/background selects transparency.
   }
@@ -131,7 +131,7 @@ class TextMaskCache {
 
   void clear(){for(auto &slot:slots_)discard(slot);}
 
-  bool resolve(const TextMaskLayout &layout,TextMaskView &output) {
+  bool resolve(const TextMaskLayout &layout,TextMaskView &output,NICE_GFX *display=nullptr) {
     output=TextMaskView{};
 
     size_t length=0;if(!validLayout(layout,length))return false;
@@ -184,7 +184,7 @@ class TextMaskCache {
 
     std::memcpy(slot->text,layout.text,length+1);resident_+=allocated;
     std::memset(pixels,0,maskBytes);
-    TextMaskCanvas canvas(int16_t(layout.width),int16_t(layout.height),pixels,stride);
+    TextMaskCanvas canvas(int16_t(layout.width),int16_t(layout.height),pixels,stride,display);
     canvas.setFont(layout.font);canvas.setTextSize(layout.fontSize);canvas.setAntialiasing(layout.antialias);
 
     int32_t y=layout.textY;const int32_t advance=int32_t(layout.font->height)*layout.fontSize;

@@ -4,8 +4,8 @@
 
 namespace nice_gfx {
 
-// Fixed storage. Merge when the enclosing rectangle costs no more than the two
-// original rectangles plus mergeSlack pixels. At capacity, merge the incoming
+// Fixed storage. Include the number of real transfer windows after tiling.
+// At capacity, merge the incoming
 // rectangle with the cheapest existing one; invalidation is never discarded.
 template<size_t Capacity = 16>
 class DirtyRegions {
@@ -13,6 +13,28 @@ class DirtyRegions {
  public:
   explicit DirtyRegions(uint32_t mergeSlack = 32) : slack_(mergeSlack) {}
   uint32_t mergeSlack() const { return slack_; }
+  void setTileGeometry(size_t capacity, uint8_t ax, uint8_t ay) {
+    capacity_ = capacity;
+    ax_ = ax;
+    ay_ = ay;
+  }
+
+  // Mirror the scheduler's row bands and its one-aligned-row column splits.
+  uint32_t windows(const DirtyRect &r) const {
+    if (!capacity_ || !ax_ || !ay_ || r.pixels() <= capacity_) return 1;
+    const size_t columns = capacity_ / ay_ / ax_ * ax_;
+    if (!columns) return 1;
+    const uint32_t width = uint32_t(r.width), height = uint32_t(r.height);
+    if (width > columns)
+      return uint32_t((1 + (width - 1) / columns) * (1 + (height - 1) / ay_));
+    const size_t rows = capacity_ / width / ay_ * ay_;
+    return uint32_t(1 + (height - 1) / rows);
+  }
+
+  uint64_t cost(const DirtyRect &r) const {
+    return r.pixels() + uint64_t(slack_) * windows(r);
+  }
+
   size_t size() const { return count_; }
   bool empty() const { return !count_; }
   const DirtyRect &operator[](size_t index) const { return regions_[index]; }
@@ -26,16 +48,16 @@ class DirtyRegions {
     r.height = int32_t((bottom < height ? bottom : height) - r.y);
     for (size_t i = 0; i < count_;) {
       const DirtyRect joined = unite(r, regions_[i]);
-      if (joined.pixels() <= r.pixels() + regions_[i].pixels() + slack_) {
+      if (cost(joined) <= cost(r) + cost(regions_[i])) {
         r = joined; regions_[i] = regions_[--count_]; i = 0;
       } else ++i;
     }
     if (count_ == Capacity) {
       size_t best = 0;
-      uint64_t cost = UINT64_MAX;
+      uint64_t bestCost = UINT64_MAX;
       for (size_t i = 0; i < count_; ++i) {
-        const uint64_t increase = unite(r, regions_[i]).pixels() - regions_[i].pixels();
-        if (increase < cost) { best = i; cost = increase; }
+        const uint64_t increase = cost(unite(r, regions_[i])) - cost(regions_[i]);
+        if (increase < bestCost) { best = i; bestCost = increase; }
       }
       r = unite(r, regions_[best]); regions_[best] = regions_[--count_];
       // Apply the same coalescing rule after the capacity-forced merge.
@@ -54,6 +76,8 @@ class DirtyRegions {
   DirtyRect regions_[Capacity];
   size_t count_ = 0;
   uint32_t slack_;
+  size_t capacity_ = 0;
+  uint8_t ax_ = 1, ay_ = 1;
 };
 
 struct RefreshStats {
@@ -118,6 +142,7 @@ class RefreshScheduler {
     area.x = left - left % ax; area.y = top - top % ay;
     area.width = ((endX + ax - 1) / ax * ax) - area.x;
     area.height = ((endY + ay - 1) / ay * ay) - area.y;
+    pending_.setTileGeometry(tileCapacity(), uint8_t(ax), uint8_t(ay));
     pending_.add(area, panel_->width(), panel_->height());
   }
   void invalidateAll() {
@@ -149,6 +174,7 @@ class RefreshScheduler {
   bool configureMergeSlack(uint32_t pixels) {
     if (active_) return false;
     DirtyRegions<Capacity> pending(pixels);
+    if (panel_) pending.setTileGeometry(tileCapacity(), panel_->windowAlignmentX(), panel_->windowAlignmentY());
     if (panel_) for (size_t i = 0; i < pending_.size(); ++i)
       pending.add(pending_[i], panel_->width(), panel_->height());
     pending_ = pending;
@@ -156,6 +182,23 @@ class RefreshScheduler {
     return true;
   }
   uint32_t mergeSlack() const { return pending_.mergeSlack(); }
+
+  // Costs are in ns. For RGB565 serial panels the wire time can be
+  // derived from clock and lane count. Other transports supply measured time.
+  bool configureMergeCost(uint32_t windowNs, uint32_t transferNs = 0, uint32_t paintNs = 0) {
+    if (active_ || !panel_) return false;
+    uint64_t perPixel = transferNs;
+    if (!perPixel) {
+      const auto bus = panel_->transportInfo();
+      const auto caps = panel_->capabilities();
+      if (!bus.frequency || !bus.lanes || bus.lanes > 4 ||
+          caps.bitsPerPixel != 16 || caps.slowRefresh()) return false;
+      const uint64_t rate = uint64_t(bus.frequency) * bus.lanes;
+      perPixel = (16000000000ULL + rate - 1) / rate;
+    }
+
+    return configureMergeSlack(uint32_t(windowNs / (perPixel + paintNs)));
+  }
 
   // Limit each ordinary raster tile without resizing caller-owned storage.
   // A bounded scheduler uses its renderer instead of draining direct surfaces.
@@ -350,6 +393,11 @@ class RefreshScheduler {
     return status_ = s;
   }
  private:
+  size_t tileCapacity() const {
+    if (panel_->supportsFrameBlit() && !pixelBudget_ && !circularClip_) return 0;
+    return pixelBudget_ && pixelBudget_ < capacity_ ? pixelBudget_ : capacity_;
+  }
+
   template<class UInt> static uint32_t integerRoot(UInt value) {
     UInt result=0,bit=UInt(1)<<(sizeof(UInt)*8-2);
     while(bit>value)bit>>=2;

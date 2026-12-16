@@ -41,7 +41,7 @@ void spriteCopyRows(uint8_t *dst,size_t dstStride,const uint8_t *src,size_t srcS
 ** Function name:           GFX_Sprite
 ** Description:             Class constructor
 ***************************************************************************************/
-GFX_Sprite::GFX_Sprite(NICE_GFX *gfx) : NICE_GFX(0, 0)
+GFX_Sprite::GFX_Sprite(NICE_GFX *gfx) : NICE_GFX(0, 0, gfx)
 {
   _gfx = gfx;     // Pointer to gfx class so we can call member functions
 

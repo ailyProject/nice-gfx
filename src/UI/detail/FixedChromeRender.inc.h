@@ -48,7 +48,7 @@ bool fixedChromeTextOutsideStrip(uint16_t i,Rect strip){
     box.width,box.height,g.textY,style.fontSize,style.textAlign,(v.flags&NoAntialias)==0};
   const auto hits=textMaskCache.hits(),builds=textMaskCache.builds(),rejects=textMaskCache.rejected();
   const uint32_t started=profilingClock?profilingClock():0;detail::TextMaskView mask;
-  const bool resolved=textMaskCache.resolve(layout,mask);
+  const bool resolved=textMaskCache.resolve(layout,mask,&display);
   if(profilingClock)stats.textResolveMicros+=profilingClock()-started;
   stats.textMaskHits+=textMaskCache.hits()-hits;stats.textMaskBuilds+=textMaskCache.builds()-builds;
   stats.textMaskRejects+=textMaskCache.rejected()-rejects;stats.textMaskBytes=textMaskCache.bytes();

@@ -17,6 +17,8 @@ namespace nice_gfx {
 class TileCanvas : public NICE_GFX {
  public:
   TileCanvas(int16_t width, int16_t height) : NICE_GFX(width, height) {}
+  explicit TileCanvas(NICE_GFX &display) : NICE_GFX(display.width(), display.height(), &display) {}
+
   void resize(int16_t w, int16_t h) {
     _init_width = _width = w; _init_height = _height = h; detach();
   }
@@ -151,23 +153,41 @@ class TileCanvas : public NICE_GFX {
       }
       return true;
     }
-    for(uint16_t sy=clip.top;sy<clip.bottom;++sy){
-      const uint8_t *source=glyph.data+size_t(sy)*glyph.stride;
-      uint16_t *dst=target;uint8_t packed=0;
-      for(uint16_t sx=clip.left;sx<clip.right;++sx,++dst){
-        if(!(sx&1)||sx==clip.left)packed=uint8_t(pgm_read_byte(source+sx/2));
-        const uint8_t coverage=uint8_t((sx&1)?packed&15:packed>>4);
-        if(opaque)*dst=palette[coverage];
-        else if(coverage==15)*dst=ink;
-        else if(coverage){
+    const auto paint = [&](uint16_t *dst, uint8_t coverage) {
+      if (opaque) *dst = palette[coverage];
+      else if (coverage == 15) *dst = ink;
+      else if (coverage) {
 #if defined(CONFIG_IDF_TARGET_ESP32S31)
-          *dst=paletteBlend(foreground,*dst,coverage);
+        *dst = paletteBlend(foreground, *dst, coverage);
 #else
-          *dst=stored(textCoverageColor(foreground,stored(*dst),coverage));
+        *dst = stored(textCoverageColor(foreground, stored(*dst), coverage));
 #endif
+      }
+    };
+
+    for (uint16_t sy = clip.top; sy < clip.bottom; ++sy) {
+      const uint8_t *source = glyph.data + size_t(sy) * glyph.stride;
+      uint16_t *dst = target;
+      uint16_t sx = clip.left;
+      if (sx & 1) {
+        paint(dst++, pgm_read_byte(source + sx / 2) & 15);
+        ++sx;
+      }
+
+      for (; sx + 1 < clip.right; sx += 2, dst += 2) {
+        const uint8_t pair = pgm_read_byte(source + sx / 2);
+        if (pair == 0) {
+          if (opaque) dst[0] = dst[1] = palette[0];
+        } else if (pair == 255) {
+          dst[0] = dst[1] = ink;
+        } else {
+          paint(dst, pair >> 4);
+          paint(dst + 1, pair & 15);
         }
       }
-      target+=stride_;
+
+      if (sx < clip.right) paint(dst, pgm_read_byte(source + sx / 2) >> 4);
+      target += stride_;
     }
     return true;
   }
