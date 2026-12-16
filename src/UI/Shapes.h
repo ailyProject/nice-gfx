@@ -10,8 +10,9 @@ namespace nice_gfx { namespace htmlui {
 inline bool validShape(const NodeDesc &node) {
   if(node.kind!=Kind::Shape)return node.shape==nullptr;
   const ShapeDesc *s=node.shape;
-  if(!s||uint8_t(s->type)>uint8_t(ShapeType::Polygon)||s->flags>3||s->strokeWidth>64||
+  if(!s||uint8_t(s->type)>uint8_t(ShapeType::Polygon)||s->flags>7||s->strokeWidth>64||
      !s->viewWidth||s->viewWidth>4096||!s->viewHeight||s->viewHeight>4096||s->count>64)return false;
+  if ((s->flags & ShapeSmooth) && s->type != ShapeType::Circle && s->type != ShapeType::Ellipse) return false;
   if((s->flags&ShapeStroke)&&!s->strokeWidth)return false;
   if((s->type==ShapeType::Line||s->type==ShapeType::Polyline)&&(s->flags&ShapeFill))return false;
   const bool vertices=s->type==ShapeType::Line||s->type==ShapeType::Polyline||s->type==ShapeType::Polygon;

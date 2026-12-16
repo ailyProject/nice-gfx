@@ -32,6 +32,7 @@ struct MonoFont {
   // A size descriptor shares its outline data with every other size.
   // Keeping the rasterizer behind this pointer lets bitmap-only builds omit it.
   decltype(&detail::outlineRow) outline = nullptr;
+  decltype(&detail::outlineRows) outlineRows = nullptr;
 };
 
 inline MonoFont makeOutlineFont(const uint8_t *data, uint8_t px) {
@@ -46,6 +47,9 @@ inline MonoFont makeOutlineFont(const uint8_t *data, uint8_t px) {
   result.height = uint8_t(detail::outlineHeight(px));
   result.bitsPerPixel = 4;
   result.outline = detail::outlineRow;
+#if NICE_GFX_OUTLINE_BATCH == 4 && !defined(__AVR__)
+  result.outlineRows = detail::outlineRows;
+#endif
 
   return result;
 }

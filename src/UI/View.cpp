@@ -11,6 +11,8 @@
 #include "detail/MenuMotion.h"
 #include "../Graphics/MonoConvert.h"
 #include "detail/RangeGeometry.h"
+#include "detail/EllipseCoverage.h"
+#include "detail/TextDamage.h"
 #include "detail/MonochromeControls.h"
 #include "MotionGeometry.h"
 #include "Transition.h"
@@ -1144,7 +1146,7 @@ struct View::Impl {
 
     char text[160];snprintf(text,sizeof(text),"%.*s%ld%s",int(placeholder-format),format,long(state()[index].value),placeholder+7);
 
-    if(state()[link->text].text.set(text))invalidate(link->text);
+    replaceText(link->text, text);
   }
 
   void revealComponentSelection(const PageDesc &p,RetainedVector<State> &values,const ComponentDesc &component) {
@@ -2976,6 +2978,33 @@ struct View::Impl {
     r=contentBox(r,style);if(n.kind==Kind::Checkbox){const int32_t w=std::min<int32_t>(r.width,int32_t(style.thumbWidth)+8);r.x+=w;r.width-=w;}return r;
   }
 
+  void replaceText(int i, const char *value) {
+    auto &v = state()[i];
+    const auto &n = page().nodes[i];
+    const Style &s = styleFor(page(), state(), i);
+    const char *text = value ? value : "";
+    if (!strcmp(text, v.text.c_str())) return;
+
+    if ((v.kind == Kind::Text || v.kind == Kind::Label) && s.font && s.font->outline &&
+        !n.motion && !rotated(page(), state(), i) && !menuMotionEnabled() &&
+        !transition.active && !groupMotion.active && !v.animating) {
+      const Rect box = textBox(rect(i), n, s);
+      Rect damage;
+
+      const auto decode = [this](const char *str, size_t &at, size_t end) { return nextCode(str, at, end); };
+      if (detail::textDamage(s, box, v.text.c_str(), text, damage, decode)) {
+        v.text.set(text);
+        surfaceWarmPending = !surfaces.empty();
+        ++surfaceMutationEpoch;
+        invalidatePageRect(intersect(intersect(box, damage), clip(page(), state(), i)));
+        return;
+      }
+    }
+
+    v.text.set(text);
+    invalidate(i);
+  }
+
   void prepareText(FrameCache &cache,Geometry &g,const NodeDesc &n,const State &v,const Style &style) {
     g.lineFirst=uint32_t(cache.lines.size());g.lineCount=0;g.textY=0;g.ellipsisCount=0;
 
@@ -3930,7 +3959,20 @@ struct View::Impl {
 
     if(v.control){const auto *desc=controlDescription(n.id);if(desc){paintControl(*desc,n,v,*contentStyle,r,disabled);return;}}
     if(v.kind==Kind::InputField){paintInputField(n,v,*contentStyle,r);return;}
-    if(v.kind==Kind::Shape&&n.shape&&r.width>0&&r.height>0){ShapeDesc shape=*n.shape;applyFocusShape(focusedStyle,shape);renderShape(canvas,shape,r,clipped,s.radius,s.cornerRadii);return;}
+    if (v.kind == Kind::Shape && n.shape && r.width > 0 && r.height > 0) {
+      ShapeDesc shape = *n.shape;
+      applyFocusShape(focusedStyle, shape);
+
+#if NICE_GFX_ENABLE_SMOOTH_SHAPES
+      if ((shape.flags & ShapeSmooth) && !displayPolicy.monochrome && !(v.flags & NoAntialias) && r.width > 1 && r.height > 1) {
+        detail::paintSmoothEllipse(canvas, shape, r, clipped);
+        return;
+      }
+#endif
+
+      renderShape(canvas, shape, r, clipped, s.radius, s.cornerRadii);
+      return;
+    }
     if(n.instrument&&r.width>0&&r.height>0){NodeDesc styled=n;styled.style=*contentStyle;styled.flags=v.flags|(displayPolicy.monochrome?NoAntialias:0);renderInstrument(canvas,styled,*v.instrument,v.value,r,displayPolicy.monochrome);return;}
 
     const MediaDesc *source=v.kind==Kind::Media?media(n,v):nullptr;
@@ -5774,7 +5816,17 @@ const char *View::path()const{return impl_->project?impl_->page().path:"";}
 
 size_t View::historySize()const{return impl_->history.size();}
 
-bool View::setText(Id id,const char *text){int i=impl_->textTarget(id);if(i<0)return false;auto &s=*impl_;if(s.controlDescription(s.page().nodes[i].id))return s.setControlText(i,text);if(s.page().nodes[i].kind==Kind::InputField)return s.setInputText(i,text);if(s.state()[i].text.set(text))s.invalidate(i);return true;}
+bool View::setText(Id id, const char *text) {
+  auto &s = *impl_;
+  const int i = s.textTarget(id);
+  if (i < 0) return false;
+
+  if (s.controlDescription(s.page().nodes[i].id)) return s.setControlText(i, text);
+  if (s.page().nodes[i].kind == Kind::InputField) return s.setInputText(i, text);
+
+  s.replaceText(i, text);
+  return true;
+}
 
 const char *View::text(Id id)const{int i=impl_->textTarget(id);return i<0?"":impl_->state()[i].text.c_str();}
 

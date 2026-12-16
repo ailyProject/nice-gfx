@@ -125,7 +125,7 @@ inline size_t mediaFrameBytes(const MediaDesc &m,size_t stride=0) { return (stri
 inline const uint8_t *mediaPixels(const MediaDesc &m) { return m.pixels+(mediaColorKeyed(m)?2:0); }
 
 enum class ShapeType : uint8_t { Circle, Ellipse, Rect, Line, Polyline, Polygon };
-enum ShapeFlags : uint8_t { ShapeFill = 1, ShapeStroke = 2 };
+enum ShapeFlags : uint8_t { ShapeFill = 1, ShapeStroke = 2, ShapeSmooth = 4 };
 struct ShapePoint { uint16_t x, y; };
 
 // Logical coordinates scale with the node's content box. The renderer insets

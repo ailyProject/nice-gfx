@@ -183,7 +183,6 @@ int16_t NICE_GFX::drawChar(uint16_t uniCode, int32_t x, int32_t y)
 
     const int px = mono->width;
     const int advance = nice_gfx::detail::outlineAdvance(mono->bitmap, entry, px) * textsize;
-    if (textcolor != textbgcolor) fillRect(x, y, advance, mono->height * textsize, textbgcolor);
     const int64_t origin = int64_t(x) + nice_gfx::detail::outlineLeft(mono->bitmap, px) * textsize;
     const uint16_t width = uint16_t(nice_gfx::detail::outlineWidth(mono->bitmap, px));
     int32_t l, t, r, b;
@@ -201,26 +200,84 @@ int16_t NICE_GFX::drawChar(uint16_t uniCode, int32_t x, int32_t y)
         cell.colors[level] = nice_gfx::textCoverageColor(textcolor, textbgcolor, level);
     }
 
-    auto *cache = acquireGlyphCache();
-    const auto mask = cache ? cache->resolve(*mono, entry) : nice_gfx::OutlineGlyphCache::Mask{};
-    uint8_t row[48];
-    const nice_gfx::TextGlyph image = {row, width, 1, uint16_t((width + 1) / 2), nice_gfx::TextEncoding::Coverage4};
-    const int first = mask.data ? mask.top : 0;
-    const int last = mask.data ? first + mask.rows : mono->height;
-    for (int line = first; line < last; ++line) {
-      const int64_t yy = int64_t(y) + line * textsize;
-      if (yy + _yDatum >= b || yy > INT32_MAX) break;
-      if (yy + _yDatum + textsize <= t) continue;
-      if (mask.data) {
-        memset(row, 0, image.stride);
-        memcpy(row + mask.xByte, mask.data + (line - first) * mask.pitch, mask.pitch);
-      } else if (!mono->outline(mono->bitmap, entry, px, line, row)) {
-        continue;
+    const int64_t top = int64_t(y) + _yDatum;
+    const int left = nice_gfx::detail::outlineLeft(mono->bitmap, px);
+    const int first = top < t ? int((t - top) / textsize) : 0;
+    const int last = top + mono->height * textsize > b ? int((b - top + textsize - 1) / textsize) : mono->height;
+    bool stream = false;
+
+    // One opaque window is safe only if no overhanging ink needs the
+    // neighbouring background. Keep the original path for clipped cells.
+    if (known && textsize == 1 && advance > 0 && cell.left >= l && cell.right <= r &&
+        first == 0 && last == mono->height && _panel->windowAlignmentX() == 1 &&
+        _panel->windowAlignmentY() == 1 && advance - left <= width && supportsTextCoverage()) {
+      const nice_gfx::detail::OutlineBounds bounds(mono->bitmap, entry);
+      const int xo = nice_gfx::detail::outlineByte(mono->bitmap + 3);
+      const int em = nice_gfx::detail::outlineByte(mono->bitmap + 2);
+      stream = bounds.empty() || (bounds.x0 >= xo && (bounds.x1 - xo) * px <= advance * em);
+    }
+
+    if (stream) {
+      beginPanelWrite();
+      setWindow(int32_t(cell.left), int32_t(top), int32_t(cell.right - 1), int32_t(top + mono->height - 1));
+    } else if (textcolor != textbgcolor) {
+      fillRect(x, y, advance, mono->height * textsize, textbgcolor);
+    }
+
+    auto emit = [&](int line, const uint8_t *row) {
+      if (stream) {
+        int start = 0;
+        uint8_t level = 0;
+        for (int col = 0; col < advance; ++col) {
+          const int sx = col - left;
+          const uint8_t next = row ? (row[sx / 2] >> ((sx & 1) ? 0 : 4)) & 15 : 0;
+          if (next == level) continue;
+          if (col != start && _runtimeStatus == nice_gfx::Status::Ok)
+            _runtimeStatus = _panel->append(cell.colors[level], col - start);
+          level = next;
+          start = col;
+        }
+        if (_runtimeStatus == nice_gfx::Status::Ok)
+          _runtimeStatus = _panel->append(cell.colors[level], advance - start);
+        return;
       }
 
+      if (!row) return;
+      const int64_t yy = int64_t(y) + line * textsize;
+      if (yy > INT32_MAX) return;
+      const nice_gfx::TextGlyph image = {row, width, 1, uint16_t((width + 1) / 2), nice_gfx::TextEncoding::Coverage4};
       renderTextGlyph(image, int32_t(origin), int32_t(yy), textcolor, textcolor, textsize,
                       false, 0, 0, known ? &cell : nullptr);
+    };
+
+    auto *cache = acquireGlyphCache();
+    const auto mask = cache ? cache->resolve(*mono, entry) : nice_gfx::OutlineGlyphCache::Mask{};
+
+    // Small clipped tiles cost less to scan directly than to build an index.
+    if (!mask.data && mono->outlineRows && last - first >= 16) {
+      mono->outlineRows(mono->bitmap, entry, px, first, last,
+        [](void *context, int line, const uint8_t *row) {
+          (*static_cast<decltype(emit) *>(context))(line, row);
+        }, &emit);
+    } else {
+      uint8_t row[48];
+
+      for (int line = first; line < last; ++line) {
+        if (mask.data) {
+          if (line < mask.top || line >= mask.top + mask.rows) {
+            if (stream) emit(line, nullptr);
+            continue;
+          }
+          memset(row, 0, (width + 1) / 2);
+          memcpy(row + mask.xByte, mask.data + (line - mask.top) * mask.pitch, mask.pitch);
+          emit(line, row);
+        } else {
+          emit(line, mono->outline(mono->bitmap, entry, px, line, row) ? row : nullptr);
+        }
+      }
     }
+
+    if (stream) endPanelWrite();
     return advance;
   }
   if (const nice_gfx::MonoFont *fallback = nice_gfx::detail::monoFallback(*mono, uniCode)) {

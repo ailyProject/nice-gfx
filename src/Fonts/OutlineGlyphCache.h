@@ -52,23 +52,11 @@ class OutlineGlyphCache {
   static Record bounds(const MonoFont &font, const uint8_t *entry) {
     using namespace detail;
     const uint8_t *base = font.bitmap;
-    const uint32_t offset = outlineWord(entry + 3) | (uint32_t(outlineByte(entry + 5)) << 16);
-    const uint8_t *p = base + 5 + uint32_t(outlineWord(base)) * 6 + offset;
-    int x0 = 255, y0 = 255, x1 = 0, y1 = 0;
-
-    while (const uint16_t count = outlineWord(p)) {
-      p += 2;
-      for (uint16_t i = 0; i < count; ++i, p += 2) {
-        int x = outlineByte(p), y = outlineByte(p + 1);
-        if (x < x0) x0 = x;
-        if (y < y0) y0 = y;
-        if (x > x1) x1 = x;
-        if (y > y1) y1 = y;
-      }
-    }
+    const OutlineBounds bounds(base, entry);
+    const int x0 = bounds.x0, x1 = bounds.x1, y0 = bounds.y0, y1 = bounds.y1;
 
     Record r{base, entry, font.width, 0, 0, 0, 0};
-    if (x0 >= x1 || y0 >= y1) return r;
+    if (bounds.empty()) return r;
 
     const int px = font.width, em = outlineByte(base + 2);
     const int left = outlineLeft(base, px), xo = outlineByte(base + 3);
