@@ -40,7 +40,7 @@ template<class Runtime> bool validDynamicBounds(const Runtime &s,int index,Rect 
 }
 template<class Runtime> bool validDynamicStyle(const Runtime &s,int index,const Style &style) {
   const auto &page=s.page();const auto &node=page.nodes[index];const Rect rect=s.layoutRect(page,s.state(),index);
-  if(style.fontSize>7||style.textAlign>2||!validGradient(style.gradient,rect))return false;
+  if(style.fontSize>devicePixels(7)||style.textAlign>2||!validGradient(style.gradient,rect))return false;
   if(hasText(node.kind)&&(!style.font||!style.fontSize))return false;
   if(style.font&&style.font!=s.styleFor(page,s.state(),index).font&&!validFont(*style.font))return false;
   if(node.kind==Kind::Pager&&!sameDynamicRect(contentBox(rect,style),contentBox(rect,s.styleFor(page,s.state(),index))))return false;

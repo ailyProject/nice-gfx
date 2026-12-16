@@ -5,7 +5,7 @@
 #include <string.h>
 
 #ifndef NICE_GFX_AUTO_GLYPH_CACHE
-#define NICE_GFX_AUTO_GLYPH_CACHE 0
+#define NICE_GFX_AUTO_GLYPH_CACHE 1
 #endif
 
 namespace nice_gfx {

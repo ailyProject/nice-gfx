@@ -39,7 +39,7 @@ int16_t NICE_GFX::getCursorY(void)
 ***************************************************************************************/
 void NICE_GFX::setTextSize(uint8_t s)
 {
-  if (s>7) s = 7; // Limit the maximum size multiplier so byte variables can be used for rendering
+  if (s > nice_gfx::devicePixels(7)) s = nice_gfx::devicePixels(7);
   textsize = (s > 0) ? s : 1; // Don't allow font size 0
 }
 
@@ -184,7 +184,7 @@ int16_t NICE_GFX::height(void)
 
 // Measurement uses local UTF-8 decoding so a partially received print()
 // character is not consumed by textWidth().
-#if NICE_GFX_NATIVE_IDF
+#if NICE_GFX_STD_TEXT
 int16_t NICE_GFX::textWidth(const std::string &string) { return textWidth(string.c_str()); }
 #else
 int16_t NICE_GFX::textWidth(const String &string) { return textWidth(string.c_str()); }

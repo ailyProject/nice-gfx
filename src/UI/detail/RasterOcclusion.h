@@ -1,5 +1,6 @@
 #pragma once
 #include "../Compiled.h"
+#include <algorithm>
 
 namespace nice_gfx { namespace htmlui { namespace raster_occlusion {
 
@@ -21,7 +22,7 @@ inline int32_t inset(int32_t radius,int32_t row,int32_t height) {
   else extent=root(remainder+d-1);
   return radius-int32_t(extent);
 }
-inline Rect interior(Rect shape,int32_t radius,Rect clipped) {
+inline Rect interior(Rect shape,int32_t radius,Rect clipped,bool smooth=false) {
   if(shape.width<=0||shape.height<=0||clipped.width<=0||clipped.height<=0)return {0,0,0,0};
   if(radius<0||radius>255||radius>shape.width/2||radius>shape.height/2)return {0,0,0,0};
   const int64_t top=clipped.y>shape.y?clipped.y:shape.y;
@@ -30,7 +31,16 @@ inline Rect interior(Rect shape,int32_t radius,Rect clipped) {
   if(bottom<=top)return {0,0,0,0};
   const int32_t a=inset(radius,int32_t(top-shape.y),shape.height);
   const int32_t b=inset(radius,int32_t(bottom-shape.y-1),shape.height);
-  const int32_t margin=a>b?a:b;
+  // For antialiased corners only skip pixels whose entire area lies
+  // inside the arc. A midpoint span can include partially covered pixels.
+  int32_t margin=a>b?a:b;
+  if(smooth && radius>0){
+    const int32_t row=std::min<int32_t>(int32_t(top-shape.y),int32_t(shape.y+shape.height-bottom));
+    if(row<radius){
+      const int32_t d=radius-row;
+      margin=std::max<int32_t>(margin,radius-int32_t(root(uint32_t(radius*radius-d*d))));
+    }
+  }
   const int64_t left=clipped.x>int64_t(shape.x)+margin?clipped.x:int64_t(shape.x)+margin;
   const int64_t right=int64_t(clipped.x)+clipped.width<int64_t(shape.x)+shape.width-margin?
     int64_t(clipped.x)+clipped.width:int64_t(shape.x)+shape.width-margin;

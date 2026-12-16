@@ -24,7 +24,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-#if NICE_GFX_NATIVE_IDF
+#if NICE_GFX_STD_TEXT
 #include <string>
 #endif
 #include "../Fonts/FontOptions.h"
@@ -361,7 +361,7 @@ class NICE_GFX : public nice_gfx::PrintBase { friend class GFX_Sprite; // Sprite
   int16_t drawNumber(long value, int32_t x, int32_t y);
   int16_t drawFloat(float value, uint8_t decimal, int32_t x, int32_t y);
   int16_t drawString(const char *string, int32_t x, int32_t y);
-#if NICE_GFX_NATIVE_IDF
+#if NICE_GFX_STD_TEXT
   int16_t drawString(const std::string &string, int32_t x, int32_t y);
 #else
   int16_t drawString(const String &string, int32_t x, int32_t y);
@@ -387,7 +387,7 @@ class NICE_GFX : public nice_gfx::PrintBase { friend class GFX_Sprite; // Sprite
   void setFont(const nice_gfx::MonoFont &font) { setFont(&font); }
   const nice_gfx::MonoFont *getFont() const { return _monoFont; }
   int16_t textWidth(const char *string);
-#if NICE_GFX_NATIVE_IDF
+#if NICE_GFX_STD_TEXT
   int16_t textWidth(const std::string &string);
 #else
   int16_t textWidth(const String &string);

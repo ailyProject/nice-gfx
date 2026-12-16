@@ -382,6 +382,8 @@ class View {
   int32_t pageIndex(Id id) const;
   void setEdgeBackEnabled(bool enabled);
   void setSwipeHomeEnabled(bool enabled);
+  // Configure after mount, before the first frame. A new mount resets it.
+  void setSmoothCorners(bool enabled);
   void configureInput(const InputConfig &config);
   // Explicit monochrome menu behavior. Configuration is copied, validated and
   // reset by mount(); existing projects keep legacy focus/scroll behavior.

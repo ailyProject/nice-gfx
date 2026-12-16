@@ -259,10 +259,11 @@
   }
 
   Rect keyboardBubble(const SoftInput &k,const SoftKey &key) const {
-    const auto type=k.descriptor.type;if(k.picker||k.builtRound||k.rect.width<366||(type!=InputFieldType::Text&&type!=InputFieldType::Password)||key.action!="insert"||key.value==" "||inputCharacters(key.value)!=1)return {0,0,0,0};
-    const int32_t width=std::max<int32_t>(44,std::min<int32_t>(64,key.rect.width+12));
+    const auto type=k.descriptor.type;if(k.picker||k.builtRound||k.rect.width<devicePixels(366)||(type!=InputFieldType::Text&&type!=InputFieldType::Password)||key.action!="insert"||key.value==" "||inputCharacters(key.value)!=1)return {0,0,0,0};
+    const int32_t width=std::max<int32_t>(devicePixels(44),std::min<int32_t>(devicePixels(64),key.rect.width+devicePixels(12)));
 
-    return {clamp32(key.rect.x+key.rect.width/2-width/2,k.rect.x+2,k.rect.x+k.rect.width-width-2),std::max<int32_t>(k.rect.y+2,key.rect.y-40),width,36};
+    return {clamp32(key.rect.x+key.rect.width/2-width/2,k.rect.x+devicePixels(2),k.rect.x+k.rect.width-width-devicePixels(2)),
+            std::max<int32_t>(k.rect.y+devicePixels(2),key.rect.y-devicePixels(40)),width,devicePixels(36)};
   }
 
   void invalidateKeyboardKey(int index) {
@@ -306,9 +307,11 @@
   }
 
   Rect keyboardRow(int32_t y,int32_t height,int32_t width) const {
-    int32_t left=(int32_t(page().width)-width)/2,right=left+width;
+    const int32_t logicalWidth = page().width / NICE_GFX_PIXEL_RATIO;
+    const int32_t logicalHeight = page().height / NICE_GFX_PIXEL_RATIO;
+    int32_t left=(logicalWidth-width)/2,right=left+width;
 
-    if(circularKeyboard){const double radius=std::min(page().width,page().height)*0.5-4,cx=page().width*0.5,cy=page().height*0.5;
+    if(circularKeyboard){const double radius=std::min(logicalWidth,logicalHeight)*0.5-4,cx=logicalWidth*0.5,cy=logicalHeight*0.5;
       const double distance=std::max(fabs(y-cy),fabs(y+height-cy));const double chord=distance<radius?sqrt(radius*radius-distance*distance):0;
       left=std::max(left,int32_t(ceil(cx-chord)));right=std::min(right,int32_t(floor(cx+chord)));
     }return {left+3,y,std::max<int32_t>(0,right-left-6),height};
@@ -333,10 +336,13 @@
     std::vector<SoftKey> layoutKeys;++stats.keyboardLayouts;
 
     const bool numeric=d.type==InputFieldType::Number||d.type==InputFieldType::Pin||d.type==InputFieldType::Tel;
-    const int32_t width=std::min<int32_t>(page().width,640),height=circularKeyboard||!d.keyboardHeight?page().height:std::min<int32_t>(page().height,std::max<int32_t>(240,d.keyboardHeight));
-    k.fullscreen=height==page().height;k.picker=page().width<120||height<200;
-    const bool grouped=!numeric&&(k.picker||circularKeyboard||page().width<366);
-    const int32_t top=k.fullscreen?0:int32_t(page().height)-height;k.rect={0,top,page().width,height};
+    // Keyboard breakpoints and hit cells are authored in panel coordinates.
+    const int32_t logicalWidth = page().width / NICE_GFX_PIXEL_RATIO;
+    const int32_t logicalHeight = page().height / NICE_GFX_PIXEL_RATIO;
+    const int32_t width=std::min<int32_t>(logicalWidth,640),height=circularKeyboard||!d.keyboardHeight?logicalHeight:std::min<int32_t>(logicalHeight,std::max<int32_t>(240,d.keyboardHeight));
+    k.fullscreen=height==logicalHeight;k.picker=logicalWidth<120||height<200;
+    const bool grouped=!numeric&&(k.picker||circularKeyboard||logicalWidth<366);
+    const int32_t top=k.fullscreen?0:int32_t(logicalHeight)-height;k.rect={0,top,logicalWidth,height};
     const int32_t margin=k.picker?(circularKeyboard?std::max<int32_t>(4,height/16):4):circularKeyboard?std::max<int32_t>(8,height/20):6;
     const int32_t titleHeight=k.picker?(height>=144&&width>=96?20:0):height>=360&&(!circularKeyboard||width>=480)?48:24;
     const int32_t baseDraftHeight=k.picker?(height>=144?28:24):circularKeyboard&&height<480?clamp32(height/8,32,44):clamp32(height/6,44,64);
@@ -476,6 +482,14 @@
       }
     }
 
+    const auto scale = [](Rect &rect) {
+      rect = {devicePixels(rect.x),devicePixels(rect.y),devicePixels(rect.width),devicePixels(rect.height)};
+    };
+    scale(k.rect);
+    scale(k.labelRect);
+    scale(k.fieldRect);
+    for(auto &key:layoutKeys)scale(key.rect);
+
     k.keys=std::make_shared<const std::vector<SoftKey>>(std::move(layoutKeys));
 
     int mapped=-1;
@@ -499,8 +513,30 @@
   }
 
   int keyboardHit(const SoftInput &k,int32_t px,int32_t py) const {
-    if(circularKeyboard){const int64_t dx=2LL*px-page().width,dy=2LL*py-page().height,r=std::min(page().width,page().height)-8;if(dx*dx+dy*dy>r*r)return -1;}
-    if(k.keys)for(size_t i=0;i<k.keys->size();++i){if(k.picker&&i+2<k.keys->size()&&int(i)!=k.keyFocus)continue;const Rect key=(*k.keys)[i].rect;if(key.width<=0||key.height<=0)continue;Rect touch={key.x-2,key.y-2,key.width+4,key.height+4};const Rect safe=keyboardRow(touch.y,touch.height,std::min<int32_t>(page().width,640));touch=intersect(touch,safe);if(contains(touch,px,py))return int(i);}return -1;
+    if(!k.keys)return -1;
+
+    if(circularKeyboard){
+      const int64_t dx=2LL*px-page().width,dy=2LL*py-page().height;
+      const int64_t r=std::min(page().width,page().height)-devicePixels(8);
+      if(dx*dx+dy*dy>r*r)return -1;
+    }
+
+    // keyboardRow computes the safe span in the same logical grid as buildKeyboard.
+    const int32_t width=std::min<int32_t>(page().width/NICE_GFX_PIXEL_RATIO,640);
+
+    for(size_t i=0;i<k.keys->size();++i){
+      if(k.picker&&i+2<k.keys->size()&&int(i)!=k.keyFocus)continue;
+      const Rect key=(*k.keys)[i].rect;
+      if(key.width<=0||key.height<=0)continue;
+
+      const Rect touch={key.x-devicePixels(2),key.y-devicePixels(2),key.width+devicePixels(4),key.height+devicePixels(4)};
+      if(!contains(touch,px,py))continue;
+
+      const Rect safe=keyboardRow(touch.y/NICE_GFX_PIXEL_RATIO,touch.height/NICE_GFX_PIXEL_RATIO,width);
+      if(px>=devicePixels(safe.x)&&px<devicePixels(safe.x+safe.width))return int(i);
+    }
+
+    return -1;
   }
 
   bool softPickerStep(int32_t delta) {
@@ -528,7 +564,7 @@
     else if(action=="shift")softInput.shift=!softInput.shift;
 
     else if(action=="mode"){softInput.mode=softInput.mode?0:1;softInput.group=-1;}
-    else if(action=="symbols"||action=="symbols-next")softInput.mode=softInput.mode%(softInput.picker||circularKeyboard||page().width<366?6:2)+1;
+    else if(action=="symbols"||action=="symbols-next")softInput.mode=softInput.mode%(softInput.picker||circularKeyboard||page().width<devicePixels(366)?6:2)+1;
 
     else if(action=="reveal"){
       softInput.reveal=!softInput.reveal;
@@ -579,17 +615,17 @@
     while(start<cursor&&remaining>r.width){const size_t following=inputFollowing(text,start);remaining-=inputLineWidth(text,style,start,following,compact);start=following;}return start;
   }
 
-  static Rect keyboardTextRect(const SoftInput &k) {Rect field=k.fieldRect;const int32_t padding=field.width<64?2:8;field.x+=padding;field.width=std::max<int32_t>(0,field.width-2*padding);return field;}
+  static Rect keyboardTextRect(const SoftInput &k) {Rect field=k.fieldRect;const int32_t padding=field.width<devicePixels(64)?devicePixels(2):devicePixels(8);field.x+=padding;field.width=std::max<int32_t>(0,field.width-2*padding);return field;}
 
-  static int32_t keyboardCaretReserve(const Style &style,Rect field) {return field.width<48?std::max<int32_t>(1,style.fontSize):inputGlyphAdvance(style,'n',true);}
-  static Rect keyboardTitleTextRect(const SoftInput &k) {Rect title=k.labelRect;title.x+=6;title.width=std::max<int32_t>(0,title.width-12);return title;}
+  static int32_t keyboardCaretReserve(const Style &style,Rect field) {return field.width<devicePixels(48)?std::max<int32_t>(1,style.fontSize):inputGlyphAdvance(style,'n',true);}
+  static Rect keyboardTitleTextRect(const SoftInput &k) {Rect title=k.labelRect;title.x+=devicePixels(6);title.width=std::max<int32_t>(0,title.width-devicePixels(12));return title;}
 
   static bool keyboardMasked(const SoftInput &k) {return !k.reveal&&(k.descriptor.type==InputFieldType::Password||k.descriptor.type==InputFieldType::Pin);}
   static std::string keyboardDraftText(const SoftInput &k) {return keyboardMasked(k)?std::string(inputCharacters(k.draft),'*'):k.draft;}
   static size_t keyboardDraftCursor(const SoftInput &k) {return keyboardMasked(k)?inputCharacters(k.draft,k.cursor):k.cursor;}
 
   Style keyboardDraftStyle(const SoftInput &k) const {
-    Style style=styleFor(page(),state(),k.node);if(k.descriptor.keyboardFont)style.font=k.descriptor.keyboardFont;style.fontSize=k.picker||k.rect.height<300?1:2;return style;
+    Style style=styleFor(page(),state(),k.node);if(k.descriptor.keyboardFont)style.font=k.descriptor.keyboardFont;style.fontSize=devicePixels(k.picker||k.rect.height<devicePixels(300)?1:2);return style;
   }
 
   #include "InputLines.inc.h"
@@ -606,8 +642,8 @@
     if(style.font){
       // Prepare title fitting once, so DMA tiles share the same typography and
       // UTF-8 suffix. Normal 32px titles have 8px of space above and below.
-      const Rect title=keyboardTitleTextRect(k);style.fontSize=k.labelRect.height>=48?2:1;
-      const int32_t padding=title.height>=48?8:std::max<int32_t>(0,std::min<int32_t>(4,(title.height-16)/2));
+      const Rect title=keyboardTitleTextRect(k);style.fontSize=devicePixels(k.labelRect.height>=devicePixels(48)?2:1);
+      const int32_t padding=title.height>=devicePixels(48)?devicePixels(8):std::max<int32_t>(0,std::min<int32_t>(devicePixels(4),(title.height-devicePixels(16))/2));
 
       while(style.fontSize>1&&(int32_t(style.font->height)*style.fontSize>title.height-2*padding||
         inputLineWidth(frame.title,style,0,frame.title.size(),true)>title.width))--style.fontSize;
@@ -629,7 +665,7 @@
 
     if(d.type==InputFieldType::Multiline){frame.draft=k.draft;frame.cursor=k.cursor;return;}
 
-    style.fontSize=k.picker||k.rect.height<300?1:2;
+    style.fontSize=devicePixels(k.picker||k.rect.height<devicePixels(300)?1:2);
 
     const Rect field=keyboardTextRect(k);if(!style.font||field.width<=0)return;
     const bool masked=keyboardMasked(k);const size_t cursor=std::min(k.cursor,k.draft.size());size_t start=cursor;
@@ -700,7 +736,10 @@
     if(r.width<=0||r.height<=0||!style.font)return;canvas.setFont(style.font);canvas.setTextSize(style.fontSize);canvas.setTextColor(style.color);
 
     const int32_t h=style.font->height*style.fontSize;const size_t start=preparedStart==SIZE_MAX?inputLineStart(text,style,r,cursor,compact):preparedStart;
-    int32_t px=r.x,py=r.y+std::max<int32_t>(0,(r.height-h)/2);if(center)px+=std::max<int32_t>(0,(r.width-inputLineWidth(text,style,0,text.size(),compact))/2);
+    const int top=compact||masked ? std::max<int32_t>(0,(r.height-h)/2)
+      : centeredTextTop(style,text.c_str(),text.size(),r.height);
+    int32_t px=r.x,py=r.y+top;
+    if(center)px+=std::max<int32_t>(0,(r.width-inputLineWidth(text,style,0,text.size(),compact))/2);
     auto caret=[&](){if(compact)canvas.fillRect(px,py,std::max<int32_t>(1,style.fontSize),h,style.fillColor);else canvas.drawFastVLine(px,py,h,style.fillColor);};
 
     const size_t end=text.size();for(size_t i=start;i<end&&px<r.x+r.width;){if(i==cursor)caret();uint16_t cp=nextCode(text.c_str(),i,end);if(masked)cp='*';const int32_t advance=inputGlyphAdvance(style,cp,compact),offset=compact&&cp>=32&&cp<=126?(nice_gfx::detail::monoAdvance(*style.font,cp)*style.fontSize-advance)/2:0;if(compact&&px+advance>r.x+r.width)break;
@@ -742,19 +781,19 @@
     else if(key.id=="groups")kind=IconKind::Groups;
     else if(key.id=="done"&&k.descriptor.enterAction==InputEnterAction::Search)kind=IconKind::Search;
 
-    else if(key.id=="done") {Style label=styleFor(*rasterFrame.current.page,rasterFrame.current.values,k.node);if(k.descriptor.keyboardFont)label.font=k.descriptor.keyboardFont;label.fontSize=1;if(label.font&&inputLineWidth(key.label,label,0,key.label.size(),true)+12<=key.rect.width&&int32_t(label.font->height)+8<=key.rect.height)return false;kind=key.value=="next"?IconKind::Next:IconKind::Check;}
+    else if(key.id=="done") {Style label=styleFor(*rasterFrame.current.page,rasterFrame.current.values,k.node);if(k.descriptor.keyboardFont)label.font=k.descriptor.keyboardFont;label.fontSize=devicePixels(1);if(label.font&&inputLineWidth(key.label,label,0,key.label.size(),true)+devicePixels(12)<=key.rect.width&&devicePixels(label.font->height+8)<=key.rect.height)return false;kind=key.value=="next"?IconKind::Next:IconKind::Check;}
     else return false;
 
-    const Rect r=key.rect;const int32_t available=std::min(r.width,r.height);if(available<16)return true;
+    const Rect r=key.rect;const int32_t available=std::min(r.width,r.height)/NICE_GFX_PIXEL_RATIO;if(available<16)return true;
     // The smallest flash mask is 16px. Small numeric rows are only 24px
     // high, so relax the usual 5px inset instead of silently losing the icon.
     const int32_t size=std::min<int32_t>(28,std::min<int32_t>(available,std::max<int32_t>(16,available-10)));
     const MonoIcon &icon=keyboard_icons::get(kind,size,canvas.getAntialiasing());
-    const int32_t x=r.x+(r.width-icon.width)/2,y=r.y+(r.height-icon.height)/2;
+    const int32_t x=r.x+(r.width-devicePixels(icon.width))/2,y=r.y+(r.height-devicePixels(icon.height))/2;
 
-    canvas.drawIcon(x,y,icon,color,background,1);
+    canvas.drawIcon(x,y,icon,color,background,NICE_GFX_PIXEL_RATIO);
 
-    if(key.id=="shift"&&k.shift)canvas.fillRect(x,y+icon.height+2,icon.width,2,color);
+    if(key.id=="shift"&&k.shift)canvas.fillRect(x,y+devicePixels(icon.height+2),devicePixels(icon.width),devicePixels(2),color);
 
     return true;
   }
@@ -762,10 +801,10 @@
   Style keyboardKeyTextStyle(const SoftKey &key,Style style) {
     // Size follows the actual touch cell, including docked and circular rows.
     // Keep bitmap pixels at integer scales and leave room around long labels.
-    style.fontSize=uint8_t(clamp32((key.rect.height+20)/40,1,3));
+    style.fontSize=devicePixels(clamp32((key.rect.height/NICE_GFX_PIXEL_RATIO+20)/40,1,3));
 
-    if(style.font)while(style.fontSize>1&&(int32_t(style.font->height)*style.fontSize>key.rect.height-12||
-      inputLineWidth(key.label,style,0,key.label.size(),true)>key.rect.width-12))--style.fontSize;
+    if(style.font)while(style.fontSize>NICE_GFX_PIXEL_RATIO&&(int32_t(style.font->height)*style.fontSize>key.rect.height-devicePixels(12)||
+      inputLineWidth(key.label,style,0,key.label.size(),true)>key.rect.width-devicePixels(12)))style.fontSize-=NICE_GFX_PIXEL_RATIO;
 
     return style;
   }
@@ -773,7 +812,7 @@
   void paintKeyboard(Rect tile) {
     const SoftInput &k=snapshotKeyboard;if(!k.visible||k.node<0)return;
     const Rect keyboardClip=intersect(k.rect,tile);if(keyboardClip.width<=0||keyboardClip.height<=0)return;++stats.keyboardPaints;
-    const auto &d=k.descriptor;Style style=styleFor(*rasterFrame.current.page,rasterFrame.current.values,k.node);if(d.keyboardFont)style.font=d.keyboardFont;style.fontSize=1;style.cornerRadii=nullptr;style.radius=6;style.borderWidth=1;style.textAlign=1;
+    const auto &d=k.descriptor;Style style=styleFor(*rasterFrame.current.page,rasterFrame.current.values,k.node);if(d.keyboardFont)style.font=d.keyboardFont;style.fontSize=1;style.cornerRadii=nullptr;style.radius=devicePixels(6);style.borderWidth=devicePixels(1);style.textAlign=1;
 
     canvas.setAntialiasing(!displayPolicy.monochrome&&!(rasterFrame.current.values[k.node].flags&NoAntialias));
 
@@ -798,7 +837,7 @@
     }
 
     const Rect fieldClip=intersect(k.fieldRect,tile);if(fieldClip.width>0&&fieldClip.height>0){
-      canvas.setViewport(fieldClip.x,fieldClip.y,fieldClip.width,fieldClip.height,false);Style fieldStyle=style;fieldStyle.radius=8;fieldStyle.fontSize=k.picker||k.rect.height<300?1:2;rounded(k.fieldRect,fieldBackground,!k.error.empty()&&!k.labelRect.height?color(dark?0xfca5a5:0xdc2626):style.borderColor,fieldStyle);
+      canvas.setViewport(fieldClip.x,fieldClip.y,fieldClip.width,fieldClip.height,false);Style fieldStyle=style;fieldStyle.radius=devicePixels(8);fieldStyle.fontSize=devicePixels(k.picker||k.rect.height<devicePixels(300)?1:2);rounded(k.fieldRect,fieldBackground,!k.error.empty()&&!k.labelRect.height?color(dark?0xfca5a5:0xdc2626):style.borderColor,fieldStyle,false,-1,fieldClip);
 
       const Rect field=keyboardTextRect(k);
 
@@ -818,11 +857,11 @@
 
       if(displayPolicy.monochrome)keyStyle.color=DisplayPolicy::foregroundOn(background);
 
-      rounded(key.rect,background,snapshotKeyInput&&int(i)==k.keyFocus?style.fillColor:style.borderColor,style);
+      rounded(key.rect,background,snapshotKeyInput&&int(i)==k.keyFocus?style.fillColor:style.borderColor,style,false,-1,clip);
 
       if(displayPolicy.monochrome&&snapshotKeyInput&&int(i)==k.keyFocus&&key.rect.width>2&&key.rect.height>2)canvas.drawRoundRect(key.rect.x+1,key.rect.y+1,key.rect.width-2,key.rect.height-2,std::max<int32_t>(0,style.radius-1),DisplayPolicy::foregroundOn(background));
       if(!paintKeyboardIcon(key,k,keyStyle.color,background))inputDrawLine(key.label,keyboardKeyTextStyle(key,keyStyle),key.rect,true,SIZE_MAX,true);
     }
 
-    if(k.keys&&!k.pressed.empty())for(const auto &key:*k.keys)if(key.id==k.pressed){const Rect bubble=keyboardBubble(k,key),clip=intersect(bubble,tile);if(clip.width>0&&clip.height>0){canvas.setViewport(clip.x,clip.y,clip.width,clip.height,false);Style bubbleStyle=style;bubbleStyle.radius=6;if(style.font&&style.font->height<=16)bubbleStyle.fontSize=2;rounded(bubble,fieldBackground,style.fillColor,bubbleStyle);inputDrawLine(key.value,bubbleStyle,bubble,true);}break;}
+    if(k.keys&&!k.pressed.empty())for(const auto &key:*k.keys)if(key.id==k.pressed){const Rect bubble=keyboardBubble(k,key),clip=intersect(bubble,tile);if(clip.width>0&&clip.height>0){canvas.setViewport(clip.x,clip.y,clip.width,clip.height,false);Style bubbleStyle=style;bubbleStyle.radius=devicePixels(6);if(style.font&&style.font->height<=16)bubbleStyle.fontSize=devicePixels(2);rounded(bubble,fieldBackground,style.fillColor,bubbleStyle,false,-1,clip);inputDrawLine(key.value,bubbleStyle,bubble,true);}break;}
   }

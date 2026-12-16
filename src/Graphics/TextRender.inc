@@ -313,7 +313,7 @@ int16_t NICE_GFX::drawChar(uint16_t uniCode, int32_t x, int32_t y)
   return nice_gfx::detail::monoAdvance(*mono,uniCode) * textsize;
 }
 
-#if NICE_GFX_NATIVE_IDF
+#if NICE_GFX_STD_TEXT
 int16_t NICE_GFX::drawString(const std::string &string, int32_t x, int32_t y)
 #else
 int16_t NICE_GFX::drawString(const String &string, int32_t x, int32_t y)

@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include "../Core/BuildConfig.h"
 #include <stddef.h>
 
 // Shape motion and configurable pivots are versioned independently below.

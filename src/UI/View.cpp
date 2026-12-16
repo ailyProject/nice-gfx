@@ -718,6 +718,7 @@ struct View::Impl {
   uint32_t inputLayoutEpoch=0;
   RouteGuard guard=nullptr;
   void *guardContext=nullptr;
+  bool smoothCorners=false;
   bool processing=false, guarding=false, pendingNavigation=false, edgeBack=false, swipeHome=false, backPrepared=false;
   std::string pendingPath;
   RouteAction pendingAction=RouteAction::None;
@@ -2929,7 +2930,7 @@ struct View::Impl {
         const Rect visible=intersect(clipped,intersect(r,clip));if(visible.width<=0||visible.height<=0)continue;
         const Style &style=styleFor(*rasterFrame.current.page,rasterFrame.current.values,i);
         const int32_t radius=std::min<int32_t>(maxCornerRadius(style),std::min<int32_t>(r.width,r.height)/2);
-        const Rect cover=raster_occlusion::interior(r,radius,visible);
+        const Rect cover=raster_occlusion::interior(r,radius,visible,smoothCorners);
         const int64_t area=int64_t(cover.width)*cover.height;
 
         if(area>bestArea){best=cover;bestArea=area;}
@@ -2942,16 +2943,34 @@ struct View::Impl {
     return best;
   }
 
-  void rounded(Rect r,uint16_t color,uint16_t border,const Style &s,bool gradient=false,int index=-1,Rect clipped={0,0,0,0}) {
+  bool smoothBox(Rect box,Rect clip,int radius,uint16_t fill,int stroke=0,uint16_t border=0,
+                 const uint8_t *radii=nullptr,bool filled=true) {
+#if NICE_GFX_ENABLE_SMOOTH_SHAPES
+    if(smoothCorners && canvas.getAntialiasing() && radius>0 && box.width>1 && box.height>1) {
+      detail::paintSmoothBox(canvas,box,clip,radius,radii,stroke,border,fill,filled);
+      return true;
+    }
+#endif
+    return false;
+  }
+
+  void rounded(Rect r,uint16_t color,uint16_t border,const Style &s,bool gradient,int index,Rect clipped) {
     if(r.width<=0||r.height<=0)return;
 
     const int radius=std::min<int32_t>(maxCornerRadius(s),std::min<int32_t>(r.width,r.height)/2);
     const Rect cover=backgroundCover(index,clipped);
+    bool blended=false;
 
     Rect visible[4];const int count=index>=0?raster_occlusion::strips(clipped,cover,visible):1;
 
     for(int part=0;part<count;++part) {
       if(index>=0&&cover.width>0)canvas.setViewport(visible[part].x,visible[part].y,visible[part].width,visible[part].height,false);
+
+      const Rect area=index>=0&&cover.width>0 ? visible[part] : clipped;
+      if(!(gradient&&s.gradient) && smoothBox(r,area,radius,color,s.borderWidth,border,s.cornerRadii)){
+        blended=true;
+        continue;
+      }
 
       const auto fill=[&](int32_t curve){
         if(gradient&&s.gradient){
@@ -2961,21 +2980,47 @@ struct View::Impl {
         }else canvas.fillRoundRect(r.x,r.y,r.width,r.height,curve,color);
       };
 
-      if(s.cornerRadii)paintCornerQuadrants(canvas,r,index>=0&&cover.width>0?visible[part]:clipped,s,fill);
+      if(s.cornerRadii)paintCornerQuadrants(canvas,r,area,s,fill);
       else fill(radius);
     }
 
     if(index>=0&&cover.width>0)canvas.setViewport(clipped.x,clipped.y,clipped.width,clipped.height,false);
 
-    strokeCornerRect(canvas,r,clipped,s,s.borderWidth,border);
+    if(count && !blended)strokeCornerRect(canvas,r,clipped,s,s.borderWidth,border);
   }
 
   uint16_t nextCode(const char *s,size_t &i,size_t end) {
     uint16_t n=0;const uint16_t code=canvas.decodeUTF8(reinterpret_cast<uint8_t *>(const_cast<char *>(s+i)),&n,uint16_t(std::min<size_t>(end-i,4)));i+=n;return code;
   }
 
+  // Center a single line by its visible outline, including mixed Latin and CJK.
+  // Leave line spacing and the baseline of multi-line text unchanged.
+  int32_t centeredTextTop(const Style &style,const char *text,size_t length,int32_t height) {
+    const auto &font=*style.font;
+    const int32_t room=std::max<int32_t>(0,height-font.height*style.fontSize);
+    if(!font.outline||!room)return room/2;
+
+    int low=255,high=0;
+    for(size_t i=0;i<length;){
+      const auto *entry=nice_gfx::detail::monoGlyph(font,nextCode(text,i,length));
+      if(!entry)continue;
+
+      const nice_gfx::detail::OutlineBounds bounds(font.bitmap,entry);
+      if(bounds.empty())continue;
+      low=std::min(low,bounds.y0);
+      high=std::max(high,bounds.y1);
+    }
+    if(high<=low)return room/2;
+
+    const int em=nice_gfx::detail::outlineByte(font.bitmap+2);
+    const int base=em+nice_gfx::detail::outlineByte(font.bitmap+4);
+    const int extent=(2*base-low-high)*font.width*style.fontSize;
+    const int top=(height*em-extent+em)/(2*em);
+    return std::max<int32_t>(0,std::min<int32_t>(room,top));
+  }
+
   Rect textBox(Rect r,const NodeDesc &n,const Style &style) const {
-    r=contentBox(r,style);if(n.kind==Kind::Checkbox){const int32_t w=std::min<int32_t>(r.width,int32_t(style.thumbWidth)+8);r.x+=w;r.width-=w;}return r;
+    r=contentBox(r,style);if(n.kind==Kind::Checkbox){const int32_t w=std::min<int32_t>(r.width,int32_t(style.thumbWidth)+devicePixels(8));r.x+=w;r.width-=w;}return r;
   }
 
   void replaceText(int i, const char *value) {
@@ -3042,7 +3087,7 @@ struct View::Impl {
         if(advance>available){fits=false;break;}available-=advance;
       }
 
-      if(fits)g.textY=std::max<int32_t>(0,(r.height-h)/2);
+      if(fits)g.textY=centeredTextTop(style,s,length,r.height);
     }
 
     const size_t end=strlen(s);size_t begin=0,i=0;int32_t width=0,y=g.textY;
@@ -3930,7 +3975,9 @@ struct View::Impl {
     }
 
     if(!transparent)rounded(backplate,bg,backplateStyle.borderColor,backplateStyle,gradient,i,clipped);
-    else strokeCornerRect(canvas,backplate,clipped,backplateStyle,backplateStyle.borderWidth,backplateStyle.borderColor);
+    else if(backplateStyle.borderWidth && !smoothBox(backplate,clipped,maxCornerRadius(s),0,backplateStyle.borderWidth,
+                                                     backplateStyle.borderColor,s.cornerRadii,false))
+      strokeCornerRect(canvas,backplate,clipped,backplateStyle,backplateStyle.borderWidth,backplateStyle.borderColor);
 
     const auto *monoComponent=displayPolicy.monochrome&&v.kind==Kind::Container?componentFor(i):nullptr;
     const bool monoControl=displayPolicy.monochrome&&(v.kind==Kind::Button||v.kind==Kind::InputField||v.kind==Kind::Checkbox||v.kind==Kind::Switch||v.kind==Kind::Range||v.kind==Kind::Progress||n.instrument||(monoComponent&&monoComponent->root==i&&monoComponent->desc->kind==ComponentKind::ImageButton));
@@ -3939,16 +3986,19 @@ struct View::Impl {
     if(v.kind==Kind::Text||v.kind==Kind::Label||v.kind==Kind::Button) {
       text(i,n,v,*contentStyle,clipped);
 
-      if(component.select&&r.width>0&&r.height>0){const float cx=r.x+r.width-18,cy=r.y+r.height/2;
-        const float direction=component.expanded?-1.0f:1.0f;
+      if((component.select||component.list)&&r.width>0&&r.height>0) {
+        const float cx=r.x+r.width-devicePixels(18),cy=r.y+r.height/2;
+        const float half=devicePixels(4),stroke=devicePixels(2);
 
-        canvas.drawWideLine(cx-4,cy-2*direction,cx,cy+2*direction,2,contentStyle->color);
-        canvas.drawWideLine(cx,cy+2*direction,cx+4,cy-2*direction,2,contentStyle->color);}
-
-      if(component.list&&r.width>0&&r.height>0){const float cx=r.x+r.width-18,cy=r.y+r.height/2;
-        canvas.drawWideLine(cx-2,cy-4,cx+2,cy,2,contentStyle->color);
-
-        canvas.drawWideLine(cx+2,cy,cx-2,cy+4,2,contentStyle->color);}
+        if(component.select) {
+          const float dy=component.expanded ? -stroke : stroke;
+          canvas.drawWideLine(cx-half,cy-dy,cx,cy+dy,stroke,contentStyle->color);
+          canvas.drawWideLine(cx,cy+dy,cx+half,cy-dy,stroke,contentStyle->color);
+        } else {
+          canvas.drawWideLine(cx-stroke,cy-half,cx+stroke,cy,stroke,contentStyle->color);
+          canvas.drawWideLine(cx+stroke,cy,cx-stroke,cy+half,stroke,contentStyle->color);
+        }
+      }
 
       return;
     }
@@ -3957,13 +4007,29 @@ struct View::Impl {
 
     r=contentBox(r,s);
 
-    if(v.control){const auto *desc=controlDescription(n.id);if(desc){paintControl(*desc,n,v,*contentStyle,r,disabled);return;}}
+    const Rect *smoothClip=smoothCorners&&!displayPolicy.monochrome&&!(v.flags&NoAntialias) ? &clipped : nullptr;
+
+    if(v.control){
+      const auto *desc=controlDescription(n.id);
+      if(desc){paintControl(*desc,n,v,*contentStyle,r,disabled,smoothClip);return;}
+    }
     if(v.kind==Kind::InputField){paintInputField(n,v,*contentStyle,r);return;}
     if (v.kind == Kind::Shape && n.shape && r.width > 0 && r.height > 0) {
       ShapeDesc shape = *n.shape;
       applyFocusShape(focusedStyle, shape);
 
 #if NICE_GFX_ENABLE_SMOOTH_SHAPES
+      if (shape.type == ShapeType::Rect &&
+          smoothBox(r, clipped, maxCornerRadius(s), shape.fillColor,
+                    (shape.flags & ShapeStroke) ? shape.strokeWidth : 0, shape.strokeColor,
+                    s.cornerRadii, (shape.flags & ShapeFill) != 0)) return;
+
+      if (smoothClip && (shape.type == ShapeType::Line || shape.type == ShapeType::Polyline ||
+                         shape.type == ShapeType::Polygon)) {
+        detail::paintSmoothPath(canvas, shape, r, clipped);
+        return;
+      }
+
       if ((shape.flags & ShapeSmooth) && !displayPolicy.monochrome && !(v.flags & NoAntialias) && r.width > 1 && r.height > 1) {
         detail::paintSmoothEllipse(canvas, shape, r, clipped);
         return;
@@ -3973,7 +4039,13 @@ struct View::Impl {
       renderShape(canvas, shape, r, clipped, s.radius, s.cornerRadii);
       return;
     }
-    if(n.instrument&&r.width>0&&r.height>0){NodeDesc styled=n;styled.style=*contentStyle;styled.flags=v.flags|(displayPolicy.monochrome?NoAntialias:0);renderInstrument(canvas,styled,*v.instrument,v.value,r,displayPolicy.monochrome);return;}
+    if(n.instrument&&r.width>0&&r.height>0){
+      NodeDesc styled=n;
+      styled.style=*contentStyle;
+      styled.flags=v.flags|(displayPolicy.monochrome?NoAntialias:0);
+      renderInstrument(canvas,styled,*v.instrument,v.value,r,displayPolicy.monochrome,smoothClip);
+      return;
+    }
 
     const MediaDesc *source=v.kind==Kind::Media?media(n,v):nullptr;
 
@@ -4096,7 +4168,8 @@ struct View::Impl {
         sourceY+=yStep;remainderY+=yRemainder;if(remainderY>=r.height){remainderY-=r.height;++sourceY;}
       }
     } else if(v.kind==Kind::Icon&&n.icon) {
-      canvas.drawIcon(r.x,r.y,*n.icon,contentStyle->color);
+      const int scale = NICE_GFX_PIXEL_RATIO == 2 && n.icon->width * 2 == r.width && n.icon->height * 2 == r.height ? 2 : 1;
+      canvas.drawIcon(r.x,r.y,*n.icon,contentStyle->color,scale);
     } else if(v.kind==Kind::Pager&&n.pager.indicatorHeight) {
       const int count=paintCache->nodes[i].children;
       const int size=n.pager.dotSize,step=size+n.pager.dotGap;
@@ -4132,27 +4205,35 @@ struct View::Impl {
       }
 
       if(v.kind==Kind::Range){const int32_t tw=g.thumb.width,th=g.thumb.height,x=g.thumb.x,y=g.thumb.y,radius=std::min<int32_t>(s.thumbRadius,std::min<int32_t>(tw,th)/2);
-        canvas.fillRoundRect(x,y,tw,th,radius,s.trackColor);
+        if(!smoothBox(g.thumb,clipped,radius,s.thumbColor,devicePixels(1),s.trackColor)){
+          canvas.fillRoundRect(x,y,tw,th,radius,s.trackColor);
+          if(tw>2&&th>2)canvas.fillRoundRect(x+1,y+1,tw-2,th-2,std::max<int32_t>(0,radius-1),s.thumbColor);
+        }
 
-        if(tw>2&&th>2)canvas.fillRoundRect(x+1,y+1,tw-2,th-2,std::max<int32_t>(0,radius-1),s.thumbColor);
         if(displayPolicy.monochrome)canvas.drawRoundRect(x,y,tw,th,radius,DisplayPolicy::foregroundOn(s.thumbColor));}
     } else if(v.kind==Kind::Checkbox) {
       const int32_t w=std::min<int32_t>(r.width,s.thumbWidth),h=std::min<int32_t>(r.height,s.thumbHeight);Rect box{r.x,r.y+(r.height-h)/2,w,h};rounded(box,v.value?s.fillColor:s.trackColor,s.borderColor,s,false,i,intersect(box,clipped));
 
       if(displayPolicy.monochrome){detail::monoCheckbox(canvas,box,s,v.value,monoBackground,intersect(box,clipped));text(i,n,v,*contentStyle,clipped);return;}
       if(v.value&&w>5&&h>5) {const int32_t x0=box.x+w*25/100,y0=box.y+h/2,x1=box.x+w*44/100,y1=box.y+h*70/100,x2=box.x+w*78/100,y2=box.y+h*28/100;
-        canvas.drawWideLine(x0,y0,x1,y1,2,s.thumbColor);canvas.drawWideLine(x1,y1,x2,y2,2,s.thumbColor);}
+        canvas.drawWideLine(x0,y0,x1,y1,devicePixels(2),s.thumbColor);
+        canvas.drawWideLine(x1,y1,x2,y2,devicePixels(2),s.thumbColor);}
 
       text(i,n,v,*contentStyle,clipped);
     } else if(v.kind==Kind::Switch) {
       if(displayPolicy.monochrome){detail::monoSwitch(canvas,r,s,v.switchPosition,monoBackground);return;}
 
       const int32_t th=std::min<int32_t>(r.height,s.thumbHeight),tw=std::min<int32_t>(std::min<int32_t>(r.width,s.thumbWidth),std::max<int32_t>(1,r.width-2));
-      const int32_t inset=std::min<int32_t>(1,(r.width-tw)/2),travel=std::max<int32_t>(0,r.width-tw-2*inset);
+      const int32_t inset=std::min<int32_t>(devicePixels(1),(r.width-tw)/2),travel=std::max<int32_t>(0,r.width-tw-2*inset);
       const int32_t track=std::min<int32_t>(r.height,s.trackSize);
 
-      canvas.fillRoundRect(r.x,r.y+(r.height-track)/2,r.width,track,std::min<int32_t>(s.radius,track/2),switchColor(s.trackColor,s.fillColor,v.switchPosition));
-      canvas.fillRoundRect(r.x+inset+int32_t(int64_t(travel)*v.switchPosition/1000),r.y+(r.height-th)/2,tw,th,std::min<int32_t>(s.thumbRadius,std::min<int32_t>(tw,th)/2),s.thumbColor);
+      const auto pill = [&](Rect box, int radius, uint16_t color) {
+        if(!smoothBox(box,clipped,radius,color))canvas.fillRoundRect(box.x,box.y,box.width,box.height,radius,color);
+      };
+
+      pill({r.x,r.y+(r.height-track)/2,r.width,track},std::min<int32_t>(s.radius,track/2),switchColor(s.trackColor,s.fillColor,v.switchPosition));
+      pill({r.x+inset+int32_t(int64_t(travel)*v.switchPosition/1000),r.y+(r.height-th)/2,tw,th},
+           std::min<int32_t>(s.thumbRadius,std::min<int32_t>(tw,th)/2),s.thumbColor);
     }
   }
 
@@ -5358,7 +5439,7 @@ Status View::mount(const ProjectDesc &p) {
       }}
 
       if(n.exitAnimation&&!validExitAnimation(*n.exitAnimation))return Status::InvalidArgument;
-      if(!n.id||(n.parent!=NoParent&&n.parent>=i)||n.rect.width<0||n.rect.height<0||n.rect.x<-32768||n.rect.y<-32768||int64_t(n.rect.x)+n.rect.width>32767||int64_t(n.rect.y)+n.rect.height>32767||n.style.fontSize>7)return Status::InvalidArgument;
+      if(!n.id||(n.parent!=NoParent&&n.parent>=i)||n.rect.width<0||n.rect.height<0||n.rect.x<-32768||n.rect.y<-32768||int64_t(n.rect.x)+n.rect.width>32767||int64_t(n.rect.y)+n.rect.height>32767||n.style.fontSize>devicePixels(7))return Status::InvalidArgument;
       if(!validGradient(n.style.gradient,n.rect))return Status::InvalidArgument;
       if(hasText(n.kind)&&(!n.style.font||!n.style.fontSize))return Status::InvalidArgument;
 
@@ -6138,6 +6219,7 @@ int32_t View::pageIndex(Id id)const{return value(id);}
 
 void View::setEdgeBackEnabled(bool enabled){impl_->edgeBack=enabled;}
 void View::setSwipeHomeEnabled(bool enabled){impl_->swipeHome=enabled;}
+void View::setSmoothCorners(bool enabled){impl_->smoothCorners=enabled;}
 Rect View::bounds(Id id)const{int i=impl_->find(id);return i<0?Rect{0,0,0,0}:impl_->rect(i);}
 Id View::hitTest(int32_t x,int32_t y)const{const auto &s=*impl_;if(!s.project||s.history.empty())return 0;const int i=s.hit(x,y);return i<0?0:s.page().nodes[i].id;}
 
@@ -6317,13 +6399,13 @@ void View::pointerMove(int32_t x,int32_t y,uint32_t now){auto &s=*impl_;if(s.pro
   if(!s.softInput.visible)return;const int32_t dx=x-s.keyboardPointerX,dy=y-s.keyboardPointerY;
 
   if(s.keyboardPickerPointer&&!s.keyboardSpacePointer){
-    if(!s.keyboardTrackpad&&std::max(abs(dx),abs(dy))>=8){s.keyboardTrackpad=true;s.keyboardPickerVertical=abs(dy)>abs(dx);}
+    if(!s.keyboardTrackpad&&std::max(abs(dx),abs(dy))>=devicePixels(8)){s.keyboardTrackpad=true;s.keyboardPickerVertical=abs(dy)>abs(dx);}
 
-    if(s.keyboardTrackpad){s.invalidateKeyboardPressed();s.keyboardPressed.clear();s.keyboardBackspaceRepeat=s.keyboardBackspacePaused=false;const int32_t steps=(s.keyboardPickerVertical?dy:dx)/24;
-      if(steps){s.softPickerStep(steps);if(s.keyboardPickerVertical)s.keyboardPointerY+=steps*24;else s.keyboardPointerX+=steps*24;}s.invalidateKeyboardKey(s.softInput.keyFocus);return;}
+    if(s.keyboardTrackpad){s.invalidateKeyboardPressed();s.keyboardPressed.clear();s.keyboardBackspaceRepeat=s.keyboardBackspacePaused=false;const int32_t steps=(s.keyboardPickerVertical?dy:dx)/devicePixels(24);
+      if(steps){s.softPickerStep(steps);if(s.keyboardPickerVertical)s.keyboardPointerY+=steps*devicePixels(24);else s.keyboardPointerX+=steps*devicePixels(24);}s.invalidateKeyboardKey(s.softInput.keyFocus);return;}
   }
 
-  if((s.keyboardFieldPointer||s.keyboardSpacePointer)&&!s.keyboardTrackpad&&abs(dx)>=8&&abs(dx)>=abs(dy)){s.keyboardTrackpad=true;s.keyboardPressed.clear();s.invalidateKeyboardKey(s.softInput.keyFocus);}
+  if((s.keyboardFieldPointer||s.keyboardSpacePointer)&&!s.keyboardTrackpad&&abs(dx)>=devicePixels(8)&&abs(dx)>=abs(dy)){s.keyboardTrackpad=true;s.keyboardPressed.clear();s.invalidateKeyboardKey(s.softInput.keyFocus);}
   if(s.keyboardTrackpad){s.softPointerCursor(dx);return;}if(s.keyboardFieldPointer)return;
 
   const int i=s.keyboardHit(s.softInput,x,y);if(!s.keyboardPressed.empty()&&(i<0||(*s.softInput.keys)[i].id!=s.keyboardPressed)){s.keyboardBackspaceRepeat=false;s.invalidateKeyboardPressed();s.keyboardPressed.clear();s.keyboardSpacePointer=false;s.invalidateKeyboardKey(s.softInput.keyFocus);}return;

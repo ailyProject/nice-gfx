@@ -1,7 +1,7 @@
 #pragma once
 #include "BuildConfig.h"
 
-#if !NICE_GFX_NATIVE_IDF
+#if !NICE_GFX_STD_TEXT
 #include <Print.h>
 namespace nice_gfx { using PrintBase = ::Print; }
 #else

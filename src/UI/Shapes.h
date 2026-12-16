@@ -10,7 +10,7 @@ namespace nice_gfx { namespace htmlui {
 inline bool validShape(const NodeDesc &node) {
   if(node.kind!=Kind::Shape)return node.shape==nullptr;
   const ShapeDesc *s=node.shape;
-  if(!s||uint8_t(s->type)>uint8_t(ShapeType::Polygon)||s->flags>7||s->strokeWidth>64||
+  if(!s||uint8_t(s->type)>uint8_t(ShapeType::Polygon)||s->flags>7||s->strokeWidth>devicePixels(64)||
      !s->viewWidth||s->viewWidth>4096||!s->viewHeight||s->viewHeight>4096||s->count>64)return false;
   if ((s->flags & ShapeSmooth) && s->type != ShapeType::Circle && s->type != ShapeType::Ellipse) return false;
   if((s->flags&ShapeStroke)&&!s->strokeWidth)return false;
@@ -133,20 +133,24 @@ template<class Canvas> struct Raster {
     }
   }
 
+  static int crossings(const Point *p,int count,float y,float *crossing) {
+    int used=0;
+    for(int i=0,j=count-1;i<count;j=i++) {
+      const Point &a=p[j],&b=p[i];
+      // Count shared vertices once, including on self-intersecting paths.
+      if((a.y<=y&&b.y>y)||(b.y<=y&&a.y>y))crossing[used++]=a.x+(y-a.y)*(b.x-a.x)/(b.y-a.y);
+    }
+    std::sort(crossing,crossing+used);
+    return used;
+  }
+
   void polygon(const Point *p,int count,uint16_t color) {
     float top=p[0].y,bottom=top;
     for(int i=1;i<count;++i){top=std::min(top,p[i].y);bottom=std::max(bottom,p[i].y);}
     int32_t first,last;if(!rows(top,bottom,first,last))return;
     float crossing[64];
     for(int32_t y=first;y<=last;++y) {
-      int used=0;
-      for(int i=0,j=count-1;i<count;j=i++) {
-        const Point &a=p[j],&b=p[i];
-        // Half-open crossings avoid counting a shared vertex twice; flat
-        // edges do not toggle parity. Sorting also handles self crossings.
-        if((a.y<=y&&b.y>y)||(b.y<=y&&a.y>y))crossing[used++]=a.x+(y-a.y)*(b.x-a.x)/(b.y-a.y);
-      }
-      std::sort(crossing,crossing+used);
+      const int used=crossings(p,count,float(y),crossing);
       for(int i=0;i+1<used;i+=2)span(y,crossing[i],ceilf(crossing[i+1]-PixelEpsilon)-1,color);
     }
   }
@@ -172,6 +176,12 @@ template<class Canvas> struct Raster {
     }
   }
 };
+inline void mapPoints(const ShapeDesc &shape, Point *points, float left, float top, float width, float height) {
+  for (int i=0; i<shape.count; ++i) {
+    points[i]={left+float(shape.points[i].x)*width/shape.viewWidth,
+               top+float(shape.points[i].y)*height/shape.viewHeight};
+  }
+}
 } // namespace shape_raster
 
 // Visible rows only, fixed-size vertex/crossing storage, no heap or framebuffer.
@@ -202,7 +212,7 @@ template<class Canvas> void renderShape(Canvas &canvas,const ShapeDesc &shape,Re
     return;
   }
   shape_raster::Point points[64];
-  for(int i=0;i<shape.count;++i)points[i]={left+float(shape.points[i].x)*width/shape.viewWidth,top+float(shape.points[i].y)*height/shape.viewHeight};
+  shape_raster::mapPoints(shape,points,left,top,width,height);
   if(shape.type==ShapeType::Polygon&&(shape.flags&ShapeFill))raster.polygon(points,shape.count,shape.fillColor);
   if(stroke<=0)return;
   for(int i=1;i<shape.count;++i)raster.capsule(points[i-1],points[i],stroke,shape.strokeColor);

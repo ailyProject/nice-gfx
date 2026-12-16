@@ -2,7 +2,7 @@
 // Also used by generated project fonts; independent of the graphics renderer.
 #include "../Core/BuildConfig.h"
 #include <stdint.h>
-#if !NICE_GFX_NATIVE_IDF
+#if !NICE_GFX_STD_TEXT
 #include <Arduino.h>
 #endif
 #if defined(ARDUINO_ARCH_RP2040)

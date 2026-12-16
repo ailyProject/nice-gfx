@@ -14,7 +14,7 @@ bool View::configureControls(const ControlDesc *descriptions,size_t count) {
 
     if(!desc.id||(at&&prepared[at-1].id==desc.id)||uint8_t(desc.kind)>uint8_t(ControlKind::QrCode)||
        (desc.rows!=3&&desc.rows!=5)||(desc.flags&~3u)||desc.optionCount>128||
-       desc.start < -360||desc.start>360||!desc.sweep||desc.sweep>360||!desc.thickness||desc.thickness>64||
+       desc.start < -360||desc.start>360||!desc.sweep||desc.sweep>360||!desc.thickness||desc.thickness>devicePixels(64)||
        desc.ecc>3||!desc.maxVersion||desc.maxVersion>10)return false;
 
     const NodeDesc *node=nullptr;

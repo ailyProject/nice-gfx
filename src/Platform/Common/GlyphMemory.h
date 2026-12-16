@@ -50,6 +50,8 @@ inline GlyphMemory allocateGlyphMemory(bool allowPsram) {
   }
 
   return fromHeap(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#elif defined(__wasi__)
+  return {::malloc(8192), 8192};
 #elif defined(ARDUINO_ARCH_ESP8266)
   return allocateGlyphBlock(ESP.getFreeHeap(), ESP.getMaxFreeBlockSize(), ::malloc);
 #elif defined(ARDUINO_ARCH_RP2040) && !defined(ARDUINO_ARCH_MBED)

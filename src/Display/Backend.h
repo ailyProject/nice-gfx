@@ -60,6 +60,12 @@ class Backend {
   // Finish drains writes and source reads. For e-paper it may enqueue an
   // update; poll() advances physical completion without blocking UI input.
   virtual Status finish() = 0;
+  // Only the scheduler owns mutable tiles. Borrowed images passed to flush()
+  // remain immutable, including cached pages and asynchronous frame slices.
+  virtual Status flushTile(int32_t x, int32_t y, uint16_t *tile, size_t w, size_t h, PixelOrder order) {
+    return flush(x, y, PixelView(tile, w, h, w, order), true);
+  }
+
   virtual Status flush(int32_t x, int32_t y, PixelView view, bool async = true) {
     if (!view.valid() || view.width > INT32_MAX || view.height > INT32_MAX || x < 0 || y < 0 ||
         view.width > width() || view.height > height() || size_t(x) > width() - view.width || size_t(y) > height() - view.height)

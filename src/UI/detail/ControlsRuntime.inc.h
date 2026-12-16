@@ -188,7 +188,7 @@ int32_t controlPoint(int index) const {
 
   if(desc.kind==ControlKind::Knob) {
     const double dx=localX-rect.x-rect.width/2.0,dy=localY-rect.y-rect.height/2.0;
-    const double inner=std::max<int32_t>(0,std::min(rect.width,rect.height)/2-desc.thickness-8);
+    const double inner=std::max<int32_t>(0,std::min(rect.width,rect.height)/2-desc.thickness-devicePixels(8));
 
     if(dx*dx+dy*dy<inner*inner)return state()[index].value;
 
@@ -196,7 +196,7 @@ int32_t controlPoint(int index) const {
 
     fraction=offset<=desc.sweep?offset/desc.sweep:offset-desc.sweep<360-offset?1:0;
   } else {
-    const int inset=std::min<int32_t>(10,rect.width/2);
+    const int inset=std::min<int32_t>(devicePixels(10),rect.width/2);
 
     fraction=double(localX-rect.x-inset)/std::max<int32_t>(1,rect.width-2*inset);
   }
@@ -247,7 +247,7 @@ void moveControl(int index) {
   if(before!=state()[index].value||upper!=state()[index].control->upper){invalidate(index);dispatch(index,EventType::Input);}
 }
 
-void paintControl(const ControlDesc &desc,const NodeDesc &node,const State &value,const Style &style,Rect rect,bool disabled) {
+void paintControl(const ControlDesc &desc,const NodeDesc &node,const State &value,const Style &style,Rect rect,bool disabled,const Rect *smoothClip) {
   const auto &control=*value.control;
 
   if(desc.kind==ControlKind::QrCode) {
@@ -280,43 +280,63 @@ void paintControl(const ControlDesc &desc,const NodeDesc &node,const State &valu
   };
 
   if(desc.kind==ControlKind::Knob) {
-    const int cx=rect.x+rect.width/2,cy=rect.y+rect.height/2,radius=std::max<int32_t>(1,std::min(rect.width,rect.height)/2-3);
+    const int cx=rect.x+rect.width/2,cy=rect.y+rect.height/2,radius=std::max<int32_t>(1,std::min(rect.width,rect.height)/2-devicePixels(3));
     const int progress=int((int64_t(value.value)-node.minimum)*desc.sweep/(int64_t(node.maximum)-node.minimum));
 
-    instrumentArc(canvas,cx,cy,radius,desc.thickness,desc.start,desc.sweep,style.trackColor);
-
-    if(progress)instrumentArc(canvas,cx,cy,radius,desc.thickness,desc.start,progress,style.fillColor);
+#if NICE_GFX_ENABLE_SMOOTH_SHAPES
+    if(smoothClip&&radius>desc.thickness)
+      paintSmoothDial(canvas,*smoothClip,cx,cy,radius,desc.thickness,desc.start,desc.sweep,progress,style.trackColor,style.fillColor);
+    else
+#endif
+    {
+      instrumentArc(canvas,cx,cy,radius,desc.thickness,desc.start,desc.sweep,style.trackColor);
+      if(progress)instrumentArc(canvas,cx,cy,radius,desc.thickness,desc.start,progress,style.fillColor);
+    }
 
     const int mid=std::max(1,radius-desc.thickness/2);
 
-    canvas.fillCircle(instrumentX(cx,mid,desc.start+progress),instrumentY(cy,mid,desc.start+progress),3,style.thumbColor);
+    canvas.fillCircle(instrumentX(cx,mid,desc.start+progress),instrumentY(cy,mid,desc.start+progress),devicePixels(3),style.thumbColor);
     char text[24];snprintf(text,sizeof(text),"%ld",long(value.value));label(text,rect.x,cy-line/2,rect.width,style.color);
 
     return;
   }
 
   if(desc.kind==ControlKind::RangeSlider) {
-    const int inset=std::min<int32_t>(10,rect.width/2),length=std::max<int32_t>(1,rect.width-2*inset),cy=rect.y+rect.height/2;
+    const int inset=std::min<int32_t>(devicePixels(10),rect.width/2),length=std::max<int32_t>(1,rect.width-2*inset),cy=rect.y+rect.height/2;
     const int lower=rect.x+inset+int((int64_t(value.value)-node.minimum)*length/(int64_t(node.maximum)-node.minimum));
     const int upper=rect.x+inset+int((int64_t(control.upper)-node.minimum)*length/(int64_t(node.maximum)-node.minimum));
 
-    canvas.fillRoundRect(rect.x+inset,cy-2,length,4,2,style.trackColor);
+    canvas.fillRoundRect(rect.x+inset,cy-devicePixels(2),length,devicePixels(4),devicePixels(2),style.trackColor);
 
-    if(upper>lower)canvas.fillRoundRect(lower,cy-2,upper-lower,4,2,style.fillColor);
+    if(upper>lower)canvas.fillRoundRect(lower,cy-devicePixels(2),upper-lower,devicePixels(4),devicePixels(2),style.fillColor);
 
-    const int radius=std::min<int32_t>(8,std::max<int32_t>(1,rect.height/2));
+    const int radius=std::min<int32_t>(devicePixels(8),std::max<int32_t>(1,rect.height/2));
 
-    canvas.fillCircle(lower,cy,radius,style.thumbColor);canvas.fillCircle(upper,cy,radius,style.thumbColor);
-    canvas.drawCircle(control.part?upper:lower,cy,radius,style.color);
+    const auto thumb=[&](int x,bool selected){
+      const int size=radius*2;
+      if(smoothBox({x-radius,cy-radius,size,size},rect,radius,style.thumbColor,selected?devicePixels(1):0,style.color))return;
+
+      canvas.fillCircle(x,cy,radius,style.thumbColor);
+      if(selected)canvas.drawCircle(x,cy,radius,style.color);
+    };
+
+    thumb(lower,!control.part);
+    thumb(upper,control.part);
 
     return;
   }
 
   const int columns=controls::columns(desc),rowHeight=std::max<int32_t>(1,rect.height/desc.rows),center=rect.y+(rect.height-rowHeight)/2;
 
-  canvas.fillRoundRect(rect.x,center,rect.width,rowHeight,style.radius,style.fillColor);
+  const Rect selection{rect.x,center,rect.width,rowHeight};
+  if(!smoothBox(selection,rect,style.radius,style.fillColor))
+    canvas.fillRoundRect(rect.x,center,rect.width,rowHeight,style.radius,style.fillColor);
 
-  if(columns>1&&!disabled)canvas.drawRoundRect(rect.x+int(control.part)*rect.width/columns,center,std::max<int32_t>(1,rect.width/columns),rowHeight,style.radius,style.thumbColor);
+  if(columns>1&&!disabled){
+    const Rect column{rect.x+int(control.part)*rect.width/columns,center,std::max<int32_t>(1,rect.width/columns),rowHeight};
+    if(!smoothBox(column,rect,style.radius,0,devicePixels(1),style.thumbColor,nullptr,false))
+      canvas.drawRoundRect(column.x,column.y,column.width,column.height,style.radius,style.thumbColor);
+  }
 
   for(int column=0;column<columns;++column)for(int offset=-desc.rows/2;offset<=desc.rows/2;++offset) {
     char buffer[24];const char *text=buffer;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "../Core/BuildConfig.h"
 #if defined(__AVR__)
 #include <avr/pgmspace.h>
 #endif
@@ -39,7 +40,8 @@ inline const uint8_t *outlineEntry(const uint8_t *font, uint16_t code) {
 
 inline uint8_t outlineAdvance(const uint8_t *font, const uint8_t *entry, uint8_t px) {
   const int em = outlineByte(font + 2);
-  return uint8_t((int(outlineByte(entry + 2)) * px + em / 2) / em);
+  const int logical = px / NICE_GFX_PIXEL_RATIO;
+  return uint8_t(devicePixels((int(outlineByte(entry + 2)) * logical + em / 2) / em));
 }
 
 inline int outlineLeft(const uint8_t *font, int px) {
@@ -170,9 +172,11 @@ inline bool rasterOutlineRow(const uint8_t *font, const uint8_t *entry, int px, 
 
         const int32_t x8 = int32_t(x0 - xo) * px * 8 +
             (outlineByte(p) - x0) * (v - a) / (int(outlineByte(p + 1)) - outlineByte(last + 1));
-        int x = int((x8 - left * em * 8 + em - 1) / (2 * em));
+        // Quantize intersections, not whole pixels. Four scanlines each
+        // contribute 0..16 horizontal units, resolved once to an A4 mask.
+        int x = int(((x8 - left * em * 8) * 2 + em / 2) / em);
         if (x < 0) x = 0;
-        if (x > width * 4) x = width * 4;
+        if (x > width * 16) x = width * 16;
 
         auto *h = hits[sy];
         int j = counts[sy]++;
@@ -205,16 +209,22 @@ inline bool rasterOutlineRow(const uint8_t *font, const uint8_t *entry, int px, 
       auto *h = hits[sy];
       for (int i = 0; i + 1 < counts[sy]; ++i) {
         winding += (h[i] & 1) ? 1 : -1;
-        if (winding)
-          for (int x = h[i] >> 1; x < (h[i + 1] >> 1); ++x) ++row[x >> 2];
+        if (!winding) continue;
+
+        const int end = h[i + 1] >> 1;
+        for (int x = h[i] >> 1; x < end; ) {
+          const int next = end < (x | 15) + 1 ? end : (x | 15) + 1;
+          row[x >> 4] += uint8_t(next - x);
+          x = next;
+        }
       }
     }
   }
 
   bool visible = false;
   for (int x = 0; x < width; x += 2) {
-    const int high = (row[x] * 15 + 8) / 16;
-    const int low = x + 1 < width ? (row[x + 1] * 15 + 8) / 16 : 0;
+    const int high = (row[x] * 15 + 32) / 64;
+    const int low = x + 1 < width ? (row[x + 1] * 15 + 32) / 64 : 0;
     packed[x / 2] = uint8_t((high << 4) | low);
     visible |= (high | low) != 0;
   }

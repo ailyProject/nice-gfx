@@ -367,8 +367,8 @@ class RefreshScheduler {
       // accepted descriptors. fail() drains them before making buffers free.
       inFlight_ = prepared_; prepared_ = -1;
       const uint32_t submittedAt=profilingClock_?profilingClock_():0;
-      Status s = panel_->flush(r.x, r.y,
-          PixelView(buffers_[inFlight_], size_t(r.width), size_t(r.height), 0, order_), true);
+      Status s = panel_->flushTile(r.x, r.y, buffers_[inFlight_],
+          size_t(r.width), size_t(r.height), order_);
       if(profilingClock_)stats_.submitMicros+=uint32_t(profilingClock_()-submittedAt);
       if (s != Status::Ok) return fail(s);
       ++stats_.submittedTiles;

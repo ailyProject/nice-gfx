@@ -26,7 +26,7 @@ template<class Canvas> void monoChartBar(Canvas &c,int x,int y,int w,int h,uint1
  c.drawRect(x,y,w,h,ink);
 }
 
-template<class Canvas> void renderChart(Canvas &c,const NodeDesc &n,const InstrumentState &state,Rect r,bool monochrome=false) {
+template<class Canvas> void renderChart(Canvas &c,const NodeDesc &n,const InstrumentState &state,Rect r,bool monochrome=false,const Rect *smoothClip=nullptr) {
   static const ChartStyleDesc defaults={1,0,35,0,0,0,2,0,0,3,2,false,true,true,0,nullptr};
   const auto &a=*n.instrument;const auto &o=a.chartStyle?*a.chartStyle:defaults;const auto &s=n.style;
   const int fh=s.font->height*s.fontSize,fw=s.font->width*s.fontSize;const bool patterned=monochrome&&a.seriesCount>1;
@@ -36,6 +36,19 @@ template<class Canvas> void renderChart(Canvas &c,const NodeDesc &n,const Instru
   const bool areaVisible=c.rasterClip(areaLeft,areaTop,areaRight,areaBottom);
 
   auto line=[&](int x1,int y1,int x2,int y2,uint16_t color,int width,int pattern=0,int *phase=nullptr){
+#if NICE_GFX_ENABLE_SMOOTH_SHAPES
+    if(smoothClip&&!pattern&&(x1==x2||y1==y2)){
+      const int inset=(width-1)/2;
+      if(x1==x2)c.fillRect(x1-inset,std::min(y1,y2),width,abs(y2-y1)+1,color);
+      else c.fillRect(std::min(x1,x2),y1-inset,abs(x2-x1)+1,width,color);
+      return;
+    }
+
+    if(smoothClip&&!pattern){
+      c.drawWideLine(x1,y1,x2,y2,width,color);
+      return;
+    }
+#endif
     if(width==1&&!pattern){c.drawLine(x1,y1,x2,y2,color);return;}
 
     // Off-clip colored circles cannot contribute pixels. Preserve the exact
@@ -82,21 +95,21 @@ template<class Canvas> void renderChart(Canvas &c,const NodeDesc &n,const Instru
   auto marker=[&](int x,int y,uint16_t color,int pattern){const int radius=o.pointRadius;if(pattern==1)c.drawCircle(x,y,radius,color);else if(pattern==2){c.drawFastHLine(x-radius,y,2*radius+1,color);c.drawFastVLine(x,y-radius,2*radius+1,color);}else if(pattern==3){c.drawLine(x,y-radius,x+radius,y,color);c.drawLine(x+radius,y,x,y+radius,color);c.drawLine(x,y+radius,x-radius,y,color);c.drawLine(x-radius,y,x,y-radius,color);}else c.fillCircle(x,y,radius,color);};
   auto label=[&](const char *text,int x,int y,int width,int align){const int pixels=c.textWidth(text);if(pixels>width||y<r.y||y+fh>r.y+r.height)return;c.drawString(text,x+(align==1?(width-pixels)/2:align==2?width-pixels:0),y);};
   auto fraction=[&](int64_t v,int length){return int((std::max<int64_t>(n.minimum,std::min<int64_t>(n.maximum,v))-n.minimum)*length/(int64_t(n.maximum)-n.minimum));};
-  const bool legend=o.legend&&(a.seriesCount>1||*a.series[0].name),compactLegend=monochrome&&o.axes&&legend&&r.height<3*fh+8;const int top=r.y+(legend?fh+4:0);
+  const bool legend=o.legend&&(a.seriesCount>1||*a.series[0].name),compactLegend=monochrome&&o.axes&&legend&&r.height<3*fh+8;const int top=r.y+(legend?fh+devicePixels(4):0);
 
   // A short chart cannot stack a legend, two full glyph rows and a plot.
   // Keep its complete domain and series key on one row; data remains untrimmed.
   char minLabel[96],maxLabel[96],formatted[96];int legendLeft=r.x,legendWidth=r.width;
 
   if(compactLegend){instrumentFormat(minLabel,sizeof(minLabel),n.minimum,a.decimals);instrumentFormat(maxLabel,sizeof(maxLabel),n.maximum,a.decimals,a.unit);std::snprintf(formatted,sizeof(formatted),"%s-%s",minLabel,maxLabel);const int width=c.textWidth(formatted);label(formatted,r.x,r.y,r.width,0);legendLeft+=width+6;legendWidth=std::max(0,int(r.width)-width-6);}
-  if(legend)for(int j=0;j<a.seriesCount;j++){const int width=legendWidth/a.seriesCount,x=legendLeft+j*width,sample=compactLegend?8:10,offset=patterned?(compactLegend?10:14):8;const auto color=seriesColor(j);if(width<=0)continue;if(patterned){if(n.kind==Kind::BarChart)monoChartBar(c,x,r.y+fh/2-3,sample,7,color,s.background,j);else line(x,r.y+fh/2,x+sample-1,r.y+fh/2,color,1,j);}else c.fillRect(x,r.y+fh/2-2,5,5,color);const char number[]={char('1'+j),0};const char *name=patterned&&c.textWidth(a.series[j].name)>width-offset?number:a.series[j].name;label(name,x+offset,r.y,width-offset,0);}
+  if(legend)for(int j=0;j<a.seriesCount;j++){const int width=legendWidth/a.seriesCount,x=legendLeft+j*width,sample=compactLegend?8:10,offset=patterned?(compactLegend?10:14):devicePixels(8);const auto color=seriesColor(j);if(width<=0)continue;if(patterned){if(n.kind==Kind::BarChart)monoChartBar(c,x,r.y+fh/2-3,sample,7,color,s.background,j);else line(x,r.y+fh/2,x+sample-1,r.y+fh/2,color,1,j);}else c.fillRect(x,r.y+fh/2-devicePixels(2),devicePixels(5),devicePixels(5),color);const char number[]={char('1'+j),0};const char *name=patterned&&c.textWidth(a.series[j].name)>width-offset?number:a.series[j].name;label(name,x+offset,r.y,width-offset,0);}
 
   const bool axes=o.axes&&!compactLegend;bool hasLabels=axes&&a.horizontal;for(int k=0;k<a.labelCount&&axes&&!hasLabels;k++)hasLabels=*a.labels[k]!=0;
 
   instrumentFormat(minLabel,sizeof(minLabel),n.minimum,a.decimals,o.axisTicks?"":a.unit);instrumentFormat(maxLabel,sizeof(maxLabel),n.maximum,a.decimals,o.axisTicks?"":a.unit);
 
-  const int axisWidth=std::max(fw*(a.decimals?5:3),std::max(int(c.textWidth(minLabel)),int(c.textWidth(maxLabel))))+4;
-  const int left=r.x+(axes?std::min<int32_t>(r.width/3,axisWidth):0),bottom=r.y+r.height-(hasLabels?fh+4:1),pw=std::max<int32_t>(0,r.x+r.width-left-1),ph=std::max(0,bottom-top);if(!pw||!ph)return;
+  const int axisWidth=std::max(fw*(a.decimals?5:3),std::max(int(c.textWidth(minLabel)),int(c.textWidth(maxLabel))))+devicePixels(4);
+  const int left=r.x+(axes?std::min<int32_t>(r.width/3,axisWidth):0),bottom=r.y+r.height-(hasLabels?fh+devicePixels(4):devicePixels(1)),pw=std::max<int32_t>(0,r.x+r.width-left-devicePixels(1)),ph=std::max(0,bottom-top);if(!pw||!ph)return;
   int count=0;for(int j=0;j<a.seriesCount;j++)count=std::max(count,int(state.count[j]));
   auto xAt=[&](int k){return left+(count>1?pw*k/(count-1):pw/2);};
 
@@ -169,20 +182,32 @@ template<class Canvas> void renderChart(Canvas &c,const NodeDesc &n,const Instru
     }
   }
 
-  auto grid=[&](int divisions,bool vertical){if(!divisions)return;const int steps=divisions*(o.minorGrid+1);for(int k=0;k<=steps;k++){const uint16_t color=k%(o.minorGrid+1)==0?s.trackColor:chartBlend(s.trackColor,s.background,35);const int v=(vertical?pw:ph)*k/steps;if(vertical)c.drawFastVLine(left+v,top,ph,color);else c.drawFastHLine(left,top+v,pw,color);}};
+  auto grid=[&](int divisions,bool vertical){
+    if(!divisions)return;
+    const int steps=divisions*(o.minorGrid+1);
+    const int length=(vertical?pw:ph)/NICE_GFX_PIXEL_RATIO;
+
+    for(int k=0;k<=steps;k++){
+      const uint16_t color=k%(o.minorGrid+1)==0?s.trackColor:chartBlend(s.trackColor,s.background,35);
+      const int v=devicePixels(length*k/steps);
+
+      if(vertical)c.fillRect(left+v,top,devicePixels(1),ph,color);
+      else c.fillRect(left,top+v,pw,devicePixels(1),color);
+    }
+  };
 
   grid(a.grid,a.horizontal);grid(o.gridX,!a.horizontal);
 
   if(axes){
-    if(a.horizontal){instrumentFormat(formatted,sizeof(formatted),n.minimum,a.decimals,a.unit);label(formatted,left,bottom+4,pw/2,0);instrumentFormat(formatted,sizeof(formatted),n.maximum,a.decimals,a.unit);label(formatted,left+pw/2,bottom+4,pw/2,2);}
+    if(a.horizontal){instrumentFormat(formatted,sizeof(formatted),n.minimum,a.decimals,a.unit);label(formatted,left,bottom+devicePixels(4),pw/2,0);instrumentFormat(formatted,sizeof(formatted),n.maximum,a.decimals,a.unit);label(formatted,left+pw/2,bottom+devicePixels(4),pw/2,2);}
 
-    else if(o.axisTicks&&a.grid){for(int k=0;k<=a.grid;k++){const int32_t v=int32_t(int64_t(n.maximum)-(int64_t(n.maximum)-n.minimum)*k/a.grid);const int y=std::max(top,std::min(bottom-fh,top+ph*k/a.grid-fh/2));if(k>0&&k<a.grid&&ph/a.grid<fh+2)continue;instrumentFormat(formatted,sizeof(formatted),v,a.decimals);label(formatted,r.x,y,left-r.x-4,2);}}
-    else{instrumentFormat(formatted,sizeof(formatted),n.maximum,a.decimals,a.unit);label(formatted,r.x,top,left-r.x-4,2);instrumentFormat(formatted,sizeof(formatted),n.minimum,a.decimals,a.unit);label(formatted,r.x,bottom-fh,left-r.x-4,2);}
+    else if(o.axisTicks&&a.grid){for(int k=0;k<=a.grid;k++){const int32_t v=int32_t(int64_t(n.maximum)-(int64_t(n.maximum)-n.minimum)*k/a.grid);const int y=std::max(top,std::min(bottom-fh,top+ph*k/a.grid-fh/2));if(k>0&&k<a.grid&&ph/a.grid<fh+devicePixels(2))continue;instrumentFormat(formatted,sizeof(formatted),v,a.decimals);label(formatted,r.x,y,left-r.x-devicePixels(4),2);}}
+    else{instrumentFormat(formatted,sizeof(formatted),n.maximum,a.decimals,a.unit);label(formatted,r.x,top,left-r.x-devicePixels(4),2);instrumentFormat(formatted,sizeof(formatted),n.minimum,a.decimals,a.unit);label(formatted,r.x,bottom-fh,left-r.x-devicePixels(4),2);}
   }
 
   for(int i=0;i<o.referenceCount;i++){const auto &ref=o.references[i];const int pos=fraction(ref.value,a.horizontal?pw:ph),start=a.horizontal?top:left,end=start+(a.horizontal?ph:pw),dash=ref.dash?ref.dash:std::max(pw,ph)+1;
-    for(int p=start;p<end;p+=dash*(ref.dash?2:1)){const int limit=std::min(end,p+dash);if(a.horizontal)line(left+pos,p,left+pos,limit,ref.color,1);else line(p,bottom-pos,limit,bottom-pos,ref.color,1);}
-    if(*ref.label)label(ref.label,left+4,a.horizontal?top+2:std::max(top,bottom-pos-fh-2),pw-8,0);
+    for(int p=start;p<end;p+=dash*(ref.dash?2:1)){const int limit=std::min(end,p+dash);if(a.horizontal)line(left+pos,p,left+pos,limit,ref.color,devicePixels(1));else line(p,bottom-pos,limit,bottom-pos,ref.color,devicePixels(1));}
+    if(*ref.label)label(ref.label,left+devicePixels(4),a.horizontal?top+devicePixels(2):std::max(top,bottom-pos-fh-devicePixels(2)),pw-devicePixels(8),0);
   }
 
   for(int j=0;j<a.seriesCount;j++){
@@ -225,6 +250,10 @@ template<class Canvas> void renderChart(Canvas &c,const NodeDesc &n,const Instru
         else if(patterned)monoChartBar(c,x,y,w,h,color,s.background,pattern);
 
         else if(o.fillMode==2){if(areaVisible&&int64_t(x)+w>areaLeft&&x<areaRight)for(int row=std::max(0,areaTop-y);row<std::min(h,areaBottom-y);row++)c.drawFastHLine(x,y+row,w,chartBlend(color,s.background,o.fillOpacity*(h-row)/h));}
+#if NICE_GFX_ENABLE_SMOOTH_SHAPES
+        else if(smoothClip&&o.barRadius)
+          detail::paintSmoothBox(c,{x,y,w,h},*smoothClip,o.barRadius,nullptr,0,0,color);
+#endif
         else c.fillRoundRect(x,y,w,h,std::min<int>(o.barRadius,std::min(w,h)/2),color);
       }
     }
@@ -234,7 +263,7 @@ template<class Canvas> void renderChart(Canvas &c,const NodeDesc &n,const Instru
   }
 
   if(axes&&count){int labelWidth=0;for(int k=0;k<a.labelCount;k++)labelWidth=std::max(labelWidth,int(c.textWidth(a.labels[k])));const int stride=std::max(1,(labelWidth*count+pw-1)/pw);
-    if(!a.horizontal)for(int k=0;k<std::min(count,int(a.labelCount));k+=stride){const int span=std::min(pw,pw*stride/count),center=n.kind==Kind::LineChart?(count>1?pw*k/(count-1):pw/2):pw*(2*k+1)/(2*count),x=std::max(left,std::min(left+pw-span,left+center-span/2));label(a.labels[k],x,bottom+4,span,1);}
-    else for(int k=0;k<std::min(count,int(a.labelCount));k++)label(a.labels[k],r.x,top+k*ph/count,left-r.x-4,2);
+    if(!a.horizontal)for(int k=0;k<std::min(count,int(a.labelCount));k+=stride){const int span=std::min(pw,pw*stride/count),center=n.kind==Kind::LineChart?(count>1?pw*k/(count-1):pw/2):pw*(2*k+1)/(2*count),x=std::max(left,std::min(left+pw-span,left+center-span/2));label(a.labels[k],x,bottom+devicePixels(4),span,1);}
+    else for(int k=0;k<std::min(count,int(a.labelCount));k++)label(a.labels[k],r.x,top+k*ph/count,left-r.x-devicePixels(4),2);
   }
 }

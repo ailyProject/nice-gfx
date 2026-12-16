@@ -17,6 +17,8 @@ class TouchInput {
   void update(View &view, TouchSample sample, int32_t x, int32_t y, uint32_t now) {
     if(sample==TouchSample::Error) { cancel(view);return; }
     if(sample==TouchSample::Pressed) {
+      x = devicePixels(x);
+      y = devicePixels(y);
       releasing_=false;
       if(blocked_)return; // Fault/home-key tails cannot start a new contact.
       view.pausePointerRepeat(false);
