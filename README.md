@@ -12,6 +12,7 @@ The companion NICE GFX Studio compiles a supported subset of HTML/CSS into nativ
 
 - [Quick start](#quick-start)
 - [Displays and platforms](#displays-and-platforms)
+  - [Platform code and integration](#platform-code-and-integration)
 - [Fonts and Sprites](#fonts-and-sprites)
 - [Designer UIs](#designer-uis)
 - [Resource requirements](#resource-requirements)
@@ -19,7 +20,7 @@ The companion NICE GFX Studio compiles a supported subset of HTML/CSS into nativ
 - [Source layout](#source-layout)
 - [License and attribution](#license-and-attribution)
 
-ESP32 builds require Arduino-ESP32 4.0.0 or newer and its ESP-IDF 6.1.1 or newer SDK. Native ESP-IDF builds require ESP-IDF 6.1.1 or newer.
+ESP32 builds require ESP-IDF 6.1.1 or newer. Arduino builds also require Arduino-ESP32 4.0.0 or newer.
 
 ## Quick start
 
@@ -105,6 +106,33 @@ Touch drivers include XPT2046, CST816, FT6x36, GT911, GT1151, and four-wire resi
 
 Display power, timing, color order, and pins must match the actual module. For e-paper, check protocol implementation and hardware validation status in the product catalog. The [refresh example](examples/09_Diagnostics/EpaperRefresh/README.md) shows how to advance refreshes with `pollDisplay()`; transfer completion through `wait()` does not imply that the panel's optical refresh has finished.
 
+On ESP32P4X with ESP-IDF 6.1.1, the stock RGB565 preset for the ESP32-P4X-C5-Function-EV-Board requests three framebuffers. Pin the display task to core 1. If allocation fails, the preset retries with two buffers. Check `copyStats().framebufferCount` for the actual count.
+
+Use a [MIPI viewport](src/Platform/ESP32/Video/MipiViewportBackend.h) to position a smaller canvas on a panel. It maps dirty rectangles to the native framebuffer and preserves its row stride. The P4 portrait compositor can cache a third rotated page when PSRAM allows. It checks page revisions before reuse and keeps two pages when memory is tight.
+
+### Platform code and integration
+
+[Common](src/Platform/Common) holds the shared DMA buffer, rendering backend selection and software fallback. [ESP32](src/Platform/ESP32) keeps SDK version and capability checks at the top level.
+
+| ESP32 directory | Responsibility |
+| --- | --- |
+| [Bus](src/Platform/ESP32/Bus) | SPI, QSPI, continuous QSPI scanout and board I²C |
+| [Video](src/Platform/ESP32/Video) | RGB and MIPI panels, frame updates, pixel transfers, rotation and viewports |
+| [Presentation](src/Platform/ESP32/Presentation) | Framebuffer ownership, staging and presentation order |
+| [Acceleration](src/Platform/ESP32/Acceleration) | RGB565 copying, blending and scaling with PPA, DMA2D and CPU paths |
+| [Composition](src/Platform/ESP32/Composition) | Portrait rendering, cached pages and transitions |
+| [Memory](src/Platform/ESP32/Memory) | UI allocations, flash encryption checks and image caching |
+| [Input](src/Platform/ESP32/Input) | Touch polling |
+| [Workers](src/Platform/ESP32/Workers) | Parallel row processing |
+
+Existing `Platform/ESP32/*.h` includes still work. Arduino and the supplied CMake component discover sources recursively. If your build lists sources explicitly, include all `.cpp` files in `Bus/` and `Video/` once. The video transport now spans `Esp32Video.cpp`, `Esp32Rgb.cpp`, `Esp32Mipi.cpp`, `MipiFrame.cpp` and `VideoCopy.cpp`.
+
+ESP32 SPI and QSPI treat `chunkBytes` as an upper bound and round the driver's transfer limit down to a multiple of 4 bytes. With ESP-IDF 6.1.1, the maximum is 32768 bytes on ESP32 and S3, or 32764 bytes on P4 and S31. Pixel boundaries can further reduce each chunk. `stagingBytes()` reports the size of one allocated staging buffer after `begin()`. DMA data loss returns `Status::IoError`. Check `wait()` after asynchronous transfers.
+
+For buses using [BufferedDmaBus](src/Platform/Common/BufferedDmaBus.h), check `wait()` before `end()`. A transfer error stays available until the bus closes. A subsequent `begin()` can use either DMA or synchronous transfers. For direct RGB or MIPI transport use, call `shutdown()` to check for cleanup errors. Keep the transport and callback data alive and retry on failure. `end()` and destruction wait for panel deletion and can block if the driver keeps failing.
+
+Use one task to initialize, draw with and destroy [P4MipiScaledPresentation](src/Platform/ESP32/Video/P4MipiScaledPresentation.h). After a successful `acquire()`, call `submit()` or `cancel()` and stop using the scene buffer. Destruction waits for outstanding scaling and stops the presentation worker.
+
 ### LCD backlight and brightness
 
 For an external LCD with a BL control input, call `gfx.setBacklightPin(pin, activeHigh)` before controlling the backlight. This records the GPIO and its polarity. The default is active high. Pass `false` for an active-low input. A board preset with a backlight GPIO supplies both settings automatically during `begin()`.
@@ -129,7 +157,7 @@ On native ESP-IDF, call `gfx.configureBacklightPwm(channel, timer)` with an LEDC
 
 Backlight and brightness calls return `Status::NotInitialized` before display initialization. Once initialized, they return `Status::Unsupported` for a missing backlight pin or an unsupported level. Binding an invalid pin returns `Status::InvalidArgument`. Changing an existing pin binding or its polarity returns `Status::Busy`.
 
-On supported monochrome controllers, `gfx.setContrast()` adjusts panel contrast. The ESP32-S31 RGB portrait backend's `setSoftwareBrightness(percent)` dims pixel colors on the next frame.
+On supported monochrome controllers, `gfx.setContrast()` adjusts panel contrast. The ESP32-S31 RGB portrait backend's `setSoftwareBrightness(percent)` dims pixel colors on the next frame. The RGB565 dimming table used in rotated composition takes 256 bytes on the stack and requires no heap allocation.
 
 ## Fonts and Sprites
 
@@ -168,10 +196,25 @@ Keep generated resources, adapters, and the runtime compatible. The resource ver
 
 ## Resource requirements
 
+### ESP32-P4 with ESP-IDF 6.1.1
+
+The following P4 optimizations target ESP-IDF 6.1.1. The CMake component declares its SDK dependencies.
+
+| Feature | Requirements |
+| --- | --- |
+| System panel cache, blending and movement | On supported P4 configurations, forward `composeOpaqueFrame` through any fullscreen viewport backend, supply an extra RGB565 cache and call `View::enableSystemPanelComposition(true)`. |
+| RGB565 DMA2D copies, PPA blends and fills | The backend checks memory type, alignment, encryption and buffer ownership. Support for odd coordinates and widths depends on the operation. |
+| MIPI partial frame inheritance, prefetch and native presentation | The path depends on framebuffer count and backend capabilities. Enable prefetch separately with `NICE_GFX_P4_MIPI_INHERIT_PREFETCH`. Native IDF builds delegate cache writeback to the SDK for recognized DPI driver sources and perform it explicitly otherwise. |
+| JPEG and PJPG buffers | Compiled two-plane PJPG assets can skip clearing aligned output buffers when decoding overwrites the entire allocation. Compressed P4 input still uses the decoder's DMA staging buffer. |
+| Layout, text, outlines, charts and staging | On ESP32P4X, set `NICE_GFX_P4_PERFORMANCE_PROFILE=1` across the entire firmware to enable geometry and text caches, faster outlines, native staging and presentation. Budget extra memory for these features. |
+
+### Memory and scheduling
+
 | Resource | Usage guidance |
 | --- | --- |
 | Native designer UI | Requires a complete C++ standard library and enough dynamic memory; use basic drawing interfaces on AVR |
 | RGB565 framebuffer | Pixel storage is width × height × 2 bytes; double buffering doubles this storage |
+| RP2040 / RP2350 16-bit PIO | RGB666 and RGB888 use an extra 3 KiB for byte expansion. Switching to RGB565 or closing the bus frees it. Check `setPixelFormat()` for `Status::NoMemory`. |
 | Sprites, images, and caches | Check allocations and allow for old images and in-flight frames to coexist during updates |
 | Asynchronous transfers | Retain buffers for the lifetime required by the interface and wait before reusing them |
 | Multitasking | Serialize access to a shared display object and View; `startWrite()/endWrite()` group drawing operations |
@@ -201,7 +244,8 @@ UI rendering uses tiles and configurable caches. Use `runtimeStats()`, `memorySt
 | `src/Core/`, `src/Graphics/` | Shared types, drawing, text, Sprites, and tiled canvases |
 | `src/Display/` | Display objects, panels, transfer and refresh abstractions, and presets |
 | `src/Drivers/` | Display and touch controller implementations |
-| `src/Platform/` | Arduino and target-specific bus implementations |
+| [`src/Platform/`](src/Platform) | Shared backends, buses, video, presentation, acceleration and platform services |
+| [`tests/Platform/`](tests/Platform) | Host tests for [ESP32 SPI DMA and solid fills](tests/Platform/esp32_spi.cpp), [DMA restart, software fallback and RGB565 dimming](tests/Platform/platform.cpp) |
 | `src/Fonts/` | Font declarations, decoding, glyph data, and licenses |
 | `src/UI/` | Compiled resources, View, components, input, routing, and rendering |
 | `examples/` | Arduino sketches and board-specific instructions |
@@ -216,4 +260,4 @@ When redistributing covered source, firmware or derived works, provide the licen
 
 NICE GFX Studio and its AI design services are separately licensed commercial products. Paying for the designer is not a condition of using this runtime. Exported applications can continue to run and be commercially distributed after a designer subscription ends; any copied runtime, fonts, icons and other third-party materials retain their respective licenses.
 
-Bundled third-party code and assets are not relicensed by the top-level Apache grant. See [third-party notices](THIRD_PARTY_NOTICES.md), the [license index](LICENSES/README.md), [font licenses](src/Fonts/licenses), [icon license](src/Graphics/LICENSE-Font-Awesome.txt), and [graphics license](src/Graphics/LICENSE-Bodmer.txt). Some legacy examples and images have separate or unconfirmed permissions, as identified in the third-party notices; the Apache grant does not resolve those rights.
+The graphics core builds without TFT_eSPI or Adafruit_GFX. Several legacy sketches retain [Bodmer and Adafruit attributions](THIRD_PARTY_NOTICES.md#scope-of-the-graphics-attribution-record). Bundled third-party code and assets retain their own terms. See the [third-party notices](THIRD_PARTY_NOTICES.md), [font licenses](src/Fonts/licenses) and [icon license](src/Graphics/LICENSE-Font-Awesome.txt). Permissions for some example images and sketches remain unconfirmed.

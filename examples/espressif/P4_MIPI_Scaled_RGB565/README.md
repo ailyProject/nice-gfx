@@ -4,7 +4,7 @@
 
 ## 编译与运行
 
-按[官方板配套屏接线说明](../P4XC5_Display/README.md)连接排线、复位、背光和供电。使用 Arduino-ESP32 3.3.12，在 IDE 选择 **ESP32P4 Dev Module**、**v3.00 or newer**（ESP32P4X）、16 MB Flash，并启用 PSRAM。从 NICE_GFX → espressif 打开 [P4_MIPI_Scaled_RGB565](P4_MIPI_Scaled_RGB565.ino)，或在库根目录运行以下命令。
+按[官方板配套屏接线说明](../P4XC5_Display/README.md)连接排线、复位、背光和供电。使用 Arduino-ESP32 4.0.0 和 ESP-IDF 6.1.1，在 IDE 选择 **ESP32P4 Dev Module**、**v3.00 or newer**（ESP32P4X）、16 MB Flash，并启用 PSRAM。从 NICE_GFX → espressif 打开 [P4_MIPI_Scaled_RGB565](P4_MIPI_Scaled_RGB565.ino)，或在库根目录运行以下命令。
 
 ```sh
 arduino-cli compile --fqbn "esp32:esp32:esp32p4:ChipVariant=postv3,FlashSize=16M,PSRAM=enabled,PartitionScheme=app3M_fat9M_16MB,USBMode=hwcdc,CDCOnBoot=cdc" --library . examples/espressif/P4_MIPI_Scaled_RGB565

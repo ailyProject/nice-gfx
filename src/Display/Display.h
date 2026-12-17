@@ -7,9 +7,9 @@
 #include "../Platform/Arduino/Bus.h"
 #endif
 #if defined(ESP32) || defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
-#include "../Platform/ESP32/Esp32Spi.h"
-#include "../Platform/ESP32/Esp32Video.h"
-#include "../Platform/ESP32/Esp32ScanQspi.h"
+#include "../Platform/ESP32/Bus/Esp32Spi.h"
+#include "../Platform/ESP32/Video/Esp32Video.h"
+#include "../Platform/ESP32/Bus/Esp32ScanQspi.h"
 #elif defined(ARDUINO_ARCH_STM32)
 #include "../Platform/STM32/Stm32Spi.h"
 #elif defined(ARDUINO_ARCH_RP2040) && !defined(ARDUINO_ARCH_MBED)

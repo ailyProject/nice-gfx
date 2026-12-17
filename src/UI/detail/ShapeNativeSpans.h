@@ -3,8 +3,8 @@
 #include "ShapeOverlayCache.h"
 #include "Rgb565Blend.h"
 #include "../../Display/Transport.h"
-#include "../../Platform/ESP32/Rgb565NativeSpan.h"
-#include "../../Platform/ESP32/Rgb565P4Memory.h"
+#include "../../Platform/ESP32/Acceleration/Rgb565NativeSpan.h"
+#include "../../Platform/ESP32/Acceleration/Rgb565P4Memory.h"
 #ifndef NICE_GFX_UI_SHAPE_SOLID_LUT
 // P4 360 MHz device comparison found this slower than packed colorPair.
 // Keep it opt-in for experiments; exactness alone does not justify enabling it.

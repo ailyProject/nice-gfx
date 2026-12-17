@@ -141,4 +141,6 @@ sdkconfig.old
 *.log
 
 /test/
-/tests/
+/tests/*
+!/tests/Platform/
+!/tests/Graphics/

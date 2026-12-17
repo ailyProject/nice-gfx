@@ -1,10 +1,10 @@
 #include <Arduino.h>
 #include <NICE_GFX.h>
-#include <Platform/ESP32/P4MipiScaledPresentation.h>
+#include <Platform/ESP32/Video/P4MipiScaledPresentation.h>
 #include <algorithm>
 
 #if !NICE_GFX_TARGET_ESP32P4X || !NICE_GFX_P4_MIPI_SCALED_PRESENTATION_AVAILABLE
-#error "Select ESP32P4X (postv3) with PSRAM and ESP-IDF 5.5.5 or 6.1.1."
+#error "Select ESP32P4X (postv3) with PSRAM and ESP-IDF 6.1.1."
 #endif
 
 namespace {

@@ -13,7 +13,7 @@
 #if SOC_SPI_SCT_SUPPORTED
 #include "esp_private/spi_master_internal.h"
 #include "soc/soc.h"
-#include "../../Drivers/Display/Video/ST77903_QSPI.h"
+#include "../../../Drivers/Display/Video/ST77903_QSPI.h"
 #endif
 
 namespace nice_gfx {

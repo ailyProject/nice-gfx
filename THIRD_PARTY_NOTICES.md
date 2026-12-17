@@ -9,10 +9,11 @@ when redistributing source code, firmware or generated assets.
 
 | Material | License / retained evidence |
 | --- | --- |
-| Bodmer graphics and Sprite code | [Original bundled Bodmer notice](src/Graphics/LICENSE-Bodmer.txt); [supplementary TFT_eSPI upstream notice](LICENSES/TFT-eSPI-upstream-license.txt) |
-| Adafruit-derived graphics algorithms | Adafruit MIT/BSD attributions retained in the [TFT_eSPI upstream notice](LICENSES/TFT-eSPI-upstream-license.txt); see the Adafruit origin comment in `src/Graphics/Shapes.inc` |
+| Legacy Bodmer sketches and graphics history | [Original Bodmer notice](src/Graphics/LICENSE-Bodmer.txt) and [supplementary TFT_eSPI upstream notice](LICENSES/TFT-eSPI-upstream-license.txt). Examples include [Gradient_Fill](examples/02_Graphics/Gradient_Fill/Gradient_Fill.ino) and [Rotated_Sprite_1](examples/05_Sprites/Rotated_Sprite_1/Rotated_Sprite_1.ino). |
+| Examples adapted from Adafruit | See [On_Off_Button](examples/06_Touch/On_Off_Button/On_Off_Button.ino), [Animated_Eyes_1](examples/08_Applications/Animated_Eyes_1/eye_functions.ino) and [GFX_graphicstest_one_lib](examples/10_Performance/GFX_graphicstest_one_lib/GFX_graphicstest_one_lib.ino). Keep the notices in the individual sketches. |
+| Display controller settings | The [ST7735 RobotLCD](src/Drivers/Display/ST7735.h) frame timings trace to Arduino TFT `Adafruit_ST7735.cpp` at `61b8a7e`. The [SPFD5408](src/Drivers/Display/SPFD5408.h) initialization traces to Joao Lopes's library and Rossum's startup code. See the source comments before commit `404fe47`. |
 | u8g2 display drivers | [Bundled license](src/Drivers/Display/U8g2/LICENSE); BSD-2-Clause driver code; revision and transformations in [upstream manifest](src/Drivers/Display/U8g2/upstream-manifest.json) |
-| ESP32 DMA2D adapter | Apache-2.0; `src/Platform/ESP32/Rgb565Dma2dCopy.h` retains Espressif's 2023–2024 copyright and identifies the source as IDF v5.5.5 `esp_async_fbcpy.c`; [license text](LICENSES/Apache-2.0.txt) |
+| ESP32 DMA2D adapter | [Apache-2.0](LICENSE). `src/Platform/ESP32/Acceleration/Rgb565Dma2dCopy.h` retains Espressif's 2023–2024 copyright and identifies the source as IDF v5.5.5 `esp_async_fbcpy.c`. |
 | Bundled Source Han Mono Latin bitmap subset (`GfxMonoLatin16`) | [Adobe / SIL OFL 1.1](src/Fonts/licenses/SourceHanMono-OFL-1.1.md); [source and conversion](src/Fonts/README.md). Optional fonts carry their own notices in NICE_GFX_Fonts. |
 | Font Awesome graphics | [Bundled Font Awesome license](src/Graphics/LICENSE-Font-Awesome.txt); icon, font and code licenses differ |
 | Font Awesome 6.7.2 raster keyboard icons | CC BY 4.0; Fonticons, Inc.; raster conversion and combined hide icon recorded in [keyboard notice](src/UI/LICENSE-Keyboard-Font-Awesome-6.txt) and `src/UI/detail/KeyboardIcons.h` |
@@ -21,6 +22,13 @@ when redistributing source code, firmware or generated assets.
 | Independent example contributions | MIT and other notices retained in their source files, including `Orrery/astronomy.h`, `SpriteRotatingCube`, `Arduino_Life` and `Cellular_Automata` |
 
 ## Scope of the graphics attribution record
+
+The earlier Sprite implementation credited Bodmer and the triangle fill
+credited Adafruit. NICE_GFX now implements Sprite storage and transfers,
+shape rasterization, antialiasing, viewport clipping and text layout locally.
+The graphics core builds without TFT_eSPI, Adafruit_GFX or Adafruit_ILI9341.
+The examples above still contain upstream work, so the repository retains
+the historical notices alongside each sketch's own attribution.
 
 The supplemental TFT_eSPI text was retrieved from the official
 [Bodmer/TFT_eSPI license file](https://github.com/Bodmer/TFT_eSPI/blob/master/license.txt)

@@ -26,7 +26,7 @@
 #endif
 #endif
 #if NICE_GFX_UI_SYSTEM_MODAL_DIM_PARALLEL
-#include "../../Platform/ESP32/SystemModalRowWorker.h"
+#include "../../Platform/ESP32/Workers/SystemModalRowWorker.h"
 #if NICE_GFX_DETAIL_SYSTEM_MODAL_ROW_WORKER
 #include <esp_cache.h>
 #include <esp_memory_utils.h>

@@ -1,6 +1,6 @@
 #if defined(ESP32) || defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
 #include "Esp32Qspi.h"
-#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
+#include "SpiDma.h"
 #include <driver/gpio.h>
 #include <esp_heap_caps.h>
 #include <esp_memory_utils.h>
@@ -26,16 +26,9 @@ static Status statusOf(esp_err_t error) {
     default: return Status::IoError;
   }
 }
-static bool dmaTxFailed(const spi_transaction_t *transaction) {
-#ifdef SPI_TRANS_DMA_TX_FAIL
-  return transaction && (transaction->flags & SPI_TRANS_DMA_TX_FAIL);
-#else
-  (void)transaction;return false;
-#endif
-}
 static esp_err_t checkedPolling(spi_device_handle_t device,spi_transaction_t *transaction) {
   const esp_err_t error=spi_device_polling_transmit(device,transaction);
-  return error==ESP_OK&&dmaTxFailed(transaction) ? ESP_FAIL : error;
+  return esp32_platform::spiDmaResult(error,transaction);
 }
 Status Esp32Qspi::begin() {
   if (device_) return Status::Ok;
@@ -67,30 +60,11 @@ Status Esp32Qspi::begin() {
       config_.chunkBytes < 4 || config_.chunkBytes > 32768 || config_.chunkBytes % 4 ||
       config_.stagingBytes < 4 || config_.stagingBytes > 32768 || config_.stagingBytes % 4)
     return Status::InvalidArgument;
-  transferBytes_=config_.chunkBytes;
-#if defined(CONFIG_IDF_TARGET_ESP32S31)
-  // S31 SPI_LL_DMA_MAX_BIT_LEN=0x3ffff. 32768 bytes is one bit too
-  // large; round down to whole 32-bit DMA units, including direct RAM input.
-  if(transferBytes_>32764)transferBytes_=32764;
-#endif
-  stagingBytes_=config_.stagingBytes<transferBytes_?config_.stagingBytes:transferBytes_;
-  if(config_.byteOnly&&stagingBytes_>1024)stagingBytes_=1024;
   if (config_.quad && (!config_.protocol.pixelQuantum || config_.protocol.pixelQuantum>4 ||
-      stagingBytes_<size_t(config_.protocol.pixelQuantum)*wirePixelBytes(format_))) return Status::InvalidArgument;
+      config_.stagingBytes<size_t(config_.protocol.pixelQuantum)*wirePixelBytes(format_) ||
+      config_.chunkBytes<size_t(config_.protocol.pixelQuantum)*wirePixelBytes(format_))) return Status::InvalidArgument;
   stopping_ = false;
   result_ = Status::Ok;
-  // Direct DMA needs descriptors, not equally large copies of both buffers.
-  // Keep the default bounded 4 KiB staging; dedicated animation applications
-  // may explicitly trade internal RAM for fewer queued copy transactions.
-  for (unsigned slot=0;slot<(config_.byteOnly?1u:2u);++slot) {
-    staging_[slot] = static_cast<uint8_t *>(heap_caps_malloc(stagingBytes_, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
-    if (!staging_[slot]) { end(); return Status::NoMemory; }
-  }
-  if(!config_.byteOnly){
-    done_ = xSemaphoreCreateBinary();
-    if (!done_) { end(); return Status::NoMemory; }
-    xSemaphoreGive(done_);
-  }
   spi_bus_config_t bus = {};
   disableOctalPins(bus,0);
   bus.sclk_io_num = pins[0];
@@ -121,6 +95,24 @@ Status Esp32Qspi::begin() {
   device.flags = SPI_DEVICE_HALFDUPLEX | SPI_DEVICE_NO_DUMMY | (config_.threeWire ? SPI_DEVICE_3WIRE : 0);
   error = spi_bus_add_device(config_.host, &device, &device_);
   if (error != ESP_OK) { end(); return statusOf(error); }
+  size_t driverLimit = 0;
+  error = spi_bus_get_max_transaction_len(config_.host, &driverLimit);
+  if (error != ESP_OK) { end(); return statusOf(error); }
+  transferBytes_ = esp32_platform::spiTransferBytes(config_.chunkBytes, driverLimit);
+  if (!transferBytes_ || (config_.quad && transferBytes_ < size_t(config_.protocol.pixelQuantum)*wirePixelBytes(format_))) {
+    end(); return Status::Unsupported;
+  }
+  stagingBytes_=config_.stagingBytes<transferBytes_?config_.stagingBytes:transferBytes_;
+  if(config_.byteOnly&&stagingBytes_>1024)stagingBytes_=1024;
+  for (unsigned slot=0;slot<(config_.byteOnly?1u:2u);++slot) {
+    staging_[slot] = static_cast<uint8_t *>(heap_caps_malloc(stagingBytes_, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+    if (!staging_[slot]) { end(); return Status::NoMemory; }
+  }
+  if(!config_.byteOnly){
+    done_ = xSemaphoreCreateBinary();
+    if (!done_) { end(); return Status::NoMemory; }
+    xSemaphoreGive(done_);
+  }
   currentFrequency_=config_.frequency;
   if (!config_.quad) esp32_platform::output(config_.dc,true);
   if (config_.writeStrobePin >= 0) writeStrobe_.attach(config_.writeStrobePin,true);
@@ -305,8 +297,7 @@ Status Esp32Qspi::solid(uint16_t command, uint8_t bits, uint16_t color, size_t c
   if (config_.writeStrobePin >= 0 && count > 1) return solidStrobe(command,bits,color,count);
   const size_t bpp=wirePixelBytes(format_);
   if (count <= stagingBytes_ / bpp) {
-    encodePixels(staging_[0],reinterpret_cast<const uint8_t *>(&color),1,PixelOrder::Native,format_);
-    for (size_t i=1; i<count; ++i) memcpy(staging_[0]+i*bpp,staging_[0],bpp);
+    esp32_platform::prepareSpiSolid(staging_[0],color,count,format_);
     return transmitSmall(command,bits,staging_[0],count*bpp);
   }
   job_.command = command; job_.commandBits=bits; job_.solid = true; job_.color = color; job_.count = count;
@@ -368,6 +359,10 @@ void Esp32Qspi::worker() {
   }
 }
 Status Esp32Qspi::transfer() {
+  const size_t bpp=wirePixelBytes(format_);
+  // Both queued descriptors can read the same immutable solid buffer. Prepare
+  // it before acquiring the bus so other devices need not wait for the fill.
+  if (job_.solid) esp32_platform::prepareSpiSolid(staging_[0],job_.color,stagingBytes_/bpp,format_);
   esp_err_t error = spi_device_acquire_bus(device_, portMAX_DELAY);
   if (error != ESP_OK) return statusOf(error);
   Status header=prefix(job_.command,job_.commandBits,true);
@@ -376,23 +371,13 @@ Status Esp32Qspi::transfer() {
     spi_device_polling_transmit(device_,&release.base);
     spi_device_release_bus(device_); return header;
   }
-  const size_t bpp=wirePixelBytes(format_);
   size_t remaining = job_.count, row = 0, column = 0;
   unsigned slot = 0, pending = 0;
   bool first = true;
-  if (job_.solid) {
-    for (unsigned b=0; b<2; ++b) {
-      encodePixels(staging_[b],reinterpret_cast<const uint8_t *>(&job_.color),1,PixelOrder::Native,format_);
-      for (size_t i=1; i<stagingBytes_/bpp; ++i) memcpy(staging_[b]+i*bpp,staging_[b],bpp);
-    }
-  }
   while (remaining && error == ESP_OK) {
     if (pending == 2) {
-      spi_transaction_t *completed = nullptr;
-      error = spi_device_get_trans_result(device_, &completed, portMAX_DELAY);
+      error = esp32_platform::collectSpiTransaction(device_, pending);
       if (error != ESP_OK) break;
-      --pending;
-      if(dmaTxFailed(completed)){error=ESP_FAIL;break;}
     }
     size_t count = remaining < transferBytes_/bpp ? remaining : transferBytes_/bpp;
     if (job_.solid && count > stagingBytes_/bpp) count = stagingBytes_/bpp;
@@ -440,7 +425,7 @@ Status Esp32Qspi::transfer() {
     const uint8_t pixelCommand=split && !first ? config_.protocol.continuationCommand : config_.protocol.pixelCommand(job_.command,job_.commandBits);
     transaction.base.addr = config_.protocol.address(pixelCommand);
     transaction.base.length = count * bpp * 8;
-    transaction.base.tx_buffer = direct ? source : staging_[slot];
+    transaction.base.tx_buffer = direct ? source : staging_[job_.solid ? 0 : slot];
     if (remaining > count && !split) transaction.base.flags |= SPI_TRANS_CS_KEEP_ACTIVE;
     configureFrequency(transaction.base);
     error = spi_device_queue_trans(device_, &transaction.base, portMAX_DELAY);
@@ -453,16 +438,8 @@ Status Esp32Qspi::transfer() {
   }
   // A failed submission must not free/reuse buffers still owned by the driver.
   while (pending) {
-    spi_transaction_t *completed = nullptr;
-    esp_err_t drained = spi_device_get_trans_result(device_, &completed, portMAX_DELAY);
-    if (drained != ESP_OK) {
-      // With a valid handle and portMAX_DELAY IDF cannot time out; retain ownership
-      // and retry instead of returning while DMA might still read the source.
-      if (error == ESP_OK) error = drained;
-      continue;
-    }
-    --pending;
-    if(error==ESP_OK&&dmaTxFailed(completed))error=ESP_FAIL;
+    const esp_err_t drained = esp32_platform::collectSpiTransaction(device_, pending);
+    if (error == ESP_OK) error = drained;
   }
   if (error != ESP_OK) {
     // Release a CS left active by the last successfully queued non-final chunk.
@@ -487,7 +464,7 @@ Status Esp32Qspi::read(uint16_t command, uint8_t *out, size_t count, uint8_t dum
     const bool wide=bits==16 || config_.paddedCommands;
     t.length=wide ? 16 : bits; t.tx_buffer=wide ? bytes : bytes+1;
     configureFrequency(t);
-    esp32_platform::write(config_.dc,false); error=spi_device_polling_transmit(device_,&t); esp32_platform::write(config_.dc,true);
+    esp32_platform::write(config_.dc,false); error=checkedPolling(device_,&t); esp32_platform::write(config_.dc,true);
   }
   bool first=true; size_t skip=dummy;
   while ((count || skip) && error==ESP_OK) {
@@ -500,7 +477,7 @@ Status Esp32Qspi::read(uint16_t command, uint8_t *out, size_t count, uint8_t dum
     t.base.rxlength=(n+discarded)*8; t.base.rx_buffer=staging_[0];
     if (count > n || skip > discarded) t.base.flags |= SPI_TRANS_CS_KEEP_ACTIVE;
     configureFrequency(t.base);
-    error=spi_device_polling_transmit(device_,&t.base);
+    error=checkedPolling(device_,&t.base);
     if (error!=ESP_OK) break;
     memcpy(out,staging_[0]+discarded,n); out+=n; count-=n; skip-=discarded; first=false;
   }
@@ -555,6 +532,4 @@ TransportInfo Esp32Qspi::info() const {
   return result;
 }
 } // namespace nice_gfx
-#endif
-
 #endif

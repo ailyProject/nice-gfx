@@ -1,5 +1,5 @@
 #pragma once
-#include "../../Platform/ESP32/Esp32Video.h"
+#include "../../Platform/ESP32/Video/Esp32Video.h"
 #if defined(CONFIG_IDF_TARGET_ESP32P4) && SOC_MIPI_DSI_SUPPORTED
 #include "detail/Osptek430Commands.h"
 

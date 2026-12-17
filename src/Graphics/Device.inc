@@ -1,8 +1,21 @@
-/***************************************************************************************
-** Function name:           NICE_GFX
-** Description:             Bind a panel or create an offscreen renderer
-***************************************************************************************/
-NICE_GFX::NICE_GFX(nice_gfx::Backend &panel) : NICE_GFX(panel.width(), panel.height()) { _panel = &panel; }
+NICE_GFX::NICE_GFX(int16_t w, int16_t h)
+    : textcolor(GFX_WHITE), textbgcolor(GFX_BLACK),
+      bitmap_fg(GFX_WHITE), bitmap_bg(GFX_BLACK),
+      textsize(1), textdatum(TL_DATUM), rotation(0),
+      locked(true), inTransaction(false),
+      _init_width(w), _init_height(h), _width(w), _height(h),
+      _xPivot(0), _yPivot(0), cursor_x(0), cursor_y(0), padX(0),
+      textwrapX(true), textwrapY(false), _swapBytes(false),
+      _utf8(true), _psram_enable(nice_gfx::platform::psramFound()) {
+#if !defined(NICE_GFX_NO_BUILTIN_FONT)
+  _monoFont = &nice_gfx::fonts::GfxMonoLatin16;
+#endif
+  resetViewport();
+}
+
+NICE_GFX::NICE_GFX(nice_gfx::Backend &panel) : NICE_GFX(panel.width(), panel.height()) {
+  _panel = &panel;
+}
 
 NICE_GFX::~NICE_GFX() { if (_panel) _panel->finish(); }
 
@@ -19,251 +32,118 @@ nice_gfx::Status NICE_GFX::selectBackend(nice_gfx::Backend &panel) {
   return _runtimeStatus = Status::Ok;
 }
 
-NICE_GFX::NICE_GFX(int16_t w, int16_t h)
-{
-#if !defined(NICE_GFX_NO_BUILTIN_FONT)
-  _monoFont = &nice_gfx::fonts::GfxMonoLatin16;
-#endif
-  _init_width  = _width  = w;
-  _init_height = _height = h;
+void NICE_GFX::begin() { beginChecked(); }
 
-  // Reset the viewport to the whole screen
-  resetViewport();
-
-  rotation  = 0;
-  cursor_y = cursor_x = 0;
-  textsize  = 1;
-  textcolor   = bitmap_fg = 0xFFFF; // White
-  textbgcolor = bitmap_bg = 0x0000; // Black
-  padX        = 0;                  // No padding
-
-
-  textwrapX  = true;    // Wrap text at end of line when using print stream
-  textwrapY  = false;   // Wrap text at bottom of screen when using print stream
-  textdatum = TL_DATUM; // Top Left text alignment is default
-
-  _swapBytes = false;   // Do not swap colour bytes by default
-
-  locked = true;           // Transaction mutex lock flag to ensure begin/endTranaction pairing
-  inTransaction = false;   // Flag to prevent multiple sequential functions to keep bus access open
-
-  _utf8     = true;     // UTF8 decoding enabled
-
-
-  _psram_enable = nice_gfx::platform::psramFound();
-
-  _xPivot = 0;
-  _yPivot = 0;
-
-
-}
-
-/***************************************************************************************
-** Function name:           begin
-** Description:             Initialize the instantiated display
-***************************************************************************************/
-void NICE_GFX::begin()
-{
-  beginChecked();
-}
-
-
-/***************************************************************************************
-** Function name:           setRotation
-** Description:             rotate the screen orientation m = 0-3
-***************************************************************************************/
-void NICE_GFX::setRotation(uint8_t m)
-{
+void NICE_GFX::setRotation(uint8_t orientation) {
   if (!_panel) return;
-  _runtimeStatus = _panel->setRotation(m);
+  _runtimeStatus = _panel->setRotation(orientation);
   if (_runtimeStatus != nice_gfx::Status::Ok) return;
-  rotation = _panel->rotation(); _width = _panel->width(); _height = _panel->height();
+  rotation = _panel->rotation();
+  _width = _panel->width();
+  _height = _panel->height();
   resetViewport();
 }
 
+uint8_t NICE_GFX::getRotation() { return rotation; }
 
-/***************************************************************************************
-** Function name:           getRotation
-** Description:             Return the rotation value (as used by setRotation())
-***************************************************************************************/
-uint8_t NICE_GFX::getRotation(void)
-{
-  return rotation;
-}
-
-
-/***************************************************************************************
-** Function name:           setOrigin
-** Description:             Set graphics origin to position x,y wrt to top left corner
-***************************************************************************************/
-//Note: setRotation, setViewport and resetViewport will revert origin to top left
-void NICE_GFX::setOrigin(int32_t x, int32_t y)
-{
+void NICE_GFX::setOrigin(int32_t x, int32_t y) {
   _xDatum = x;
   _yDatum = y;
 }
 
+int32_t NICE_GFX::getOriginX() { return _xDatum; }
+int32_t NICE_GFX::getOriginY() { return _yDatum; }
 
-/***************************************************************************************
-** Function name:           getOriginX
-** Description:             Set graphics origin to position x
-***************************************************************************************/
-int32_t NICE_GFX::getOriginX(void)
-{
-  return _xDatum;
-}
+// A flash program starts with a record count. Each record encodes an opcode,
+// a seven-bit payload size and an optional trailing delay (flag bit 7).
+void NICE_GFX::commandList(const uint8_t *program) {
+  using nice_gfx::Status;
+  if (!program) { _runtimeStatus = Status::InvalidArgument; return; }
+  if (!_panel) { _runtimeStatus = Status::NotInitialized; return; }
 
+  const uint8_t count = pgm_read_byte(program);
+  const uint8_t *record = program + 1;
+  uint8_t payload[127];
+  for (unsigned i = 0; i < count; ++i) {
+    const uint8_t flags = pgm_read_byte(record + 1);
+    const size_t size = flags & 0x7f;
+    // Materialize one contiguous payload for backends that require RAM.
+    for (size_t n = 0; n < size; ++n) payload[n] = pgm_read_byte(record + 2 + n);
+    _runtimeStatus = _panel->command(pgm_read_byte(record), size ? payload : nullptr, size);
+    if (_runtimeStatus != Status::Ok) return;
 
-/***************************************************************************************
-** Function name:           getOriginY
-** Description:             Set graphics origin to position y
-***************************************************************************************/
-int32_t NICE_GFX::getOriginY(void)
-{
-  return _yDatum;
-}
-
-
-/***************************************************************************************
-** Function name:           commandList, used for FLASH based lists only (e.g. ST7735)
-** Description:             Get initialisation commands from FLASH and send to TFT
-***************************************************************************************/
-void NICE_GFX::commandList (const uint8_t *addr)
-{
-  uint8_t  numCommands;
-  uint8_t  numArgs;
-  uint8_t  ms;
-
-  numCommands = pgm_read_byte(addr++);   // Number of commands to follow
-
-  while (numCommands--)                  // For each command...
-  {
-    const uint8_t command = pgm_read_byte(addr++);
-    numArgs = pgm_read_byte(addr++);
-    ms = numArgs & 0x80;
-    numArgs &= ~0x80;
-
-    uint8_t args[128];
-    for (uint8_t i = 0; i < numArgs; ++i) args[i] = pgm_read_byte(addr++);
-    writecommand(command, args, numArgs);
-
-    if (ms)
-    {
-      ms = pgm_read_byte(addr++);        // Read post-command delay time (ms)
-      nice_gfx::platform::delayMs(ms == 255 ? 500 : ms);
+    record += size + 2;
+    if (flags & 0x80) {
+      const uint8_t delay = pgm_read_byte(record);
+      nice_gfx::platform::delayMs(delay == 0xff ? 500 : delay);
+      ++record;
     }
   }
-
 }
 
+void NICE_GFX::writecommand(uint16_t command) { writecommand(command, nullptr, 0); }
 
-
-/***************************************************************************************
-** Function name:           writecommand
-** Description:             Send an 8-bit command to the TFT
-***************************************************************************************/
-void NICE_GFX::writecommand(uint16_t c)
-{
-  if (_panel) _runtimeStatus = _panel->command(c);
+void NICE_GFX::writecommand(uint16_t command, const uint8_t *data, uint32_t len) {
+  if (_panel) _runtimeStatus = _panel->command(command, data, len);
 }
 
-/***************************************************************************************
-** Function name:           writecommand
-** Description:             Send an 8-bit command and its parameters atomically
-***************************************************************************************/
-void NICE_GFX::writecommand(uint16_t c, const uint8_t *data, uint32_t len)
-{
-  if (_panel) _runtimeStatus = _panel->command(c, data, len);
-}
-
-/***************************************************************************************
-** Function name:           writedata
-** Description:             Send a 8-bit data value to the TFT
-***************************************************************************************/
 void NICE_GFX::writeRegister8(uint16_t address, uint8_t value) { writecommand(address, &value, 1); }
+
 void NICE_GFX::writeRegister16(uint16_t address, uint16_t value) {
   if (_panel) _runtimeStatus = _panel->writeRegister16(address, value);
 }
-void NICE_GFX::writedata(uint8_t d)
-{
-  if (_panel) _runtimeStatus = _panel->data(&d, 1);
+
+void NICE_GFX::writedata(uint8_t value) {
+  if (_panel) _runtimeStatus = _panel->data(&value, 1);
 }
 
+namespace {
+// A backend may select each register byte separately. Preserve the first
+// failure and discard partial values so that lastError() remains meaningful.
+uint32_t readPanelRegister(nice_gfx::Backend *panel, nice_gfx::Status &status,
+                           uint16_t command, uint8_t index, unsigned bytes) {
+  if (!panel) return 0;
+  uint32_t result = 0;
+  for (unsigned i = 0; i < bytes; ++i) {
+    uint8_t data = 0;
+    status = panel->readIndexedCommand(command, uint8_t(index + i), data);
+    if (status != nice_gfx::Status::Ok) return 0;
+    result = (result << 8) | data;
+  }
+  return result;
+}
+}  // namespace
 
-/***************************************************************************************
-** Function name:           readcommand8
-** Description:             Read a 8-bit data value from an indexed command register
-***************************************************************************************/
-uint8_t NICE_GFX::readcommand8(uint16_t cmd_function, uint8_t index)
-{
-  if (!_panel) return 0;
-  uint8_t value = 0;
-  _runtimeStatus = _panel->readIndexedCommand(cmd_function, index, value);
-  return _runtimeStatus == nice_gfx::Status::Ok ? value : 0;
+uint8_t NICE_GFX::readcommand8(uint16_t command, uint8_t index) {
+  return uint8_t(readPanelRegister(_panel, _runtimeStatus, command, index, 1));
 }
 
-
-/***************************************************************************************
-** Function name:           readcommand16
-** Description:             Read a 16-bit data value from an indexed command register
-***************************************************************************************/
-uint16_t NICE_GFX::readcommand16(uint16_t cmd_function, uint8_t index)
-{
-  uint32_t reg;
-
-  reg  = (readcommand8(cmd_function, index + 0) <<  8);
-  reg |= (readcommand8(cmd_function, index + 1) <<  0);
-
-  return reg;
+uint16_t NICE_GFX::readcommand16(uint16_t command, uint8_t index) {
+  return uint16_t(readPanelRegister(_panel, _runtimeStatus, command, index, 2));
 }
 
-
-/***************************************************************************************
-** Function name:           readcommand32
-** Description:             Read a 32-bit data value from an indexed command register
-***************************************************************************************/
-uint32_t NICE_GFX::readcommand32(uint16_t cmd_function, uint8_t index)
-{
-  uint32_t reg;
-
-  reg  = ((uint32_t)readcommand8(cmd_function, index + 0) << 24);
-  reg |= ((uint32_t)readcommand8(cmd_function, index + 1) << 16);
-  reg |= ((uint32_t)readcommand8(cmd_function, index + 2) <<  8);
-  reg |= ((uint32_t)readcommand8(cmd_function, index + 3) <<  0);
-
-  return reg;
+uint32_t NICE_GFX::readcommand32(uint16_t command, uint8_t index) {
+  return readPanelRegister(_panel, _runtimeStatus, command, index, 4);
 }
 
-
-/***************************************************************************************
-** Function name:           read pixel (for SPI Interface II i.e. IM [3:0] = "1101")
-** Description:             Read 565 pixel colours from a pixel
-***************************************************************************************/
-uint16_t NICE_GFX::readPixel(int32_t x0, int32_t y0)
-{
+uint16_t NICE_GFX::readPixel(int32_t x, int32_t y) {
   uint16_t color = 0;
   nice_gfx::ClippedRect r;
-  if (!_panel || _vpOoB || !nice_gfx::clipRect(x0,y0,1,1,_xDatum,_yDatum,_vpX,_vpY,_vpW,_vpH,r)) return 0;
+  if (!_panel || _vpOoB ||
+      !nice_gfx::clipRect(x, y, 1, 1, _xDatum, _yDatum, _vpX, _vpY, _vpW, _vpH, r)) return 0;
   _runtimeStatus = _panel->readPixel(r.x, r.y, color);
   return color;
 }
 
-
-
-
-/***************************************************************************************
-** Function name:           read rectangle (for SPI Interface II i.e. IM [3:0] = "1101")
-** Description:             Read 565 pixel colours from a defined area
-***************************************************************************************/
-void NICE_GFX::readRect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t *data)
-{
+void NICE_GFX::readRect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t *data) {
   if (!_panel || !data) { _runtimeStatus = nice_gfx::Status::InvalidArgument; return; }
   PI_CLIP;
+  if (uint64_t(w) * h > SIZE_MAX / 2) { _runtimeStatus = nice_gfx::Status::InvalidArgument; return; }
   for (int32_t row = 0; row < dh; ++row) {
     uint16_t *out = data + size_t(row + dy)*size_t(w) + size_t(dx);
     _runtimeStatus = _panel->readRect(x, y + row, dw, 1, out);
     if (_runtimeStatus != nice_gfx::Status::Ok) return;
     // The established readRect API returns wire-order RGB565 for pushRect.
-    for (int32_t i=0; i<dw; ++i) out[i] = uint16_t((out[i] >> 8) | (out[i] << 8));
+    for (int32_t i=0; i<dw; ++i) out[i] = nice_gfx::wireWord(out[i]);
   }
 }

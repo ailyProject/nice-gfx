@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 #if defined(ESP32) || defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
-#include "../ESP32/UiMemory.h"
+#include "../ESP32/Memory/UiMemory.h"
 #else
 namespace nice_gfx { namespace platform {
 inline void *allocateUiControl(size_t bytes) {return ::malloc(bytes);}

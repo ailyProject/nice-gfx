@@ -1,4 +1,5 @@
 #include "../Core/Math.h"
+#include <limits.h>
 
 void NICE_GFX::setFont(const nice_gfx::MonoFont *font)
 {
@@ -229,167 +230,85 @@ int16_t NICE_GFX::drawString(const String &string, int32_t x, int32_t y)
 #endif
 { return drawString(string.c_str(), x, y); }
 
-int16_t NICE_GFX::drawString(const char *string, int32_t poX, int32_t poY)
-{
-  if (!string || !_monoFont) return 0;
-  WriteScope write(*this);
-  int16_t sumX = 0;
-  uint8_t padding = 1;
-  const int32_t baseline = _monoFont->baseline * textsize;
-  const uint16_t cwidth = textWidth(string), cheight = fontHeight();
-  if (textdatum || padX) {
+int16_t NICE_GFX::drawString(const char *text, int32_t x, int32_t y) {
+  if (!text || !_monoFont) return 0;
 
-    switch(textdatum) {
-      case TC_DATUM:
-        poX -= cwidth/2;
-        padding += 1;
-        break;
-      case TR_DATUM:
-        poX -= cwidth;
-        padding += 2;
-        break;
-      case ML_DATUM:
-        poY -= cheight/2;
-        //padding += 0;
-        break;
-      case MC_DATUM:
-        poX -= cwidth/2;
-        poY -= cheight/2;
-        padding += 1;
-        break;
-      case MR_DATUM:
-        poX -= cwidth;
-        poY -= cheight/2;
-        padding += 2;
-        break;
-      case BL_DATUM:
-        poY -= cheight;
-        //padding += 0;
-        break;
-      case BC_DATUM:
-        poX -= cwidth/2;
-        poY -= cheight;
-        padding += 1;
-        break;
-      case BR_DATUM:
-        poX -= cwidth;
-        poY -= cheight;
-        padding += 2;
-        break;
-      case L_BASELINE:
-        poY -= baseline;
-        //padding += 0;
-        break;
-      case C_BASELINE:
-        poX -= cwidth/2;
-        poY -= baseline;
-        padding += 1;
-        break;
-      case R_BASELINE:
-        poX -= cwidth;
-        poY -= baseline;
-        padding += 2;
-        break;
-    }
+  // Each group of three datums selects the same vertical anchor. A left
+  // aligned label without padding can be painted in one pass.
+  const uint8_t anchor = textdatum <= R_BASELINE ? textdatum : TL_DATUM;
+  const unsigned column = anchor % 3;
+  const int32_t height = fontHeight();
+  const int32_t offsets[] = {0, height / 2, height, _monoFont->baseline * textsize};
+  const int64_t top = int64_t(y) - offsets[anchor / 3];
+  if (top < INT32_MIN || _vpOoB) return textWidth(text);
+  const bool erase = padX && textcolor != textbgcolor;
+  const int32_t width = column || erase ? textWidth(text) : 0;
+  const int64_t left = int64_t(x) - (column == 2 ? width : column == 1 ? width / 2 : 0);
+
+  WriteScope batch(*this);
+  int64_t pen = left;
+  while (*text) {
+    const auto scalar = nice_gfx::nextTextScalar(text, _utf8);
+    const int16_t glyph = inlineGlyphId(scalar);
+    if (pen < INT32_MIN || pen > INT32_MAX)
+      pen += textAdvance(scalar, glyph);
+    else
+      pen += drawTextScalar(scalar, glyph, int32_t(pen), int32_t(top));
   }
-  while (*string) {
-    const uint32_t code = nice_gfx::nextTextScalar(string, _utf8);
-    sumX += drawTextScalar(code, inlineGlyphId(code), poX + sumX, poY);
+
+  if (erase && padX > width) {
+    // Centered labels clear equal margins. Right-aligned labels stop at x=0.
+    const int32_t space = padX - width;
+    const int32_t margin = column == 1 ? space / 2 : space;
+    const int64_t start = column == 2 ? std::max<int64_t>(0, left - margin) : left - margin;
+    if (column && start >= INT32_MIN && start < left)
+      fillRect(int32_t(start), int32_t(top), int32_t(left - start), height, textbgcolor);
+    if (column != 2 && margin && left + width <= INT32_MAX)
+      fillRect(int32_t(left + width), int32_t(top), margin, height, textbgcolor);
   }
-  if (padX > cwidth && textcolor != textbgcolor) {
-    int32_t edge = poX + cwidth;
-    switch (padding) {
-      case 1: fillRect(edge, poY, padX - cwidth, cheight, textbgcolor); break;
-      case 2:
-        fillRect(edge, poY, (padX - cwidth) >> 1, cheight, textbgcolor);
-        fillRect(poX - ((padX - cwidth) >> 1), poY, (padX - cwidth) >> 1, cheight, textbgcolor);
-        break;
-      case 3:
-        if (edge > padX) edge = padX;
-        fillRect(poX + cwidth - edge, poY, edge - cwidth, cheight, textbgcolor);
-        break;
-    }
-  }
-  return sumX;
+  return int16_t(std::min<int64_t>(pen - left, INT16_MAX));
 }
 
-int16_t NICE_GFX::drawNumber(long value, int32_t x, int32_t y)
-{
-  char str[3 * sizeof(long) + 3];
-  niceGfxLongToString(value, str, 10);
-  return drawString(str, x, y);
+int16_t NICE_GFX::drawNumber(long value, int32_t x, int32_t y) {
+  char decimal[3 * sizeof(long) + 2];
+  return drawString(niceGfxLongToString(value, decimal, 10), x, y);
 }
 
-int16_t NICE_GFX::drawFloat(float floatNumber, uint8_t dp, int32_t poX, int32_t poY)
-{
-  if (!nice_gfx::detail::finiteValue(floatNumber)) return drawString("...", poX, poY);
-  char str[14];               // Array to contain decimal string
-  uint8_t ptr = 0;            // Initialise pointer for array
-  int8_t  digits = 1;         // Count the digits to avoid array overflow
-  float rounding = 0.5;       // Round up down delta
-  bool negative = false;
+int16_t NICE_GFX::drawFloat(float value, uint8_t precision, int32_t x, int32_t y) {
+  if (!nice_gfx::detail::finiteValue(value)) return drawString("...", x, y);
 
-  if (dp > 7) dp = 7; // Limit the size of decimal portion
-
-  // Adjust the rounding value
-  for (uint8_t i = 0; i < dp; ++i) rounding /= 10.0;
-
-  if (floatNumber < -rounding) {   // add sign, avoid adding - sign to 0.0!
-    str[ptr++] = '-'; // Negative number
-    str[ptr] = 0; // Put a null in the array as a precaution
-    digits = 0;   // Set digits to 0 to compensate so pointer value can be used later
-    floatNumber = -floatNumber; // Make positive
-    negative = true;
+  // Round once at the requested decimal place. A value exactly half a
+  // unit below zero historically prints as zero without a minus sign.
+  const unsigned places = std::min<unsigned>(precision, 7);
+  float halfUnit = 0.5f;
+  for (unsigned n = places; n; --n) halfUnit /= 10.0f;
+  const float rounded = value < -halfUnit ? value - halfUnit : value + halfUnit;
+  if (!places) {
+    // The positive limit itself is not representable as a signed long.
+    const float limit = -float(LONG_MIN);
+    if (rounded < -limit || rounded >= limit) return drawString("...", x, y);
+    return drawNumber(long(rounded), x, y);
   }
 
-  floatNumber += rounding; // Round up or down
-
-  if (dp == 0) {
-    if (negative) floatNumber = -floatNumber;
-    // Use an exclusive power-of-two upper bound: converting LONG_MAX to float
-    // can round it upward, making a <= LONG_MAX check incorrectly accept it.
-    const double limit = double(~0UL >> 1) + 1.0;
-    if (double(floatNumber) >= limit || double(floatNumber) < -limit)
-      return drawString("...", poX, poY);
-    return drawNumber((long)floatNumber, poX, poY);
+  const float magnitude = fabsf(rounded);
+  if (magnitude >= 2147483648.0f) return drawString("...", x, y);
+  const long whole = long(magnitude);
+  // At most ten whole digits, a sign, a decimal point and a trailing zero.
+  char decimal[14];
+  decimal[0] = '-';
+  char *digits = decimal + (rounded < 0);
+  niceGfxLongToString(whole, digits, 10);
+  const unsigned length = unsigned(strlen(digits));
+  // Preserve the eight-digit display budget and always show at least ".0".
+  const unsigned count = length >= 8 ? 1 : std::min<unsigned>(places, 8 - length);
+  digits[length] = '.';
+  float remainder = magnitude - float(whole);
+  for (unsigned n = 0; n < count; ++n) {
+    const float scaled = remainder * 10.0f;
+    const unsigned digit = unsigned(scaled);
+    digits[length + 1 + n] = char('0' + digit);
+    remainder = scaled - digit;
   }
-
-  // For error put ... in string and return (all NICE_GFX library fonts contain . character)
-  if (floatNumber >= 2147483647) {
-    strcpy(str, "...");
-    return drawString(str, poX, poY);
-  }
-  // No chance of overflow from here on
-
-  // Get integer part
-  uint32_t temp = (uint32_t)floatNumber;
-
-  // Put integer part into array
-  niceGfxLongToString(temp, str + ptr, 10);
-
-  // Find out where the null is to get the digit count loaded
-  while ((uint8_t)str[ptr] != 0) ptr++; // Move the pointer along
-  digits += ptr;                  // Count the digits
-
-  str[ptr++] = '.'; // Add decimal point
-  str[ptr] = '0';   // Add a dummy zero
-  str[ptr + 1] = 0; // Add a null but don't increment pointer so it can be overwritten
-
-  // Get the decimal portion
-  floatNumber = floatNumber - temp;
-
-  // Get decimal digits one by one and put in array
-  // Limit digit count so we don't get a false sense of resolution
-  uint8_t i = 0;
-  while ((i < dp) && (digits < 9)) { // while (i < dp) for no limit but array size must be increased
-    i++;
-    floatNumber *= 10;       // for the next decimal
-    temp = floatNumber;      // get the decimal
-    niceGfxLongToString(temp, str + ptr, 10);
-    ptr++; digits++;         // Increment pointer and digits count
-    floatNumber -= temp;     // Remove that digit
-  }
-
-  // Finally we can plot the string and return pixel length
-  return drawString(str, poX, poY);
+  digits[length + 1 + count] = '\0';
+  return drawString(decimal, x, y);
 }

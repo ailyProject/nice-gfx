@@ -1,6 +1,8 @@
 #pragma once
 #include <algorithm>
 #include "Gfx.h"
+#include "Raster.h"
+#include "RoundedRaster.h"
 #include "ChartIram.h"
 #include "ChartBackdropGrid.h"
 #ifndef NICE_GFX_UI_THIN_SOLID_FILL
@@ -10,7 +12,7 @@
 #include "../Fonts/Text.h"
 #include "../Core/Geometry.h"
 #include "../Display/Refresh.h"
-#include "../Platform/ESP32/Rgb565P4Memory.h"
+#include "../Platform/ESP32/Acceleration/Rgb565P4Memory.h"
 #include "WordFill16.h"
 #ifndef NICE_GFX_TILE_WORD_FILL
 #if defined(CONFIG_IDF_TARGET_ESP32S31)
@@ -147,7 +149,7 @@ class TileCanvas : public NICE_GFX {
       // Original H-grid order: duplicate row positions keep the last color.
       while(rowAt<p.rowCount&&p.rows[rowAt]<=localY){if(p.rows[rowAt]==localY){horizontal=true;horizontalColor=p.rowColors[rowAt];}++rowAt;}
       const uint32_t distance=localY<p.radius?uint32_t(p.radius-localY):localY>=p.height-p.radius?uint32_t(localY-(p.height-p.radius-1)):0;
-      const int32_t inset=distance?int32_t(roundInset(p.radius,distance)):0;
+      const int32_t inset=distance?int32_t(detail::roundInset(p.radius,distance)):0;
       const bool hole=cover.width>0&&cover.height>0&&y>=cover.y&&int64_t(y)<coverEndY;
       const int32_t holeLeft=hole?int32_t(std::min<int64_t>(last,std::max<int64_t>(first,int64_t(cover.x)-p.x))):last;
       const int32_t holeRight=hole?int32_t(std::max<int64_t>(first,std::min<int64_t>(last,coverEndX-p.x))):first;
@@ -723,7 +725,7 @@ class TileCanvas : public NICE_GFX {
       if(sy>=centerTop&&sy<centerBottom)continue;
 #endif
       const uint32_t distance=sy<radius?uint32_t(radius-sy):sy>=h-radius?uint32_t(sy-(h-radius-1)):0;
-      const int32_t inset=distance?int32_t(roundInset(uint32_t(radius),distance)):0;
+      const int32_t inset=distance?int32_t(detail::roundInset(uint32_t(radius),distance)):0;
       const int32_t begin=inset>r.sourceX?inset:r.sourceX;
       const int32_t end=w-inset<r.sourceX+r.width?w-inset:r.sourceX+r.width;
       if(end<=begin)continue;
@@ -756,23 +758,17 @@ class TileCanvas : public NICE_GFX {
     // Most small dirty tiles lie entirely in the full-width central strip.
     // Do not walk either arc when no rounded row intersects this tile.
     if(visible.sourceY>=r&&visible.sourceY+visible.height<=h-r)return;
-    const int32_t originalRadius=r;
-    int32_t f=1-r,ddX=1,ddY=-2*r,dy=0;
-    const auto span=[&](int32_t inset,int32_t row) {
-      if(row<visible.sourceY||row>=visible.sourceY+visible.height||
-         inset>=visible.sourceX+visible.width||w-inset<=visible.sourceX)return;
+    // Resolve only visible corner rows, using the same coverage as solid fills.
+    for(int32_t row=visible.sourceY;row<visible.sourceY+visible.height;++row) {
+      if(row>=r && row<h-r) {
+        row=h-r-1;
+        continue;
+      }
+      const int32_t distance=row<r?r-row:row-(h-r-1);
+      const int32_t inset=int32_t(detail::roundInset(uint32_t(r),uint32_t(distance)));
+      if(inset>=visible.sourceX+visible.width||w-inset<=visible.sourceX)continue;
       gradientRect(x+inset,y+row,w-2*inset,1,colors,
                    origin+inset*stepX+row*stepY,stepX,stepY,dither,uint8_t((inset&1)|((row&1)<<1)));
-    };
-    while(dy<r) {
-      if(f>=0) {
-        span(originalRadius-dy,originalRadius-r);
-        span(originalRadius-dy,h-originalRadius-1+r);
-        --r;ddY+=2;f+=ddY;
-      }
-      ++dy;ddX+=2;f+=ddX;
-      span(originalRadius-r,originalRadius-dy);
-      span(originalRadius-r,h-originalRadius-1+dy);
     }
   }
  private:
@@ -884,28 +880,6 @@ class TileCanvas : public NICE_GFX {
     memcpy(dst,src,pixels*2);
 #endif
   }
-  template<class UInt> static uint32_t integerRoot(UInt value) {
-    UInt root=0,bit=UInt(1)<<(sizeof(UInt)*8-2);
-    while(bit>value)bit>>=2;
-    while(bit) {
-      if(value>=root+bit){value-=root+bit;root=(root>>1)+bit;}
-      else root>>=1;
-      bit>>=2;
-    }
-    return uint32_t(root);
-  }
-  template<class UInt> static uint32_t roundInsetImpl(uint32_t radius,uint32_t distance) {
-    const UInt square=UInt(distance)*distance,remainder=UInt(radius)*radius-square;
-    uint32_t extent;
-    if(square<=remainder) {
-      extent=integerRoot(remainder);
-      if(remainder-UInt(extent)*extent>extent)++extent; // nearest integer in the side octant
-    } else extent=integerRoot(remainder+distance-1); // widest span in the cap octant
-    return radius-extent;
-  }
-  static uint32_t roundInset(uint32_t radius,uint32_t distance) {
-    return radius<=65535?roundInsetImpl<uint32_t>(radius,distance):roundInsetImpl<uint64_t>(radius,distance);
-  }
   static uint8_t gradientIndex(int32_t coordinate) {
     coordinate+=32768;
     return coordinate<=0?0:coordinate>=(255<<16)?255:uint8_t(coordinate>>16);
@@ -968,18 +942,6 @@ class TileCanvas : public NICE_GFX {
       dst[col]=Wire?wireWord(c):c;
       if(Dither)phase^=1;
     }
-  }
-  static uint16_t wireWord(uint16_t c) {
-#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-    // ESP32 builds disable builtin memcpy: even a two-byte copy otherwise
-    // becomes a libc call for every gradient pixel. Keep the wire bytes exact.
-    return uint16_t((c<<8)|(c>>8));
-#elif defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-    return c;
-#else
-    const uint8_t bytes[2]={uint8_t(c>>8),uint8_t(c)};
-    uint16_t result;memcpy(&result,bytes,sizeof(result));return result;
-#endif
   }
   uint16_t stored(uint16_t c) const {
     if (order_ == PixelOrder::Native) return c;

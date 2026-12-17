@@ -12,12 +12,15 @@ NICE_GFX 是支持彩色屏、单色显示和电子纸的 Arduino / ESP-IDF 图�
 
 - [快速开始](#快速开始)
 - [显示设备与平台](#显示设备与平台)
+  - [平台目录与集成](#平台目录与集成)
 - [字体与 Sprite](#字体与-sprite)
 - [设计器界面](#设计器界面)
 - [资源要求](#资源要求)
 - [文档与示例](#文档与示例)
 - [源码布局](#源码布局)
 - [协议与使用声明](#协议与使用声明)
+
+ESP32 构建需要 ESP-IDF 6.1.1 或更高版本。使用 Arduino 时还需要 Arduino-ESP32 4.0.0 或更高版本。
 
 ## 快速开始
 
@@ -105,9 +108,32 @@ OJoy 和 Wio Terminal 的固定接线分别使用 `nice_gfx::OjOjoyDisplay` 和 
 
 ESP32-P4X-C5-Function-EV-Board 的原配 RGB565 预设在 ESP-IDF 6.1.1 的 ESP32P4X 构建上默认请求三缓冲。显示任务应固定在核 1。三缓冲分配失败时，预设会尝试双缓冲。应用可通过 `copyStats().framebufferCount` 确认实际使用的缓冲数量。
 
-固定画布小于面板时，可用 [MIPI 视口](src/Platform/ESP32/MipiViewportBackend.h) 指定画布位置。它把逻辑脏区映射到原生缓冲，保留实际行跨度供竖屏和缓存合成使用。
+固定画布小于面板时，可用 [MIPI 视口](src/Platform/ESP32/Video/MipiViewportBackend.h) 指定画布位置。它把逻辑脏区映射到原生缓冲，保留实际行跨度供竖屏和缓存合成使用。
 
 P4 竖屏合成器在 PSRAM 余量充足时保留第三份旋转后的页面缓存，可同时保留桌面、控制中心和最近使用的页面。缓存以页面像素版本校验，内存不足时继续使用两份缓存。
+
+### 平台目录与集成
+
+[Common](src/Platform/Common) 提供共用 DMA 缓冲、渲染后端选择和软件回退实现。[ESP32](src/Platform/ESP32) 根目录保留 SDK 版本和能力判断。
+
+| ESP32 子目录 | 职责 |
+| --- | --- |
+| [Bus](src/Platform/ESP32/Bus) | SPI、QSPI、QSPI 持续扫描与板级 I²C |
+| [Video](src/Platform/ESP32/Video) | RGB 和 MIPI 面板、帧更新、像素传输、旋转与视口 |
+| [Presentation](src/Platform/ESP32/Presentation) | 帧缓冲所有权、绘制暂存与呈现顺序 |
+| [Acceleration](src/Platform/ESP32/Acceleration) | RGB565 拷贝、混合与缩放的 PPA、DMA2D 和 CPU 实现 |
+| [Composition](src/Platform/ESP32/Composition) | 竖屏绘制、页面缓存与过渡动画 |
+| [Memory](src/Platform/ESP32/Memory) | UI 内存分配、Flash 加密检查与图片缓存 |
+| [Input](src/Platform/ESP32/Input) | 触摸轮询 |
+| [Workers](src/Platform/ESP32/Workers) | 按行并行处理 |
+
+原有 `Platform/ESP32/*.h` 引用仍可用。Arduino 和仓库自带的 CMake 组件会递归查找源文件。手动维护源文件列表的项目需将 `Bus/` 和 `Video/` 下所有 `.cpp` 各编译一次。视频传输实现已拆分到 `Esp32Video.cpp`、`Esp32Rgb.cpp`、`Esp32Mipi.cpp`、`MipiFrame.cpp` 和 `VideoCopy.cpp`。
+
+ESP32 的 SPI 和 QSPI 将 `chunkBytes` 作为单次传输上限，并将驱动允许的最大块大小向下对齐到 4 字节。使用 ESP-IDF 6.1.1 时，经典 ESP32 和 S3 支持 32768 字节的上限，P4 和 S31 的上限为 32764 字节。实际分块还受像素边界限制。`begin()` 后可通过 `stagingBytes()` 查询单个暂存缓冲区的大小。DMA 数据丢失时返回 `Status::IoError`，异步传输请检查 `wait()` 的返回值。
+
+使用 [BufferedDmaBus](src/Platform/Common/BufferedDmaBus.h) 时，在 `end()` 前检查 `wait()` 的返回值。传输错误保留到总线关闭，下次 `begin()` 可重新使用 DMA 或同步传输。直接使用 RGB 或 MIPI 传输对象时，可调用 `shutdown()` 检查释放结果。失败时需保留对象和回调数据并重试。`end()` 和析构会等待面板删除，驱动持续报错时可能阻塞。
+
+请在同一个任务中初始化、使用和销毁 [P4MipiScaledPresentation](src/Platform/ESP32/Video/P4MipiScaledPresentation.h)。`acquire()` 成功后，调用 `submit()` 或 `cancel()` 归还场景缓冲区，随后停止访问该缓冲区。销毁时会等待在途缩放操作完成并停止呈现任务。
 
 ### LCD 背光与亮度
 
@@ -133,7 +159,7 @@ Arduino 的中间亮度（1–254）需要开发板支持 PWM 的引脚。使用
 
 初始化前调用开关或亮度接口会返回 `Status::NotInitialized`。初始化后，缺少背光引脚或平台无法输出所选亮度时返回 `Status::Unsupported`。绑定无效引脚返回 `Status::InvalidArgument`，更换已绑定的引脚或极性返回 `Status::Busy`。
 
-支持对比度调节的单色控制器可用 `gfx.setContrast()` 调节面板对比度。ESP32-S31 RGB 竖屏后端的 `setSoftwareBrightness(percent)` 会在下一帧调暗像素颜色。
+支持对比度调节的单色控制器可用 `gfx.setContrast()` 调节面板对比度。ESP32-S31 RGB 竖屏后端的 `setSoftwareBrightness(percent)` 会在下一帧调暗像素颜色。旋转合成使用的 RGB565 调光表占用 256 字节栈空间，无需分配堆内存。
 
 ## 字体与 Sprite
 
@@ -180,7 +206,7 @@ NICE GFX Studio 可导出页面、组件、主题、路由和硬件配置，生�
 
 ### ESP32-P4 与 ESP-IDF 6.1.1
 
-ESP32 的最低版本为 Arduino-ESP32 4.0.0 和 ESP-IDF 6.1.1。以下 P4 加速路径在 IDF 6.1.1 上验证。使用 CMake 组件时由库声明 SDK 依赖。
+以下 P4 加速路径针对 ESP-IDF 6.1.1。使用 CMake 组件时由库声明 SDK 依赖。
 
 | 功能 | 启用条件 |
 | --- | --- |
@@ -190,11 +216,13 @@ ESP32 的最低版本为 Arduino-ESP32 4.0.0 和 ESP-IDF 6.1.1。以下 P4 加�
 | JPEG/PJPG 输出缓冲 | 对齐且解码覆盖整个分配区的编译期双平面 PJPG 可以省去预清零。P4 压缩输入继续使用解码器的 DMA 暂存区。 |
 | 布局、文字、轮廓、图表和绘制暂存 | ESP32P4X 可在**整个固件**的编译选项中设置 `NICE_GFX_P4_PERFORMANCE_PROFILE=1`。该配置启用几何与文字缓存、轮廓绘制加速及原生暂存和呈现，按需使用更多内存。 |
 
+### 内存与调度
 
 | 资源 | 使用要求 |
 | --- | --- |
 | 原生设计器 UI | 需要完整 C++ 标准库和足够的动态内存；AVR 使用基础绘图接口 |
 | RGB565 帧缓冲 | 像素存储为宽 × 高 × 2 字节，双缓冲加倍 |
+| RP2040 / RP2350 的 16 位 PIO | RGB666 和 RGB888 需要额外 3 KiB 做字节扩展，切换到 RGB565 或关闭总线时释放。切换格式时需检查 `setPixelFormat()` 是否返回 `Status::NoMemory`。 |
 | Sprite、图片与缓存 | 检查分配结果，并预留更新时旧图片与在途帧同时占用的内存 |
 | 异步传输 | 按接口约定保留缓冲，等待传输完成后再复用 |
 | 多任务访问 | 同一显示对象与 View 由应用串行访问；`startWrite()/endWrite()` 用于组织绘制批次 |
@@ -224,7 +252,8 @@ UI 采用分块绘制和可配置缓存。可通过 `runtimeStats()`、`memorySt
 | `src/Core/`、`src/Graphics/` | 公共类型、绘图、文字、Sprite 与分块画布 |
 | `src/Display/` | 显示对象、面板、传输与刷新抽象、预设 |
 | `src/Drivers/` | 显示与触摸控制器实现 |
-| `src/Platform/` | Arduino 及各目标平台的总线实现 |
+| [`src/Platform/`](src/Platform) | 共用后端、总线、视频、帧呈现、硬件加速与平台服务 |
+| [`tests/Platform/`](tests/Platform) | [ESP32 SPI DMA 与纯色填充](tests/Platform/esp32_spi.cpp)、[DMA 重启、软件回退和 RGB565 调光](tests/Platform/platform.cpp)的主机回归测试 |
 | `src/Fonts/` | 字体声明、解码、字模与许可 |
 | `src/UI/` | 编译资源、View、组件、输入、路由与渲染 |
 | `examples/` | Arduino 草图 |
@@ -239,7 +268,7 @@ NICE_GFX 的自有代码采用 [Apache License 2.0](LICENSE)，可免费用于�
 
 NICE GFX Studio 及 AI 设计服务是另行授权的收费产品。运行库使用权与设计器订阅相互独立；订阅结束后，已导出的应用仍可继续运行和商业分发。其中复制的运行库、字体、图标和其他第三方材料继续遵守各自许可。
 
-顶层 Apache 许可不替换第三方代码和素材的原许可。详见 [第三方声明](THIRD_PARTY_NOTICES.md)、[许可索引](LICENSES/README.md)、[字体许可](src/Fonts/licenses)、[图标许可](src/Graphics/LICENSE-Font-Awesome.txt) 和 [绘图许可](src/Graphics/LICENSE-Bodmer.txt)。部分历史示例和图片另有许可或权利尚待核实，已在第三方声明中列明，不因本次 Apache 授权自动取得额外权利。
+核心绘图库无需安装 TFT_eSPI 或 Adafruit_GFX。部分历史示例仍含有 Bodmer 或 Adafruit 的作品，相关文件及来源见[绘图与示例归属说明](THIRD_PARTY_NOTICES.md#scope-of-the-graphics-attribution-record)。随库提供的第三方代码和素材沿用各自的许可，详见[第三方声明](THIRD_PARTY_NOTICES.md)、[字体许可](src/Fonts/licenses)和[图标许可](src/Graphics/LICENSE-Font-Awesome.txt)。部分示例及图片的授权范围尚待核实。
 
 ## 可选：内联彩色 emoji
 

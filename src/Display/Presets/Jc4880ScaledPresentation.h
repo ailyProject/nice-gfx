@@ -1,5 +1,5 @@
 #pragma once
-#include "../../Platform/ESP32/P4MipiScaledPresentation.h"
+#include "../../Platform/ESP32/Video/P4MipiScaledPresentation.h"
 #define NICE_GFX_JC4880_SCALED_PRESENTATION_AVAILABLE NICE_GFX_P4_MIPI_SCALED_PRESENTATION_AVAILABLE
 
 #if NICE_GFX_JC4880_SCALED_PRESENTATION_AVAILABLE

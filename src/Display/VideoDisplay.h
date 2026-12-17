@@ -1,7 +1,7 @@
 #pragma once
 #include "Display.h"
-#include "../Platform/ESP32/Esp32Video.h"
-#include "../Platform/ESP32/Esp32ScanQspi.h"
+#include "../Platform/ESP32/Video/Esp32Video.h"
+#include "../Platform/ESP32/Bus/Esp32ScanQspi.h"
 
 #if defined(ESP32) || defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
 namespace nice_gfx {

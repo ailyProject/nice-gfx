@@ -9,7 +9,7 @@
 #include "../../Platform/Arduino/Bus.h"
 #endif
 #if defined(ESP32) || defined(ARDUINO_ARCH_ESP32) || defined(ESP_PLATFORM)
-#include "../../Platform/ESP32/Esp32Spi.h"
+#include "../../Platform/ESP32/Bus/Esp32Spi.h"
 #include <driver/gpio.h>
 #include <esp_timer.h>
 #elif defined(ARDUINO_ARCH_STM32) && !defined(USE_HALV2_DRIVER)

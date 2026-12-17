@@ -51,6 +51,7 @@ class Rp2040Pio : public BufferedDmaBus<Rp2040PioPort> {
   ~Rp2040Pio() override { end(); }
   Status begin() override;
   void end() override;
+  Status setPixelFormat(PixelFormat format) override;
   Status fill(uint8_t c,uint16_t color,size_t count) override { return solidFast(c,8,color,count); }
   Status fill16(uint16_t c,uint16_t color,size_t count) override { return solidFast(c,16,color,count); }
   Status dataFill(uint16_t color,size_t count) override { return solidFast(0,0,color,count); }
@@ -61,6 +62,7 @@ class Rp2040Pio : public BufferedDmaBus<Rp2040PioPort> {
     return width_!=16 || (reinterpret_cast<uintptr_t>(data) & 1)==0;
   }
  private:
+  static constexpr size_t ChunkBytes=1536;
   Status solidFast(uint16_t c,uint8_t bits,uint16_t color,size_t count);
   int channel_=-1;
   uint16_t *expanded_=nullptr;

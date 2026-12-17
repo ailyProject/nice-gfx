@@ -1,6 +1,6 @@
 #pragma once
 #include "FrameAccess.h"
-#include "../Platform/ESP32/Esp32S31RgbPortrait.h"
+#include "../Platform/ESP32/Composition/Esp32S31RgbPortrait.h"
 
 namespace nice_gfx {
 
