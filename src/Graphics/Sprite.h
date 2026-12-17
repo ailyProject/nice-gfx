@@ -1,171 +1,100 @@
 #pragma once
+
 #include "Gfx.h"
 
-/***************************************************************************************
-// The following class creates Sprites in RAM, graphics can then be drawn in the Sprite
-// and rendered quickly onto the TFT screen. The class inherits the graphics functions
-// from the NICE_GFX class. Some functions are overridden by this class so that the
-// graphics are written to the Sprite rather than the TFT.
-***************************************************************************************/
-
+// A RAM drawing surface. Each row starts on a byte boundary. RGB565 uses
+// display byte order, RGB332 uses one byte, and smaller indices are MSB first.
 class GFX_Sprite : public NICE_GFX {
-
  public:
+  explicit GFX_Sprite(NICE_GFX *display);
+  ~GFX_Sprite() override;
 
-  explicit GFX_Sprite(NICE_GFX *gfx);
-  ~GFX_Sprite(void);
+  void *setColorDepth(int8_t bits);
+  int8_t getColorDepth();
+  void *createSprite(int16_t width, int16_t height, uint8_t frames = 1);
+  void deleteSprite();
+  bool created();
+  void *getPointer();                 // Base of the allocation (frame 1).
+  void *frameBuffer(int8_t number);   // Select frame 1 or 2 and return its address.
+  int16_t width() override;
+  int16_t height() override;
 
-           // Create a sprite of width x height pixels, return a pointer to the RAM area
-           // Sketch can cast returned value to (uint16_t*) for 16-bit depth if needed
-           // RAM required is:
-           //  - 1 bit per pixel for 1 bit colour depth
-           //  - 1 nibble per pixel for 4-bit colour (with palette table)
-           //  - 1 byte per pixel for 8-bit colour (332 RGB format)
-           //  - 2 bytes per pixel for 16-bit color depth (565 RGB format)
-  void*    createSprite(int16_t width, int16_t height, uint8_t frames = 1);
-
-           // Returns a pointer to the sprite or nullptr if not created, user must cast to pointer type
-  void*    getPointer(void);
-
-           // Returns true if sprite has been created
-  bool     created(void);
-
-           // Delete the sprite to free up the RAM
-  void     deleteSprite(void);
-
-           // Select the frame buffer for graphics write (for animation and DMA double buffering)
-           // Returns a pointer to the Sprite frame buffer
-  void*    frameBuffer(int8_t f);
-  
-           // Set or get the colour depth to 1, 4, 8 or 16 bits. Can be used to change depth an existing
-           // sprite, but clears it to black, returns a new pointer if sprite is re-created.
-  void*    setColorDepth(int8_t b);
-  int8_t   getColorDepth(void);
-
-           // Set the palette for a 4-bit depth sprite.  Only the first 16 colours in the map are used.
-  void     createPalette(uint16_t *palette = nullptr, uint8_t colors = 16);       // Palette in RAM
-  void     createPalette(const uint16_t *palette = nullptr, uint8_t colors = 16); // Palette in FLASH
-
-           // Set a single palette index to the given color
-  void     setPaletteColor(uint8_t index, uint16_t color);
-
-           // Get the color at the given palette index
+  // One-bit surfaces can change drawing axes without rearranging the buffer.
+  void setRotation(uint8_t quarterTurns);
+  uint8_t getRotation();
+  void setBitmapColor(uint16_t foreground, uint16_t background);
+  void createPalette(uint16_t *ram, uint8_t count = 16);
+  void createPalette(const uint16_t *flash = nullptr, uint8_t count = 16);
+  void setPaletteColor(uint8_t index, uint16_t color);
   uint16_t getPaletteColor(uint8_t index);
 
-           // Set foreground and background colours for 1 bit per pixel Sprite
-  void     setBitmapColor(uint16_t fg, uint16_t bg);
+  void drawPixel(int32_t x, int32_t y, uint32_t color) override;
+  uint16_t readPixel(int32_t x, int32_t y) override;
+  uint16_t readPixelValue(int32_t x, int32_t y);  // RGB565, RGB332, index or bit.
+  void fillRect(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color) override;
+  void fillSprite(uint32_t color);
+  void setScrollRect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t gap = GFX_BLACK);
+  void scroll(int16_t dx, int16_t dy = 0);
 
-           // Draw a single pixel at x,y
-  void     drawPixel(int32_t x, int32_t y, uint32_t color);
+  // Inclusive bounds. Writes wrap around the selected region in row order.
+  void setWindow(int32_t left, int32_t top, int32_t right, int32_t bottom) override;
+  void pushColor(uint16_t color) override;
+  void pushColor(uint16_t color, uint32_t count);
+  void writeColor(uint16_t encoded);  // Already in framebuffer format.
 
-           // Fill Sprite with a colour
-  void     fillSprite(uint32_t color),
+  // By default 8/16-bit destinations import RGB565, packed ones import
+  // their own format. Use sourceBits=8 to pass RGB332 bytes directly.
+  void pushImage(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t *ram, uint8_t sourceBits = 0);
+  void pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t *flash);
+  void pushSprite(int32_t x, int32_t y);
+  void pushSprite(int32_t x, int32_t y, uint16_t key);
+  bool pushSprite(int32_t x, int32_t y, int32_t sx, int32_t sy, int32_t w, int32_t h);
+  bool pushToSprite(GFX_Sprite *target, int32_t x, int32_t y);
+  bool pushToSprite(GFX_Sprite *target, int32_t x, int32_t y, uint16_t key);
 
-           // Define a window to push 16-bit colour pixels into in a raster order
-           // Colours are converted to the set Sprite colour bit depth
-           setWindow(int32_t x0, int32_t y0, int32_t x1, int32_t y1),
-           // Push a color (aka singe pixel) to the sprite's set window area
-           pushColor(uint16_t color),
-           // Push len colors (pixels) to the sprite's set window area
-           pushColor(uint16_t color, uint32_t len),
-           // Push a pixel pre-formatted as a 1, 4, 8 or 16-bit colour (avoids conversion overhead)
-           writeColor(uint16_t color),
-
-           // Set the scroll zone, top left corner at x,y with defined width and height
-           // The colour (optional, black is default) is used to fill the gap after the scroll
-           setScrollRect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t color = GFX_BLACK),
-           // Scroll the defined zone dx,dy pixels. Negative values left,up, positive right,down
-           // dy is optional (default is 0, so no up/down scroll).
-           // The sprite coordinate frame does not move because pixels are moved
-           scroll(int16_t dx, int16_t dy = 0),
-
-           // Fill a rectangular area with a color (aka draw a filled rectangle)
-           fillRect(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color);
-
-           // Set the coordinate rotation of the Sprite (for 1bpp Sprites only)
-           // This rotates coordinates within the Sprite's packed pixel buffer.
-  void     setRotation(uint8_t rotation);
-  uint8_t  getRotation(void);
-
-           // Push a rotated copy of Sprite to TFT with optional transparent colour
-  bool     pushRotated(int16_t angle, uint32_t transp = 0x00FFFFFF);
-           // Push a rotated copy of Sprite to another different Sprite with optional transparent colour
-  bool     pushRotated(GFX_Sprite *spr, int16_t angle, uint32_t transp = 0x00FFFFFF);
-
-           // Get the TFT bounding box for a rotated copy of this Sprite
-  bool     getRotatedBounds(int16_t angle, int16_t *min_x, int16_t *min_y, int16_t *max_x, int16_t *max_y);
-           // Get the destination Sprite bounding box for a rotated copy of this Sprite
-  bool     getRotatedBounds(GFX_Sprite *spr, int16_t angle, int16_t *min_x, int16_t *min_y,
-                                                             int16_t *max_x, int16_t *max_y);
-           // Bounding box support function
-  void     getRotatedBounds(int16_t angle, int16_t w, int16_t h, int16_t xp, int16_t yp,
-                            int16_t *min_x, int16_t *min_y, int16_t *max_x, int16_t *max_y);
-
-           // Read the colour of a pixel at x,y and return value in 565 format 
-  uint16_t readPixel(int32_t x0, int32_t y0);
-
-           // return the numerical value of the pixel at x,y (used when scrolling)
-           // 16bpp = colour, 8bpp = byte, 4bpp = colour index, 1bpp = 1 or 0
-  uint16_t readPixelValue(int32_t x, int32_t y);
-
-           // Write an image (colour bitmap) to the sprite.
-  void     pushImage(int32_t x0, int32_t y0, int32_t w, int32_t h, uint16_t *data, uint8_t sbpp = 0);
-  void     pushImage(int32_t x0, int32_t y0, int32_t w, int32_t h, const uint16_t *data);
-
-           // Push the sprite to the TFT screen, this fn calls pushImage() in the TFT class.
-           // Optionally a "transparent" colour can be defined, pixels of that colour will not be rendered
-  void     pushSprite(int32_t x, int32_t y);
-  void     pushSprite(int32_t x, int32_t y, uint16_t transparent);
-
-           // Push a windowed area of the sprite to the TFT at tx, ty
-  bool     pushSprite(int32_t tx, int32_t ty, int32_t sx, int32_t sy, int32_t sw, int32_t sh);
-
-           // Push the sprite to another sprite at x,y. This fn calls pushImage() in the destination sprite (dspr) class.
-  bool     pushToSprite(GFX_Sprite *dspr, int32_t x, int32_t y);
-  bool     pushToSprite(GFX_Sprite *dspr, int32_t x, int32_t y, uint16_t transparent);
-
-           // Return the width and height of the sprite
-  int16_t  width(void),
-           height(void);
-
- private:
-
-  NICE_GFX *_gfx;
-  void fillSpriteRect(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color);
-
-           // Reserve memory for the Sprite and return a pointer
-  void*    callocSprite(int16_t width, int16_t height, uint8_t frames = 1);
-
-           // Override the non-inlined NICE_GFX functions
-  void     begin_nin_write(void) { ; }
-  void     end_nin_write(void) { ; }
+  // Positive angles turn clockwise around the source and target pivots.
+  bool pushRotated(int16_t degrees, uint32_t key = 0x00FFFFFF);
+  bool pushRotated(GFX_Sprite *target, int16_t degrees, uint32_t key = 0x00FFFFFF);
+  bool getRotatedBounds(int16_t degrees, int16_t *left, int16_t *top, int16_t *right, int16_t *bottom);
+  bool getRotatedBounds(GFX_Sprite *target, int16_t degrees,
+                        int16_t *left, int16_t *top, int16_t *right, int16_t *bottom);
+  void getRotatedBounds(int16_t degrees, int16_t w, int16_t h, int16_t pivotX, int16_t pivotY,
+                        int16_t *left, int16_t *top, int16_t *right, int16_t *bottom);
 
  protected:
-  // 1/4-bpp sinks consume bits/palette indices; threshold font coverage and
-  // preserve those caller-selected colors instead of treating them as RGB565.
-  bool supportsTextCoverage() const override { return _bpp > 4; }
+  bool supportsTextCoverage() const override { return depth_ >= 8; }
 
-  uint8_t  _bpp;     // bits per pixel (1, 4, 8 or 16)
-  uint16_t *_img;    // pointer to 16-bit sprite
-  uint8_t  *_img8;   // pointer to  1 and 8-bit sprite frame 1 or frame 2
-  uint8_t  *_img4;   // pointer to  4-bit sprite (uses color map)
-  uint8_t  *_img8_1; // pointer to frame 1
-  uint8_t  *_img8_2; // pointer to frame 2
+ private:
+  void begin_nin_write() override {}
+  void end_nin_write() override {}
 
-  uint16_t *_colorMap; // color map pointer: 16 entries, used with 4-bit color map.
+  struct Area { int32_t x, y, w, h; };
+  NICE_GFX *display_;
+  uint8_t *base_ = nullptr;
+  uint8_t *page_ = nullptr;
+  size_t pitch_ = 0;
+  size_t pageBytes_ = 0;
+  uint8_t pages_ = 1;
+  uint8_t depth_ = 16;
+  uint16_t palette_[16] = {};
 
-  int32_t  _sinra;   // Sine of rotation angle in fixed point
-  int32_t  _cosra;   // Cosine of rotation angle in fixed point
+  Area window_ = {};
+  int32_t nextX_ = 0, nextY_ = 0;
+  Area scrollArea_ = {};
+  uint16_t gap_ = 0;
 
-  bool     _created; // A Sprite has been created and memory reserved
-
-  int32_t  _xs, _ys, _xe, _ye, _xptr, _yptr; // for setWindow
-  int32_t  _sx, _sy; // x,y for scroll zone
-  uint32_t _sw, _sh; // w,h for scroll zone
-  uint32_t _scolor;  // gap fill colour for scroll zone
-
-  int32_t  _iwidth, _iheight; // Sprite memory image bit width and height (swapped during rotations)
-  int32_t  _dwidth, _dheight; // Real sprite width and height (for <8bpp Sprites)
-  int32_t  _bitwidth;         // Sprite image bit width for drawPixel (for <8bpp Sprites, not swapped)
-
+  void resetAxes(uint8_t quarterTurns);
+  bool clip(Area area, nice_gfx::ClippedRect &visible) const;
+  Area physical(Area logical) const;
+  uint16_t encode(uint32_t color);
+  uint16_t expand(uint16_t value) const;
+  uint16_t sample(int32_t x, int32_t y) const;
+  void store(int32_t x, int32_t y, uint16_t value);
+  void paint(Area area, uint16_t value);
+  void stream(uint16_t value, uint32_t count);
+  void blit(Area area, const void *data, uint8_t bits, bool flash, bool native);
+  void movePixels(Area area, int32_t dx, int32_t dy);
+  bool presentRegion(int32_t x, int32_t y, Area source, int32_t key);
+  bool boundsOn(NICE_GFX *target, int16_t degrees, int16_t *left, int16_t *top, int16_t *right, int16_t *bottom);
+  bool project(NICE_GFX *target, GFX_Sprite *memory, int16_t degrees, uint32_t key);
 };

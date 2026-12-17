@@ -1,555 +1,402 @@
-/***************************************************************************************
-** Function name:           drawCircle
-** Description:             Draw a circle outline
-***************************************************************************************/
-// Optimised midpoint circle algorithm
-void NICE_GFX::drawCircle(int32_t x0, int32_t y0, int32_t r, uint32_t color)
-{
-  if ( r <= 0 ) return;
+#include "RoundedRaster.h"
 
-  WriteScope write(*this);
+namespace {
 
-    int32_t f     = 1 - r;
-    int32_t ddF_y = -2 * r;
-    int32_t ddF_x = 1;
-    int32_t xs    = -1;
-    int32_t xe    = 0;
-    int32_t len   = 0;
+// Work in logical coordinates, intersecting the actual sink (including a tile)
+// before narrowing endpoints. A shape can span more than INT32_MAX pixels.
+struct ShapeSink {
+  NICE_GFX &target;
+  uint32_t ink;
+  int32_t left, top, right, bottom;  // inclusive
 
-    bool first = true;
-    do {
-      while (f < 0) {
-        ++xe;
-        f += (ddF_x += 2);
-      }
-      f += (ddF_y += 2);
+  ShapeSink(NICE_GFX &gfx, uint32_t color) : target(gfx), ink(color) {
+    int32_t l, t, r, b;
+    if (!gfx.getRasterClip(l, t, r, b) ||
+        !nice_gfx::lineBounds(l, r, gfx.getOriginX(), left, right) ||
+        !nice_gfx::lineBounds(t, b, gfx.getOriginY(), top, bottom)) {
+      left = top = 0;
+      right = bottom = -1;
+    }
+  }
 
-      if (xe-xs>1) {
-        if (first) {
-          len = 2*(xe - xs)-1;
-          drawFastHLine(x0 - xe, y0 + r, len, color);
-          drawFastHLine(x0 - xe, y0 - r, len, color);
-          drawFastVLine(x0 + r, y0 - xe, len, color);
-          drawFastVLine(x0 - r, y0 - xe, len, color);
-          first = false;
-        }
-        else {
-          len = xe - xs++;
-          drawFastHLine(x0 - xe, y0 + r, len, color);
-          drawFastHLine(x0 - xe, y0 - r, len, color);
-          drawFastHLine(x0 + xs, y0 - r, len, color);
-          drawFastHLine(x0 + xs, y0 + r, len, color);
+  void box(int64_t x0, int64_t y0, int64_t x1, int64_t y1) const {
+    if (x0 < left) x0 = left;
+    if (y0 < top) y0 = top;
+    if (x1 > right) x1 = right;
+    if (y1 > bottom) y1 = bottom;
+    if (x0 <= x1 && y0 <= y1)
+      target.fillRect(int32_t(x0), int32_t(y0), int32_t(x1-x0+1), int32_t(y1-y0+1), ink);
+  }
 
-          drawFastVLine(x0 + r, y0 + xs, len, color);
-          drawFastVLine(x0 + r, y0 - xe, len, color);
-          drawFastVLine(x0 - r, y0 - xe, len, color);
-          drawFastVLine(x0 - r, y0 + xs, len, color);
-        }
-      }
-      else {
-        ++xs;
-        drawPixel(x0 - xe, y0 + r, color);
-        drawPixel(x0 - xe, y0 - r, color);
-        drawPixel(x0 + xs, y0 - r, color);
-        drawPixel(x0 + xs, y0 + r, color);
+  void row(int64_t y, int64_t x0, int64_t x1) const { box(x0, y, x1, y); }
+};
 
-        drawPixel(x0 + r, y0 + xs, color);
-        drawPixel(x0 + r, y0 - xe, color);
-        drawPixel(x0 - r, y0 - xe, color);
-        drawPixel(x0 - r, y0 + xs, color);
-      }
-      xs = xe;
-    } while (xe < --r);
+enum class CapStyle { Border, Quadrants, Solid };
 
-              // Does nothing if Sprite class uses this function
+// Scan from the rim towards the center. A boundary pixel belongs to the edge
+// if it ends a row or if the preceding (narrower) row did not reach it.
+void circularCap(const ShapeSink &sink, int64_t leftCenter, int64_t rightCenter,
+                 int64_t centerY, int32_t radius, int direction, CapStyle style,
+                 bool left = true, bool right = true) {
+  if ((!left && !right) || radius <= 0 ||
+      leftCenter - radius > sink.right || rightCenter + radius < sink.left) return;
+  const int64_t first = std::min<int64_t>(radius, direction < 0
+      ? centerY - sink.top : sink.bottom - centerY);
+  const int64_t last = std::max<int64_t>(1, direction < 0
+      ? centerY - sink.bottom : sink.top - centerY);
+  if (first < last) return;
+  const bool outline = style == CapStyle::Border || style == CapStyle::Quadrants;
+  const auto extent = [=](uint32_t d) {
+    return radius - int32_t(nice_gfx::detail::roundInset(radius, d));
+  };
+  int32_t previous = outline && first < radius ? extent(uint32_t(first + 1)) : -1;
+  for (int64_t d = first; d >= last; --d) {
+    const int64_t y = centerY + direction * d;
+    const int32_t reach = extent(uint32_t(d));
+    if (!outline || (d == radius && style == CapStyle::Border)) {
+      sink.row(y, leftCenter - reach, rightCenter + reach);
+    } else {
+      // Quarter arcs omit the axis pixels; these belong to straight edges.
+      const int32_t inner = std::max<int32_t>(1, previous >= reach ? reach : previous + 1);
+      if (left) sink.row(y, leftCenter - reach, leftCenter - inner);
+      if (right) sink.row(y, rightCenter + inner, rightCenter + reach);
+    }
+    previous = reach;
+  }
 }
 
-
-/***************************************************************************************
-** Function name:           drawCircleHelper
-** Description:             Support function for drawRoundRect()
-***************************************************************************************/
-void NICE_GFX::drawCircleHelper( int32_t x0, int32_t y0, int32_t rr, uint8_t cornername, uint32_t color)
-{
-  if (rr <= 0) return;
-  int32_t f     = 1 - rr;
-  int32_t ddF_x = 1;
-  int32_t ddF_y = -2 * rr;
-  int32_t xe    = 0;
-  int32_t xs    = 0;
-  int32_t len   = 0;
-
-  WriteScope write(*this);
-
-  do
-  {
-    while (f < 0) {
-      ++xe;
-      f += (ddF_x += 2);
-    }
-    f += (ddF_y += 2);
-
-    if (xe-xs==1) {
-      if (cornername & 0x1) { // left top
-        drawPixel(x0 - xe, y0 - rr, color);
-        drawPixel(x0 - rr, y0 - xe, color);
-      }
-      if (cornername & 0x2) { // right top
-        drawPixel(x0 + rr    , y0 - xe, color);
-        drawPixel(x0 + xs + 1, y0 - rr, color);
-      }
-      if (cornername & 0x4) { // right bottom
-        drawPixel(x0 + xs + 1, y0 + rr    , color);
-        drawPixel(x0 + rr, y0 + xs + 1, color);
-      }
-      if (cornername & 0x8) { // left bottom
-        drawPixel(x0 - rr, y0 + xs + 1, color);
-        drawPixel(x0 - xe, y0 + rr    , color);
-      }
-    }
+// Pair symmetric rows and coalesce equal-width runs, including the central
+// band. A clipped arc starts directly at its first visible row.
+template<class UInt>
+void solidDisc(const ShapeSink &sink, int64_t cx, int64_t cy, int32_t radius) {
+  if (cx - radius > sink.right || cx + radius < sink.left) return;
+  const int64_t first = std::max<int64_t>(0, std::max(sink.top - cy, cy - sink.bottom));
+  const int64_t last = std::min<int64_t>(radius, std::max(cy - sink.top, sink.bottom - cy));
+  if (first > last) return;
+  const UInt budget = UInt(radius) * radius - (uint32_t(radius) + 1) / 2;
+  uint32_t reach = radius - nice_gfx::detail::roundInset(radius, uint32_t(first), true);
+  int64_t start = first;
+  const auto paint = [&](int64_t end) {
+    if (start == 0) sink.box(cx - reach, cy - end, cx + reach, cy + end);
     else {
-      len = xe - xs++;
-      if (cornername & 0x1) { // left top
-        drawFastHLine(x0 - xe, y0 - rr, len, color);
-        drawFastVLine(x0 - rr, y0 - xe, len, color);
-      }
-      if (cornername & 0x2) { // right top
-        drawFastVLine(x0 + rr, y0 - xe, len, color);
-        drawFastHLine(x0 + xs, y0 - rr, len, color);
-      }
-      if (cornername & 0x4) { // right bottom
-        drawFastHLine(x0 + xs, y0 + rr, len, color);
-        drawFastVLine(x0 + rr, y0 + xs, len, color);
-      }
-      if (cornername & 0x8) { // left bottom
-        drawFastVLine(x0 - rr, y0 + xs, len, color);
-        drawFastHLine(x0 - xe, y0 + rr, len, color);
-      }
+      sink.box(cx - reach, cy - end, cx + reach, cy - start);
+      sink.box(cx - reach, cy + start, cx + reach, cy + end);
     }
-    xs = xe;
-  } while (xe < rr--);
-
-              // Does nothing if Sprite class uses this function
-}
-
-/***************************************************************************************
-** Function name:           fillCircle
-** Description:             draw a filled circle
-***************************************************************************************/
-// Optimised midpoint circle algorithm, using horizontal lines (faster in sprites)
-// Improved algorithm avoids repetition of lines
-void NICE_GFX::fillCircle(int32_t x0, int32_t y0, int32_t r, uint32_t color)
-{
-  int32_t  x  = 0;
-  int32_t  dx = 1;
-  int32_t  dy = r+r;
-  int32_t  p  = -(r>>1);
-
-  WriteScope write(*this);
-
-  drawFastHLine(x0 - r, y0, dy+1, color);
-
-  while(x<r){
-
-    if(p>=0) {
-      drawFastHLine(x0 - x, y0 + r, dx, color);
-      drawFastHLine(x0 - x, y0 - r, dx, color);
-      dy-=2;
-      p-=dy;
-      r--;
+  };
+  for (uint32_t d = uint32_t(first) + 1; d <= uint32_t(last); ++d) {
+    const UInt square = UInt(d) * d;
+    const auto fits = [&](uint32_t x) {
+      return UInt(x) * x + square <= budget + std::max(x, d);
+    };
+    if (fits(reach)) continue;
+    paint(d - 1);
+    start = d;
+    --reach;
+    if (!fits(reach)) {
+      // Even a tiny tile near the pole of a very large disc must be cheap.
+      if (radius > 65535) reach = radius - nice_gfx::detail::roundInset(radius, d, true);
+      else while (!fits(reach)) --reach;
     }
-
-    dx+=2;
-    p+=dx;
-    x++;
-
-    drawFastHLine(x0 - r, y0 + x, dy+1, color);
-    drawFastHLine(x0 - r, y0 - x, dy+1, color);
-
   }
-
-              // Does nothing if Sprite class uses this function
+  paint(last);
 }
 
-/***************************************************************************************
-** Function name:           fillCircleHelper
-** Description:             Support function for fillRoundRect()
-***************************************************************************************/
-// Support drawing roundrects, using horizontal lines (faster in sprites)
-void NICE_GFX::fillCircleHelper(int32_t x0, int32_t y0, int32_t r, uint8_t cornername, int32_t delta, uint32_t color)
-{
-  int32_t f     = 1 - r;
-  int32_t ddF_x = 1;
-  int32_t ddF_y = -r - r;
-  int32_t y     = 0;
+void roundedBox(const ShapeSink &sink, int64_t x, int64_t y, int32_t w, int32_t h,
+                int32_t radius, bool solid) {
+  if (w <= 0 || h <= 0) return;
+  const int32_t r = std::max<int32_t>(0, std::min(radius, std::min(w, h) / 2));
+  const int64_t right = x + w - 1, bottom = y + h - 1;
+  if (solid) {
+    sink.box(x, y + r, right, bottom - r);
+  } else if (r == 0) {
+    sink.row(y, x, right);
+    if (h > 1) sink.row(bottom, x, right);
+    sink.box(x, y + 1, x, bottom - 1);
+    if (w > 1) sink.box(right, y + 1, right, bottom - 1);
+    return;
+  } else {
+    sink.box(x, y + r, x, bottom - r);
+    sink.box(right, y + r, right, bottom - r);
+  }
+  const CapStyle style = solid ? CapStyle::Solid : CapStyle::Border;
+  circularCap(sink, x + r, right - r, y + r, r, -1, style);
+  circularCap(sink, x + r, right - r, bottom - r, r, 1, style);
+}
 
-  delta++;
+// Start from the preceding row. Adjacent boundaries usually differ by at
+// most one pixel. Large changes (including clipping) use a bounded search.
+template<class Predicate>
+int32_t ellipseLimit(int32_t limit, Predicate accepts) {
+  for (int probe = 0; probe < 2; ++probe, --limit) {
+    if (limit < 0 || accepts(limit)) return limit;
+  }
+  int64_t valid = -1, invalid = int64_t(limit) + 1;
+  while (invalid - valid > 1) {
+    const int32_t mid = int32_t((valid + invalid) / 2);
+    if (accepts(mid)) valid = mid;
+    else invalid = mid;
+  }
+  return int32_t(valid);
+}
 
-  while (y < r) {
-    if (f >= 0) {
-      if (cornername & 0x1) drawFastHLine(x0 - y, y0 + r, y + y + delta, color);
-      if (cornername & 0x2) drawFastHLine(x0 - y, y0 - r, y + y + delta, color);
-      r--;
-      ddF_y += 2;
-      f     += ddF_y;
+// Sample the implicit ellipse x^2/a + y^2/b = 1 along the shallower axis.
+// A transition between adjacent samples n-1 and n uses their mean squared
+// distance n^2-n+1/2. Inverting the column test gives a whole horizontal run.
+template<class Number>
+void ellipseRows(const ShapeSink &sink, int64_t cx, int64_t cy, int32_t rx, int32_t ry,
+                 bool solid) {
+  const Number a = Number(rx) * rx, b = Number(ry) * ry;
+  const int64_t first = std::max<int64_t>(0, std::max(sink.top - cy, cy - sink.bottom));
+  const int64_t last = std::min<int64_t>(ry, std::max(cy - sink.top, sink.bottom - cy));
+  if (first > last) return;
+  const auto capEnd = [&](int64_t d, int32_t previous) {
+    const Number limit = a * (2 * (b - Number(d) * (d - 1)) - 1);
+    return ellipseLimit(previous, [&](Number x) { return 2 * x * x * b < limit; });
+  };
+  int32_t side = rx, boundary = capEnd(first, rx);
+  for (int64_t d = first; d <= last; ++d) {
+    const Number slope = a * d;
+    if (side >= 0) {
+      const Number rowLimit = 2 * a * (b - Number(d) * d);
+      side = ellipseLimit(side, [&](Number x) {
+        return b * (2 * x * (x - 1) + 1) < rowLimit;
+      });
+      if (b * side < slope) side = -1;
     }
+    int32_t cap = boundary;
+    boundary = capEnd(d + 1, cap);
+    const int64_t inner = int64_t(boundary) + 1;
+    if (cap < inner || b * inner > slope) cap = -1;
+    else if (b * cap > slope) cap = int32_t(slope / b);
 
-    y++;
-    ddF_x += 2;
-    f     += ddF_x;
-
-    if (cornername & 0x1) drawFastHLine(x0 - r, y0 + y, r + r + delta, color);
-    if (cornername & 0x2) drawFastHLine(x0 - r, y0 - y, r + r + delta, color);
+    const auto emit = [&](int64_t y) {
+      if (solid) {
+        const int32_t reach = std::max(side, cap);
+        if (reach >= 0) sink.row(y, cx - reach, cx + reach);
+        return;
+      }
+      if (cap >= 0) {
+        sink.row(y, cx - cap, cx - inner);
+        sink.row(y, cx + std::max<int64_t>(1, inner), cx + cap);
+      }
+      if (side >= 0 && (side > cap || side < inner)) {
+        sink.row(y, cx - side, cx - side);
+        if (side) sink.row(y, cx + side, cx + side);
+      }
+    };
+    if (cy - d >= sink.top && cy - d <= sink.bottom) emit(cy - d);
+    if (d && cy + d >= sink.top && cy + d <= sink.bottom) emit(cy + d);
   }
 }
 
+void ellipseShape(const ShapeSink &sink, int16_t x, int16_t y, int32_t rx, int32_t ry,
+                  bool solid) {
+  if (rx < 2 || ry < 2 || int64_t(x) - rx > sink.right || int64_t(x) + rx < sink.left) return;
+  // Exact integer tests for display-sized ellipses. Larger offscreen radii
+  // can exceed 64 bits in the fourth-degree products.
+  if (rx <= 32767 && ry <= 32767) ellipseRows<int64_t>(sink, x, y, rx, ry, solid);
+  else ellipseRows<double>(sink, x, y, rx, ry, solid);
+}
 
-/***************************************************************************************
-** Function name:           drawEllipse
-** Description:             Draw a ellipse outline
-***************************************************************************************/
-void NICE_GFX::drawEllipse(int16_t x0, int16_t y0, int32_t rx, int32_t ry, uint16_t color)
-{
-  if (rx<2) return;
-  if (ry<2) return;
+struct ShapePoint {
   int32_t x, y;
-  int32_t rx2 = rx * rx;
-  int32_t ry2 = ry * ry;
-  int32_t fx2 = 4 * rx2;
-  int32_t fy2 = 4 * ry2;
-  int32_t s;
+};
 
-  WriteScope write(*this);
+struct TriangleEdge {
+  ShapePoint low, high;
+  TriangleEdge(ShapePoint a, ShapePoint b) : low(a), high(b) {
+    if (a.y > b.y) std::swap(low, high);
+  }
+};
 
-  for (x = 0, y = ry, s = 2*ry2+rx2*(1-2*ry); ry2*x <= rx2*y; x++) {
-    // These are ordered to minimise coordinate changes in x or y
-    // drawPixel can then send fewer bounding box commands
-    drawPixel(x0 + x, y0 + y, color);
-    drawPixel(x0 - x, y0 + y, color);
-    drawPixel(x0 - x, y0 - y, color);
-    drawPixel(x0 + x, y0 - y, color);
-    if (s >= 0) {
-      s += fx2 * (1 - y);
-      y--;
+// An edge walks by its integer slope plus a fractional carry. Only the
+// initial jump to the clip boundary needs a product of two coordinates.
+struct EdgeWalker {
+  uint32_t x, step, sign, rise, fraction, residual;
+
+  EdgeWalker(const TriangleEdge &edge, int32_t start) {
+    rise = uint32_t(edge.high.y) - uint32_t(edge.low.y);
+    sign = edge.low.x <= edge.high.x ? 1u : UINT32_MAX;
+    x = uint32_t(edge.low.x);
+    const uint32_t span = (uint32_t(edge.high.x) - x) * sign;
+    step = (span / rise) * sign;
+    fraction = span % rise;
+    residual = 0;
+    if (start != edge.low.y) {
+      const uint32_t offset = uint32_t(start) - uint32_t(edge.low.y);
+      const uint64_t advance = uint64_t(offset) * span;
+      x += uint32_t(advance / rise) * sign;
+      residual = uint32_t(advance % rise);
     }
-    s += ry2 * ((4 * x) + 6);
   }
 
-  for (x = rx, y = 0, s = 2*rx2+ry2*(1-2*rx); rx2*y <= ry2*x; y++) {
-    // These are ordered to minimise coordinate changes in x or y
-    // drawPixel can then send fewer bounding box commands
-    drawPixel(x0 + x, y0 + y, color);
-    drawPixel(x0 - x, y0 + y, color);
-    drawPixel(x0 - x, y0 - y, color);
-    drawPixel(x0 + x, y0 - y, color);
-    if (s >= 0)
-    {
-      s += fy2 * (1 - x);
-      x--;
-    }
-    s += rx2 * ((4 * y) + 6);
+  int32_t next() {
+    const int32_t result = int32_t(x);
+    const bool carry = residual >= rise - fraction;
+    residual += fraction - (carry ? rise : 0u);
+    x += step + (carry ? sign : 0u);
+    return result;
   }
+};
 
-              // Does nothing if Sprite class uses this function
+// A row's bit order and its transparency are independent. Decode only the
+// visible bytes and submit one rectangle per contiguous run of equal bits.
+void monoShape(const ShapeSink &sink, int32_t x, int32_t y, const uint8_t *bits,
+               int32_t w, int32_t h, bool lsbFirst, const uint16_t *background) {
+  if (!bits || w <= 0 || h <= 0) return;
+  const int32_t start = int32_t(std::max<int64_t>(x, sink.left));
+  const int32_t stop = std::min(x + w - 1, sink.right);
+  const int32_t bottom = std::min(y + h - 1, sink.bottom);
+  if (start > stop) return;
+  const size_t stride = size_t(w + 7) / 8;
+  for (int32_t row = std::max(y, sink.top); row <= bottom; ++row) {
+    const uint8_t *source = bits + size_t(row - y) * stride;
+    int32_t run = start;
+    bool active = false;
+    uint8_t byte = 0;
+    for (int32_t col = start; col <= stop; ++col) {
+      const int32_t index = col - x;
+      const int32_t bit = index & 7;
+      if (col == start || !bit) byte = pgm_read_byte(source + index / 8);
+      const bool on = (byte & (lsbFirst ? 1 << bit : 128 >> bit)) != 0;
+      if (on == active) continue;
+      if (col > run && (active || background))
+        sink.target.fillRect(run, row, col - run, 1, active ? sink.ink : *background);
+      active = on;
+      run = col;
+    }
+    if (active || background)
+      sink.target.fillRect(run, row, stop - run + 1, 1, active ? sink.ink : *background);
+  }
 }
 
+}  // namespace
 
-/***************************************************************************************
-** Function name:           fillEllipse
-** Description:             draw a filled ellipse
-***************************************************************************************/
-void NICE_GFX::fillEllipse(int16_t x0, int16_t y0, int32_t rx, int32_t ry, uint16_t color)
-{
-  if (rx<2) return;
-  if (ry<2) return;
-  int32_t x, y;
-  int32_t rx2 = rx * rx;
-  int32_t ry2 = ry * ry;
-  int32_t fx2 = 4 * rx2;
-  int32_t fy2 = 4 * ry2;
-  int32_t s;
-
-  WriteScope write(*this);
-
-  for (x = 0, y = ry, s = 2*ry2+rx2*(1-2*ry); ry2*x <= rx2*y; x++) {
-    drawFastHLine(x0 - x, y0 - y, x + x + 1, color);
-    drawFastHLine(x0 - x, y0 + y, x + x + 1, color);
-
-    if (s >= 0) {
-      s += fx2 * (1 - y);
-      y--;
-    }
-    s += ry2 * ((4 * x) + 6);
-  }
-
-  for (x = rx, y = 0, s = 2*rx2+ry2*(1-2*rx); rx2*y <= ry2*x; y++) {
-    drawFastHLine(x0 - x, y0 - y, x + x + 1, color);
-    drawFastHLine(x0 - x, y0 + y, x + x + 1, color);
-
-    if (s >= 0) {
-      s += fy2 * (1 - x);
-      x--;
-    }
-    s += rx2 * ((4 * y) + 6);
-  }
-
-              // Does nothing if Sprite class uses this function
-}
-
-
-/***************************************************************************************
-** Function name:           fillScreen
-** Description:             Clear the screen to defined colour
-***************************************************************************************/
-void NICE_GFX::fillScreen(uint32_t color)
-{
+void NICE_GFX::fillScreen(uint32_t color) {
   fillRect(0, 0, _width, _height, color);
 }
 
-
-/***************************************************************************************
-** Function name:           drawRect
-** Description:             Draw a rectangle outline
-***************************************************************************************/
-// Draw a rectangle
-void NICE_GFX::drawRect(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color)
-{
-  WriteScope write(*this);
-
-  drawFastHLine(x, y, w, color);
-  drawFastHLine(x, y + h - 1, w, color);
-  // Avoid drawing corner pixels twice
-  drawFastVLine(x, y+1, h-2, color);
-  drawFastVLine(x + w - 1, y+1, h-2, color);
-
-              // Does nothing if Sprite class uses this function
+void NICE_GFX::drawRect(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color) {
+  WriteScope scope(*this);
+  roundedBox(ShapeSink(*this, color), x, y, w, h, 0, false);
 }
 
-
-/***************************************************************************************
-** Function name:           drawRoundRect
-** Description:             Draw a rounded corner rectangle outline
-***************************************************************************************/
-// Draw a rounded rectangle
-void NICE_GFX::drawRoundRect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t r, uint32_t color)
-{
-  WriteScope write(*this);
-
-  // smarter version
-  drawFastHLine(x + r  , y    , w - r - r, color); // Top
-  drawFastHLine(x + r  , y + h - 1, w - r - r, color); // Bottom
-  drawFastVLine(x    , y + r  , h - r - r, color); // Left
-  drawFastVLine(x + w - 1, y + r  , h - r - r, color); // Right
-  // draw four corners
-  drawCircleHelper(x + r    , y + r    , r, 1, color);
-  drawCircleHelper(x + w - r - 1, y + r    , r, 2, color);
-  drawCircleHelper(x + w - r - 1, y + h - r - 1, r, 4, color);
-  drawCircleHelper(x + r    , y + h - r - 1, r, 8, color);
-
-              // Does nothing if Sprite class uses this function
+void NICE_GFX::drawRoundRect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t radius,
+                             uint32_t color) {
+  WriteScope scope(*this);
+  roundedBox(ShapeSink(*this, color), x, y, w, h, radius, false);
 }
 
-
-/***************************************************************************************
-** Function name:           fillRoundRect
-** Description:             Draw a rounded corner filled rectangle
-***************************************************************************************/
-// Fill a rounded rectangle, using horizontal lines (faster in sprites)
-void NICE_GFX::fillRoundRect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t r, uint32_t color)
-{
-  WriteScope write(*this);
-
-  // smarter version
-  fillRect(x, y + r, w, h - r - r, color);
-
-  // draw four corners
-  fillCircleHelper(x + r, y + h - r - 1, r, 1, w - r - r - 1, color);
-  fillCircleHelper(x + r    , y + r, r, 2, w - r - r - 1, color);
-
-              // Does nothing if Sprite class uses this function
+void NICE_GFX::fillRoundRect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t radius,
+                             uint32_t color) {
+  WriteScope scope(*this);
+  roundedBox(ShapeSink(*this, color), x, y, w, h, radius, true);
 }
 
-
-/***************************************************************************************
-** Function name:           drawTriangle
-** Description:             Draw a triangle outline using 3 arbitrary points
-***************************************************************************************/
-// Draw a triangle
-void NICE_GFX::drawTriangle(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t x2, int32_t y2, uint32_t color)
-{
-  WriteScope write(*this);
-
-  drawLine(x0, y0, x1, y1, color);
-  drawLine(x1, y1, x2, y2, color);
-  drawLine(x2, y2, x0, y0, color);
-
-              // Does nothing if Sprite class uses this function
+void NICE_GFX::drawCircle(int32_t x, int32_t y, int32_t radius, uint32_t color) {
+  if (radius <= 0) return;
+  WriteScope scope(*this);
+  const ShapeSink sink(*this, color);
+  for (int sign : {-1, 1}) {
+    circularCap(sink, x, x, y, radius, sign, CapStyle::Border);
+    const int64_t tip = x + int64_t(sign) * radius;
+    sink.row(y, tip, tip);
+  }
 }
 
-
-/***************************************************************************************
-** Function name:           fillTriangle
-** Description:             Draw a filled triangle using 3 arbitrary points
-***************************************************************************************/
-// Fill a triangle - original Adafruit function works well and code footprint is small
-void NICE_GFX::fillTriangle ( int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t x2, int32_t y2, uint32_t color)
-{
-  int32_t a, b, y, last;
-
-  // Sort coordinates by Y order (y2 >= y1 >= y0)
-  if (y0 > y1) {
-    transpose(y0, y1); transpose(x0, x1);
-  }
-  if (y1 > y2) {
-    transpose(y2, y1); transpose(x2, x1);
-  }
-  if (y0 > y1) {
-    transpose(y0, y1); transpose(x0, x1);
-  }
-
-  if (y0 == y2) { // Handle awkward all-on-same-line case as its own thing
-    a = b = x0;
-    if (x1 < a)      a = x1;
-    else if (x1 > b) b = x1;
-    if (x2 < a)      a = x2;
-    else if (x2 > b) b = x2;
-    drawFastHLine(a, y0, b - a + 1, color);
-    return;
-  }
-
-  WriteScope write(*this);
-
-  int32_t
-  dx01 = x1 - x0,
-  dy01 = y1 - y0,
-  dx02 = x2 - x0,
-  dy02 = y2 - y0,
-  dx12 = x2 - x1,
-  dy12 = y2 - y1,
-  sa   = 0,
-  sb   = 0;
-
-  // For upper part of triangle, find scanline crossings for segments
-  // 0-1 and 0-2.  If y1=y2 (flat-bottomed triangle), the scanline y1
-  // is included here (and second loop will be skipped, avoiding a /0
-  // error there), otherwise scanline y1 is skipped here and handled
-  // in the second loop...which also avoids a /0 error here if y0=y1
-  // (flat-topped triangle).
-  if (y1 == y2) last = y1;  // Include y1 scanline
-  else         last = y1 - 1; // Skip it
-
-  for (y = y0; y <= last; y++) {
-    a   = x0 + sa / dy01;
-    b   = x0 + sb / dy02;
-    sa += dx01;
-    sb += dx02;
-
-    if (a > b) transpose(a, b);
-    drawFastHLine(a, y, b - a + 1, color);
-  }
-
-  // For lower part of triangle, find scanline crossings for segments
-  // 0-2 and 1-2.  This loop is skipped if y1=y2.
-  sa = dx12 * (y - y1);
-  sb = dx02 * (y - y0);
-  for (; y <= y2; y++) {
-    a   = x1 + sa / dy12;
-    b   = x0 + sb / dy02;
-    sa += dx12;
-    sb += dx02;
-
-    if (a > b) transpose(a, b);
-    drawFastHLine(a, y, b - a + 1, color);
-  }
-
-              // Does nothing if Sprite class uses this function
+void NICE_GFX::drawCircleHelper(int32_t x, int32_t y, int32_t radius, uint8_t mask,
+                                uint32_t color) {
+  WriteScope scope(*this);
+  const ShapeSink sink(*this, color);
+  circularCap(sink, x, x, y, radius, -1, CapStyle::Quadrants, mask & 1, mask & 2);
+  circularCap(sink, x, x, y, radius,  1, CapStyle::Quadrants, mask & 8, mask & 4);
 }
 
+void NICE_GFX::fillCircle(int32_t x, int32_t y, int32_t radius, uint32_t color) {
+  if (radius < 0) return;
+  WriteScope scope(*this);
+  const ShapeSink sink(*this, color);
+  if (radius <= 32767) solidDisc<uint32_t>(sink, x, y, radius);
+  else solidDisc<uint64_t>(sink, x, y, radius);
+}
 
-/***************************************************************************************
-** Function name:           drawBitmap
-** Description:             Draw an image stored in an array on the TFT
-***************************************************************************************/
-void NICE_GFX::drawBitmap(int16_t x, int16_t y, const uint8_t *bitmap, int16_t w, int16_t h, uint16_t color)
-{
-  WriteScope write(*this);
+void NICE_GFX::fillCircleHelper(int32_t x, int32_t y, int32_t radius, uint8_t mask,
+                                int32_t delta, uint32_t color) {
+  WriteScope scope(*this);
+  const ShapeSink sink(*this, color);
+  const int64_t end = int64_t(x) + delta;
+  if (mask & 2) circularCap(sink, x, end, y, radius, -1, CapStyle::Solid);
+  if (mask & 1) circularCap(sink, x, end, y, radius,  1, CapStyle::Solid);
+}
 
-  int32_t i, j, byteWidth = (w + 7) / 8;
+void NICE_GFX::drawEllipse(int16_t x, int16_t y, int32_t rx, int32_t ry, uint16_t color) {
+  WriteScope scope(*this);
+  ellipseShape(ShapeSink(*this, color), x, y, rx, ry, false);
+}
 
-  for (j = 0; j < h; j++) {
-    for (i = 0; i < w; i++ ) {
-      if (pgm_read_byte(bitmap + j * byteWidth + i / 8) & (128 >> (i & 7))) {
-        drawPixel(x + i, y + j, color);
-      }
+void NICE_GFX::fillEllipse(int16_t x, int16_t y, int32_t rx, int32_t ry, uint16_t color) {
+  WriteScope scope(*this);
+  ellipseShape(ShapeSink(*this, color), x, y, rx, ry, true);
+}
+
+void NICE_GFX::drawTriangle(int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                            int32_t x2, int32_t y2, uint32_t color) {
+  WriteScope scope(*this);
+  const ShapePoint points[] = {{x0,y0}, {x1,y1}, {x2,y2}, {x0,y0}};
+  for (int i = 0; i != 3; ++i)
+    drawLine(points[i].x, points[i].y, points[i+1].x, points[i+1].y, color);
+}
+
+void NICE_GFX::fillTriangle(int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                            int32_t x2, int32_t y2, uint32_t color) {
+  const ShapeSink sink(*this, color);
+  const int32_t top = std::min({y0, y1, y2}), bottom = std::max({y0, y1, y2});
+  const int32_t left = std::min({x0, x1, x2}), right = std::max({x0, x1, x2});
+  if (top > sink.bottom || bottom < sink.top || left > sink.right || right < sink.left) return;
+  WriteScope scope(*this);
+  if (top == bottom) return sink.row(top, left, right);
+
+  // Each nonhorizontal pair covers the intersection of its Y ranges.
+  // Shared vertices belong to the outgoing edge except on the final row.
+  const ShapePoint a{x0,y0}, b{x1,y1}, c{x2,y2};
+  const TriangleEdge edges[] = {{a,b}, {b,c}, {c,a}};
+  for (int i = 0; i != 3; ++i) {
+    const TriangleEdge &u = edges[i], &v = edges[(i+1) % 3];
+    if (u.low.y == u.high.y || v.low.y == v.high.y) continue;
+    const int32_t begin = std::max({u.low.y, v.low.y, sink.top});
+    const int32_t joint = std::min(u.high.y, v.high.y);
+    const int32_t end = std::min(sink.bottom, joint - (joint < bottom));
+    if (begin > end) continue;
+    EdgeWalker p(u, begin), q(v, begin);
+    for (int64_t y = begin; y <= end; ++y) {
+      const int32_t x = p.next(), z = q.next();
+      sink.row(y, std::min(x, z), std::max(x, z));
     }
   }
-
-              // Does nothing if Sprite class uses this function
 }
 
-
-/***************************************************************************************
-** Function name:           drawBitmap
-** Description:             Draw an image stored in an array on the TFT
-***************************************************************************************/
-void NICE_GFX::drawBitmap(int16_t x, int16_t y, const uint8_t *bitmap, int16_t w, int16_t h, uint16_t fgcolor, uint16_t bgcolor)
-{
-  WriteScope write(*this);
-
-  int32_t i, j, byteWidth = (w + 7) / 8;
-
-  for (j = 0; j < h; j++) {
-    for (i = 0; i < w; i++ ) {
-      if (pgm_read_byte(bitmap + j * byteWidth + i / 8) & (128 >> (i & 7)))
-           drawPixel(x + i, y + j, fgcolor);
-      else drawPixel(x + i, y + j, bgcolor);
-    }
-  }
-
-              // Does nothing if Sprite class uses this function
+void NICE_GFX::drawBitmap(int16_t x, int16_t y, const uint8_t *bits, int16_t w, int16_t h,
+                          uint16_t ink) {
+  WriteScope scope(*this);
+  monoShape(ShapeSink(*this, ink), x, y, bits, w, h, false, nullptr);
 }
 
-/***************************************************************************************
-** Function name:           drawXBitmap
-** Description:             Draw an image stored in an XBM array onto the TFT
-***************************************************************************************/
-void NICE_GFX::drawXBitmap(int16_t x, int16_t y, const uint8_t *bitmap, int16_t w, int16_t h, uint16_t color)
-{
-  WriteScope write(*this);
-
-  int32_t i, j, byteWidth = (w + 7) / 8;
-
-  for (j = 0; j < h; j++) {
-    for (i = 0; i < w; i++ ) {
-      if (pgm_read_byte(bitmap + j * byteWidth + i / 8) & (1 << (i & 7))) {
-        drawPixel(x + i, y + j, color);
-      }
-    }
-  }
-
-              // Does nothing if Sprite class uses this function
+void NICE_GFX::drawBitmap(int16_t x, int16_t y, const uint8_t *bits, int16_t w, int16_t h,
+                          uint16_t ink, uint16_t paper) {
+  WriteScope scope(*this);
+  monoShape(ShapeSink(*this, ink), x, y, bits, w, h, false, &paper);
 }
 
+void NICE_GFX::drawXBitmap(int16_t x, int16_t y, const uint8_t *bits, int16_t w, int16_t h,
+                           uint16_t ink) {
+  WriteScope scope(*this);
+  monoShape(ShapeSink(*this, ink), x, y, bits, w, h, true, nullptr);
+}
 
-/***************************************************************************************
-** Function name:           drawXBitmap
-** Description:             Draw an XBM image with foreground and background colors
-***************************************************************************************/
-void NICE_GFX::drawXBitmap(int16_t x, int16_t y, const uint8_t *bitmap, int16_t w, int16_t h, uint16_t color, uint16_t bgcolor)
-{
-  WriteScope write(*this);
-
-  int32_t i, j, byteWidth = (w + 7) / 8;
-
-  for (j = 0; j < h; j++) {
-    for (i = 0; i < w; i++ ) {
-      if (pgm_read_byte(bitmap + j * byteWidth + i / 8) & (1 << (i & 7)))
-           drawPixel(x + i, y + j,   color);
-      else drawPixel(x + i, y + j, bgcolor);
-    }
-  }
-
-              // Does nothing if Sprite class uses this function
+void NICE_GFX::drawXBitmap(int16_t x, int16_t y, const uint8_t *bits, int16_t w, int16_t h,
+                           uint16_t ink, uint16_t paper) {
+  WriteScope scope(*this);
+  monoShape(ShapeSink(*this, ink), x, y, bits, w, h, true, &paper);
 }
 
 

@@ -6,7 +6,7 @@
 #define NICE_GFX_S31_PIE_TEXT_BLEND 0
 #endif
 #if NICE_GFX_S31_PIE_TEXT_BLEND
-#include "../../Platform/ESP32/Rgb565TextSpan.h"
+#include "../../Platform/ESP32/Acceleration/Rgb565TextSpan.h"
 #endif
 #ifndef NICE_GFX_UI_TEXT_MASK_NATIVE_LUT
 #define NICE_GFX_UI_TEXT_MASK_NATIVE_LUT 0

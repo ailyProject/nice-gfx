@@ -42,8 +42,8 @@ inline nice_gfx::RgbConfig displayConfig() {using namespace nice_gfx;
     c.frameAtomic = true;
     // Core 0 services RGB bounce DMA while Arduino's UI runs on Core 1.
     c.interruptCore = 0;
-    c.rgb.pclk_gpio_num = 9; c.rgb.hsync_gpio_num = 46;
-    c.rgb.vsync_gpio_num = 3; c.rgb.de_gpio_num = 17;
+    c.rgb.pclk_gpio_num = GPIO_NUM_9; c.rgb.hsync_gpio_num = GPIO_NUM_46;
+    c.rgb.vsync_gpio_num = GPIO_NUM_3; c.rgb.de_gpio_num = GPIO_NUM_17;
     const int pins[] = {40,41,42,2,1,21,8,18,45,38,39,10,11,12,13,14};
     for (unsigned i = 0; i < 16; ++i)
       c.rgb.data_gpio_nums[i] = static_cast<decltype(c.rgb.disp_gpio_num)>(pins[i]);

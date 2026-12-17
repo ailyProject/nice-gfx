@@ -1,6 +1,6 @@
 #pragma once
 #include "VideoDisplay.h"
-#include "../Platform/ESP32/Esp32MipiRotation.h"
+#include "../Platform/ESP32/Video/Esp32MipiRotation.h"
 #if defined(CONFIG_IDF_TARGET_ESP32P4) && SOC_MIPI_DSI_SUPPORTED && SOC_PPA_SUPPORTED
 namespace nice_gfx { namespace detail {
 template<uint16_t Width,uint16_t Height,uint8_t Rotation>

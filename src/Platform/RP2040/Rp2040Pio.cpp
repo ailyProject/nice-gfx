@@ -235,10 +235,26 @@ Status Rp2040Pio::begin() {
   Status status=Rp2040PioPort::begin(); if (status!=Status::Ok) return status;
   channel_=dma_claim_unused_channel(false);
   if (channel_<0) { Rp2040PioPort::end(); return Status::Busy; }
-  status=allocateDmaBuffers();
+  status=allocateDmaBuffers(ChunkBytes);
+  if (status==Status::Ok) status=setPixelFormat(format_);
   if (status!=Status::Ok) { end(); return status; }
-  if (width_==16) { expanded_=new(std::nothrow) uint16_t[1536]; if (!expanded_) { end(); return Status::NoMemory; } }
   return Status::Ok;
+}
+Status Rp2040Pio::setPixelFormat(PixelFormat format) {
+  const Status pending=wait();
+  if (pending!=Status::Ok) return pending;
+  // A 16-bit port expands each byte of RGB666/888 into a separate bus word.
+  // Reserve before changing the encoder so an allocation failure keeps RGB565 usable.
+  if (begun_ && width_==16 && (format==PixelFormat::RGB666 || format==PixelFormat::RGB888) && !expanded_) {
+    expanded_=new(std::nothrow) uint16_t[ChunkBytes];
+    if (!expanded_) return Status::NoMemory;
+  }
+  const Status status=Rp2040PioPort::setPixelFormat(format);
+  if (status==Status::Ok && format==PixelFormat::RGB565) {
+    delete[] expanded_;
+    expanded_=nullptr;
+  }
+  return status;
 }
 void Rp2040Pio::end() {
   releaseDmaBuffers();
@@ -254,7 +270,7 @@ Status Rp2040Pio::dmaWrite(const uint8_t *data,size_t bytes) {
     channel_config_set_transfer_data_size(&config,DMA_SIZE_16);
     if (format_==PixelFormat::RGB565) { count=bytes/2; channel_config_set_bswap(&config,true); }
     else {
-      if (bytes>1536) return Status::InvalidArgument;
+      if (!expanded_ || bytes>ChunkBytes) return Status::InvalidArgument;
       for(size_t i=0;i<bytes;++i) expanded_[i]=data[i]; source=expanded_;
     }
   } else channel_config_set_transfer_data_size(&config,DMA_SIZE_8);

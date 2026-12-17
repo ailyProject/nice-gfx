@@ -5,7 +5,7 @@
 ## 接线与运行
 
 1. 断电后，将反向线序排线从主板的 **MIPI DSI** 接到屏幕转接板。主板 J1 的 GPIO27、GPIO26 分别接转接板 J6 的 **RST_LCD**、**PWM**。给转接板接 USB 供电，或按官方手册接 5V 和 GND。触摸通过排线上的 I²C 连接，SDA 为 GPIO7，SCL 为 GPIO8。[乐鑫开发板接线图](https://docs.espressif.com/projects/esp-dev-kits/zh_CN/latest/esp32p4/esp32-p4x-c5-function-ev-board/user_guide.html)
-2. 在 Arduino IDE 中打开 `NICE_GFX → espressif → P4XC5_Display`。本次使用 **Arduino-ESP32 3.3.12**，选择 **ESP32P4 Dev Module**、**v3.00 or newer**（ESP32P4X，实测修订 v3.2）、PSRAM Enabled、16 MB Flash、80 MHz。通过主板 **USB Serial/JTAG** 上传时选择 Hardware CDC and JTAG，启用 USB CDC On Boot。
+2. 在 Arduino IDE 中打开 `NICE_GFX → espressif → P4XC5_Display`。当前库要求 **Arduino-ESP32 4.0.0** 和 **ESP-IDF 6.1.1** 或更高版本。选择 **ESP32P4 Dev Module**、**v3.00 or newer**（ESP32P4X，实测修订 v3.2）、PSRAM Enabled、16 MB Flash、80 MHz。通过主板 **USB Serial/JTAG** 上传时选择 Hardware CDC and JTAG，启用 USB CDC On Boot。
 3. 打开 115200 波特率串口。启动时输出屏幕初始化状态、PSRAM 容量及 GT911 探测结果。观察色带从左到右依次为红、绿、蓝、青、品红、黄、白、黑。点击屏幕时会在触点绘制圆圈，并输出坐标。发送 `r` 可重测。
 
 若串口显示 `GT911 init_status=0`，同时出现 `link_timeouts=1`、扫描为 0 或屏幕全黑，先确认 LCD 转接板的 5 V 电源。触摸芯片可从排线取得 3.3 V，而液晶偏压和背光需要转接板的 5 V。断电核对 RST_LCD、PWM 及排线后，给转接板供电，再复位主板让面板重新执行初始化。[屏幕转接板原理图](https://dl.espressif.com/dl/schematics/esp32-p4-function-ev-board-lcd-subboard-schematics.pdf)

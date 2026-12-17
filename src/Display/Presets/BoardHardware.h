@@ -26,7 +26,7 @@ struct RgbDiagnosticsStorage {
 #endif
 #if defined(CONFIG_IDF_TARGET_ESP32P4) && SOC_MIPI_DSI_SUPPORTED
 #include "../../Drivers/Touch/GT911.h"
-#include "../../Platform/ESP32/BoardI2c.h"
+#include "../../Platform/ESP32/Bus/BoardI2c.h"
 namespace nice_gfx { namespace detail {
 inline void configureP4xScanout(MipiConfig &c) {
   c.frameAtomic = MipiConfig::supportsFrameAtomic();

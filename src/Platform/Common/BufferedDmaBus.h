@@ -32,7 +32,15 @@ template<class Base> class BufferedDmaBus : public Base {
     if (!buffer_) return Status::NoMemory;
     bufferBytes_=bytes; dmaAvailable_=true; result_=Status::Ok; return Status::Ok;
   }
-  void releaseDmaBuffers() { wait(); delete[] buffer_; buffer_=nullptr; dmaAvailable_=false; }
+  void releaseDmaBuffers() {
+    wait(); // A terminal dmaPoll has drained the last job and closed the transaction.
+    delete[] buffer_;
+    buffer_=nullptr;
+    bufferBytes_=0;
+    dmaAvailable_=false;
+    // A subsequent begin() can use synchronous SPI without allocating DMA.
+    result_=Status::Ok;
+  }
   Status start(uint16_t c,uint8_t bits,bool reading) override {
     Status s=wait(); return s==Status::Ok ? Base::start(c,bits,reading) : s;
   }
@@ -85,9 +93,11 @@ template<class Base> class BufferedDmaBus : public Base {
     Status s=start(command,bits,false); if (s!=Status::Ok) return s;
     open_=true; const size_t bpp=wirePixelBytes(this->format_);
     encodePixels(buffer_,reinterpret_cast<const uint8_t *>(&color),1,PixelOrder::Native,this->format_);
-    for (size_t i=bpp; i<bufferBytes_; i+=bpp) memcpy(buffer_+i,buffer_,bpp);
+    const size_t capacity=bufferBytes_/bpp;
+    const size_t buffered=count<capacity ? count : capacity;
+    for (size_t i=bpp; i<buffered*bpp; i+=bpp) memcpy(buffer_+i,buffer_,bpp);
     while (count && s==Status::Ok) {
-      size_t n=count < bufferBytes_/bpp ? count : bufferBytes_/bpp;
+      size_t n=count < capacity ? count : capacity;
       s=dmaWrite(buffer_,n*bpp); if (s==Status::Ok) s=drainChunk(); count-=n;
     }
     Base::finish(); open_=false; return result_=s;

@@ -1,6 +1,6 @@
 # ST7701 / GT911 / TCA9554 接线示例
 
-在 Arduino IDE 中选择 ESP32-S3、16 MB Flash 和 OPI PSRAM，使用 Arduino-ESP32 3.2 或更高版本。复制示例时保留整个 `Waveshare4B` 目录。
+在 Arduino IDE 中选择 ESP32-S3、16 MB Flash 和 OPI PSRAM。使用 Arduino-ESP32 4.0.0 或更高版本，配套的 ESP-IDF 至少为 6.1.1。复制示例时保留整个 `Waveshare4B` 目录。
 
 - [Hardware.h](Hardware.h) 定义板级接线、上电复位时序和 RGB 配置。
 - [TCA9554.h](TCA9554.h) 是本示例自带的 GPIO 扩展器驱动。它通过 [I2cWire](../../../src/Platform/Arduino/I2cWire.h) 访问扩展器，用三个扩展引脚发送 ST7701 的 9 位命令。

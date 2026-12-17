@@ -21,7 +21,7 @@
 #endif
 #if NICE_GFX_SDK_JPEG_UNINITIALIZED_OUTPUT
 #include <esp_private/esp_cache_private.h>
-#include "../../Platform/ESP32/FlashEncryption.h"
+#include "../../Platform/ESP32/Memory/FlashEncryption.h"
 #define NICE_GFX_UI_PJPG_UNINITIALIZED_OUTPUT 1
 #endif
 // Limit borrowed Flash input to the S31 driver/API revision validated by the

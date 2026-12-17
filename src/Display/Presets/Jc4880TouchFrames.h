@@ -3,7 +3,7 @@
 #include "../../Drivers/Touch/TouchFrameQueue.h"
 #include "../../Drivers/Touch/ViewportTouch.h"
 #include "BoardDefaults.h"
-#include "../../Platform/ESP32/TouchPolling.h"
+#include "../../Platform/ESP32/Input/TouchPolling.h"
 
 namespace nice_gfx {
 using Jc4880LandscapeViewport=DisplayViewport<800,480,480,800,true>;

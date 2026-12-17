@@ -1,214 +1,150 @@
-/***************************************************************************************
-** Function name:           push rectangle
-** Description:             push 565 pixel colours into a defined area
-***************************************************************************************/
-void NICE_GFX::pushRect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t *data)
-{
-  bool swap = _swapBytes; _swapBytes = false;
-  pushImage(x, y, w, h, data);
-  _swapBytes = swap;
-}
-
-
-/***************************************************************************************
-** Function name:           pushImage
-** Description:             plot 16-bit colour sprite or image onto TFT
-***************************************************************************************/
-void NICE_GFX::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t *data)
-{
-  if (!_panel || !data) { _runtimeStatus=nice_gfx::Status::InvalidArgument; return; }
-  PI_CLIP;
-  const auto order=_swapBytes?nice_gfx::PixelOrder::Native:nice_gfx::PixelOrder::Wire;
-  const uint16_t *source = data + size_t(dy)*w + dx;
-#if defined(CONFIG_IDF_TARGET_ESP32S31)
-  if (x == 0 && y == 0 && dw == _width && dh == _height && dw == w && _panel->supportsFrameBlit())
-    source = flashImageCache_.resolve(source, size_t(dw)*dh);
-#endif
-  _runtimeStatus=_panel->flush(x,y,nice_gfx::PixelView(source,dw,dh,w,order),false);
-}
-
-/***************************************************************************************
-** Function name:           pushImage
-** Description:             plot 16-bit sprite or image with 1 colour being transparent
-***************************************************************************************/
-void NICE_GFX::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t *data, uint16_t transp)
-{
-  if (!_panel || !data) { _runtimeStatus=nice_gfx::Status::InvalidArgument; return; }
-  PI_CLIP;
-  if(!_swapBytes)transp=uint16_t(transp>>8|transp<<8);
-  const auto order=_swapBytes?nice_gfx::PixelOrder::Native:nice_gfx::PixelOrder::Wire;
-  _runtimeStatus=nice_gfx::rasterRuns(clipped,
-    [&](int32_t sx,int32_t sy) { return data[size_t(sy)*w+sx]!=transp; },
-    [&](int32_t tx,int32_t ty,int32_t sx,int32_t sy,int32_t count) {
-      return _panel->flush(tx,ty,nice_gfx::PixelView(data+size_t(sy)*w+sx,count,1,0,order),false);
-    });
-}
-
-
-/***************************************************************************************
-** Function name:           pushImage - for FLASH (PROGMEM) stored images
-** Description:             plot 16-bit image
-***************************************************************************************/
-void NICE_GFX::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t *data)
-{
+// A clipped image keeps the original source pitch. Only opaque RGB565 can
+// be passed straight through as a single rectangular view. Masks and color
+// keys share the same run walker and never modify the caller's buffer.
+void NICE_GFX::submitRgb(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t *pixels,
+                         bool native, bool flash, int32_t key, const uint8_t *mask) {
+  using namespace nice_gfx;
+  if (!_panel || !pixels) { _runtimeStatus = Status::InvalidArgument; return; }
+  ClippedRect view;
+  if (_vpOoB || !clipRect(x, y, w, h, _xDatum, _yDatum, _vpX, _vpY, _vpW, _vpH, view)) return;
+  if (uint64_t(w) * h > SIZE_MAX / 2) { _runtimeStatus = Status::InvalidArgument; return; }
+  const PixelOrder order = native ? PixelOrder::Native : PixelOrder::Wire;
+  const auto at = [&](int32_t sx, int32_t sy) { return pixels + size_t(sy) * w + sx; };
 #if !defined(__AVR__) && !defined(ESP8266)
-  pushImage(x,y,w,h,const_cast<uint16_t*>(data)); // RAM and flash are memory-mapped; source remains immutable.
-#else
-  if (!_panel || !data) { _runtimeStatus=nice_gfx::Status::InvalidArgument; return; }
-  PI_CLIP;
-  _runtimeStatus=_panel->window(x,y,x+dw-1,y+dh-1);
-  uint16_t buffer[nice_gfx::pixelBufferPixels];
-  const auto order=_swapBytes?nice_gfx::PixelOrder::Native:nice_gfx::PixelOrder::Wire;
-  for(int32_t row=0;row<dh && _runtimeStatus==nice_gfx::Status::Ok;++row)
-    for(int32_t col=0;col<dw && _runtimeStatus==nice_gfx::Status::Ok;col+=nice_gfx::pixelBufferPixels) {
-      const int32_t n=dw-col<int32_t(nice_gfx::pixelBufferPixels)?dw-col:int32_t(nice_gfx::pixelBufferPixels);
-      for(int32_t i=0;i<n;++i)buffer[i]=pgm_read_word(data+size_t(dy+row)*w+dx+col+i);
-      _runtimeStatus=_panel->pixels(nice_gfx::PixelView(buffer,n,1,0,order));
+  // Flash and RAM share an address space on these targets.
+  flash = false;
+#endif
+  const auto send = [&](int32_t tx, int32_t ty, int32_t sx, int32_t sy,
+                        int32_t width, int32_t height) -> Status {
+    const uint16_t *source = at(sx, sy);
+#if defined(__AVR__) || defined(ESP8266)
+    if (flash) {
+      Status status = _panel->window(tx, ty, tx + width - 1, ty + height - 1);
+      uint16_t chunk[pixelBufferPixels];
+      for (int32_t row = 0; row < height && status == Status::Ok; ++row) {
+        for (int32_t col = 0; col < width && status == Status::Ok; ) {
+          const int32_t n = std::min<int32_t>(width - col, pixelBufferPixels);
+          for (int32_t i = 0; i < n; ++i)
+            chunk[i] = pgm_read_word(source + size_t(row) * w + col + i);
+          status = _panel->pixels(PixelView(chunk, n, 1, 0, order));
+          col += n;
+        }
+      }
+      return status;
     }
 #endif
-}
-
-/***************************************************************************************
-** Function name:           pushImage - for FLASH (PROGMEM) stored images
-** Description:             plot 16-bit image with 1 colour being transparent
-***************************************************************************************/
-void NICE_GFX::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t *data, uint16_t transp)
-{
-#if !defined(__AVR__) && !defined(ESP8266)
-  pushImage(x,y,w,h,const_cast<uint16_t*>(data),transp);
-#else
-  if (!_panel || !data) { _runtimeStatus=nice_gfx::Status::InvalidArgument; return; }
-  PI_CLIP;
-  if(!_swapBytes)transp=uint16_t(transp>>8|transp<<8);
-  const auto order=_swapBytes?nice_gfx::PixelOrder::Native:nice_gfx::PixelOrder::Wire;
-  _runtimeStatus=nice_gfx::rasterRuns(clipped,
-    [&](int32_t sx,int32_t sy){return pgm_read_word(data+size_t(sy)*w+sx)!=transp;},
-    [&](int32_t tx,int32_t ty,int32_t sx,int32_t sy,int32_t count){
-      auto s=_panel->window(tx,ty,tx+count-1,ty);
-      uint16_t buffer[nice_gfx::pixelBufferPixels];
-      for(int32_t col=0;col<count && s==nice_gfx::Status::Ok;col+=nice_gfx::pixelBufferPixels) {
-        const int32_t n=count-col<int32_t(nice_gfx::pixelBufferPixels)?count-col:int32_t(nice_gfx::pixelBufferPixels);
-        for(int32_t i=0;i<n;++i)buffer[i]=pgm_read_word(data+size_t(sy)*w+sx+col+i);
-        s=_panel->pixels(nice_gfx::PixelView(buffer,n,1,0,order));
-      }
-      return s;
-    });
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+    if (!tx && !ty && width == _width && height == _height && width == w && _panel->supportsFrameBlit())
+      source = flashImageCache_.resolve(source, size_t(width) * height);
 #endif
-}
-
-/***************************************************************************************
-** Function name:           pushImage
-** Description:             plot 8-bit or 4-bit or 1 bit image or sprite using a line buffer
-***************************************************************************************/
-void NICE_GFX::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const uint8_t *data, bool bpp8,  uint16_t *cmap)
-{
-  if (!_panel || !data) { _runtimeStatus=nice_gfx::Status::InvalidArgument; return; }
-  PI_CLIP;
-  _runtimeStatus=_panel->window(x,y,x+dw-1,y+dh-1);
-  if(_runtimeStatus!=nice_gfx::Status::Ok)return;
-  const auto read=[&](size_t i)->uint8_t { return pgm_read_byte(data+i); };
-  const auto send=[&](int32_t,int32_t,const uint16_t *p,size_t n) { return _panel->pixels(nice_gfx::PixelView(p,n)); };
-  if(bpp8) _runtimeStatus=nice_gfx::rasterIndexed<8,true>(w,clipped,read,cmap,bitmap_fg,bitmap_bg,-1,send);
-  else if(cmap) _runtimeStatus=nice_gfx::rasterIndexed<4,true>(w,clipped,read,cmap,bitmap_fg,bitmap_bg,-1,send);
-  else _runtimeStatus=nice_gfx::rasterIndexed<1,true>(w,clipped,read,cmap,bitmap_fg,bitmap_bg,-1,send);
-}
-
-
-/***************************************************************************************
-** Function name:           pushImage
-** Description:             plot 8-bit or 4-bit or 1 bit image or sprite using a line buffer
-***************************************************************************************/
-void NICE_GFX::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, uint8_t *data, bool bpp8,  uint16_t *cmap)
-{
-  if (!_panel || !data) { _runtimeStatus=nice_gfx::Status::InvalidArgument; return; }
-  PI_CLIP;
-  _runtimeStatus=_panel->window(x,y,x+dw-1,y+dh-1);
-  if(_runtimeStatus!=nice_gfx::Status::Ok)return;
-  const auto read=[&](size_t i)->uint8_t { return data[i]; };
-  const auto send=[&](int32_t,int32_t,const uint16_t *p,size_t n) { return _panel->pixels(nice_gfx::PixelView(p,n)); };
-  if(bpp8) _runtimeStatus=nice_gfx::rasterIndexed<8,true>(w,clipped,read,cmap,bitmap_fg,bitmap_bg,-1,send);
-  else if(cmap) _runtimeStatus=nice_gfx::rasterIndexed<4,true>(w,clipped,read,cmap,bitmap_fg,bitmap_bg,-1,send);
-  else _runtimeStatus=nice_gfx::rasterIndexed<1,true>(w,clipped,read,cmap,bitmap_fg,bitmap_bg,-1,send);
-}
-
-
-/***************************************************************************************
-** Function name:           pushImage
-** Description:             plot 8 or 4 or 1 bit image or sprite with a transparent colour
-***************************************************************************************/
-void NICE_GFX::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, uint8_t *data, uint8_t transp, bool bpp8, uint16_t *cmap)
-{
-  if (!_panel || !data) { _runtimeStatus=nice_gfx::Status::InvalidArgument; return; }
-  PI_CLIP;
-  const auto read=[&](size_t i)->uint8_t{return data[i];};
-  const auto send=[&](int32_t tx,int32_t ty,const uint16_t *p,size_t n) {
-    return _panel->flush(tx,ty,nice_gfx::PixelView(p,n),false);
+    return _panel->flush(tx, ty, PixelView(source, width, height, w, order), false);
   };
-  if(bpp8) _runtimeStatus=nice_gfx::rasterIndexed<8>(w,clipped,read,cmap,bitmap_fg,bitmap_bg,transp,send);
-  else if(cmap) _runtimeStatus=nice_gfx::rasterIndexed<4>(w,clipped,read,cmap,bitmap_fg,bitmap_bg,transp,send);
-  else _runtimeStatus=nice_gfx::rasterIndexed<1>(w,clipped,read,cmap,bitmap_fg,bitmap_bg,0,send);
+  if (!mask && key < 0) {
+    _runtimeStatus = send(view.x, view.y, view.sourceX, view.sourceY, view.width, view.height);
+    return;
+  }
+  const size_t pitch = (size_t(w) + 7) / 8;
+  const uint16_t skip = native ? uint16_t(key) : wireWord(uint16_t(key));
+  _runtimeStatus = rasterRuns(view, [&](int32_t sx, int32_t sy) {
+    if (mask) return (mask[size_t(sy) * pitch + sx / 8] & (0x80 >> (sx & 7))) != 0;
+    const uint16_t *p = at(sx, sy);
+    return (flash ? pgm_read_word(p) : *p) != skip;
+  }, [&](int32_t tx, int32_t ty, int32_t sx, int32_t sy, int32_t n) {
+    return send(tx, ty, sx, sy, n, 1);
+  });
 }
 
-/***************************************************************************************
-** Function name:           pushMaskedImage
-** Description:             Render a 16-bit colour image to TFT with a 1bpp mask
-***************************************************************************************/
-// Can be used with a 16bpp sprite and a 1bpp sprite for the mask
-void NICE_GFX::pushMaskedImage(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t *img, uint8_t *mask)
-{
-  if (!_panel || !img || !mask) { _runtimeStatus=nice_gfx::Status::InvalidArgument; return; }
-  PI_CLIP;
-  const size_t stride=(size_t(w)+7)/8;
-  const auto order=_swapBytes?nice_gfx::PixelOrder::Native:nice_gfx::PixelOrder::Wire;
-  _runtimeStatus=nice_gfx::rasterRuns(clipped,
-    [&](int32_t sx,int32_t sy) { return (mask[size_t(sy)*stride+size_t(sx)/8] & (0x80>>(sx&7)))!=0; },
-    [&](int32_t tx,int32_t ty,int32_t sx,int32_t sy,int32_t count) {
-      return _panel->flush(tx,ty,nice_gfx::PixelView(img+size_t(sy)*w+sx,count,1,0,order),false);
-    });
+void NICE_GFX::pushRect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t *data) {
+  submitRgb(x, y, w, h, data, false, false);
 }
 
-
-/***************************************************************************************
-** Function name:           setSwapBytes
-** Description:             Used by 16-bit pushImage() to swap byte order in colours
-***************************************************************************************/
-void NICE_GFX::setSwapBytes(bool swap)
-{
-  _swapBytes = swap;
+void NICE_GFX::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t *data) {
+  submitRgb(x, y, w, h, data, _swapBytes, false);
 }
 
-
-/***************************************************************************************
-** Function name:           getSwapBytes
-** Description:             Return the swap byte order for colours
-***************************************************************************************/
-bool NICE_GFX::getSwapBytes(void)
-{
-  return _swapBytes;
+void NICE_GFX::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t *data, uint16_t key) {
+  submitRgb(x, y, w, h, data, _swapBytes, false, key);
 }
 
+void NICE_GFX::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t *data) {
+  submitRgb(x, y, w, h, data, _swapBytes, true);
+}
 
-/***************************************************************************************
-** Function name:           read rectangle (for SPI Interface II i.e. IM [3:0] = "1101")
-** Description:             Read RGB pixel colours from a defined area
-***************************************************************************************/
-// If w and h are 1, then 1 pixel is read, *data array size must be 3 bytes per pixel
-void  NICE_GFX::readRectRGB(int32_t x, int32_t y, int32_t w, int32_t h, uint8_t *data)
-{
-  if (!_panel || !data) { _runtimeStatus = nice_gfx::Status::InvalidArgument; return; }
-  PI_CLIP;
-  uint16_t colors[64];
-  for (int32_t row=0; row<dh; ++row) for (int32_t col=0; col<dw; col+=64) {
-    const int32_t count = dw-col < 64 ? dw-col : 64;
-    _runtimeStatus = _panel->readRect(x+col,y+row,count,1,colors);
-    if (_runtimeStatus != nice_gfx::Status::Ok) return;
-    uint8_t *out = data + 3*(size_t(row+dy)*size_t(w)+size_t(col+dx));
-    for(int32_t i=0;i<count;++i) {
-      const uint16_t v=colors[i];
-      *out++=uint8_t((v>>8)&0xF8)|uint8_t(v>>13);
-      *out++=uint8_t((v>>3)&0xFC)|uint8_t((v>>9)&3);
-      *out++=uint8_t((v<<3)&0xF8)|uint8_t((v>>2)&7);
+void NICE_GFX::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t *data, uint16_t key) {
+  submitRgb(x, y, w, h, data, _swapBytes, true, key);
+}
+
+void NICE_GFX::pushMaskedImage(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t *data, uint8_t *mask) {
+  if (!mask) { _runtimeStatus = nice_gfx::Status::InvalidArgument; return; }
+  submitRgb(x, y, w, h, data, _swapBytes, false, -1, mask);
+}
+
+// Contiguous output can stream across scanlines in one panel window. With a
+// transparent index, each run has its own destination and may skip pixels.
+void NICE_GFX::submitIndexed(int32_t x, int32_t y, int32_t w, int32_t h, const uint8_t *indices,
+                             bool rgb332, const uint16_t *palette, bool flash, int key) {
+  using namespace nice_gfx;
+  if (!_panel || !indices) { _runtimeStatus = Status::InvalidArgument; return; }
+  ClippedRect view;
+  if (_vpOoB || !clipRect(x, y, w, h, _xDatum, _yDatum, _vpX, _vpY, _vpW, _vpH, view)) return;
+  const unsigned group = rgb332 ? 1 : palette ? 2 : 8;
+  if ((uint64_t(w) + group - 1) / group * h > SIZE_MAX) {
+    _runtimeStatus = Status::InvalidArgument;
+    return;
+  }
+  if (key < 0) {
+    _runtimeStatus = _panel->window(view.x, view.y, view.x + view.width - 1, view.y + view.height - 1);
+    if (_runtimeStatus != Status::Ok) return;
+  } else if (group == 8) key = 0;  // Monochrome transparency always skips background bits.
+  const auto read = [&](size_t offset) -> uint8_t {
+    return flash ? pgm_read_byte(indices + offset) : indices[offset];
+  };
+  const auto send = [&](int32_t tx, int32_t ty, const uint16_t *pixels, size_t n) {
+    const PixelView row(pixels, n);
+    return key < 0 ? _panel->pixels(row) : _panel->flush(tx, ty, row, false);
+  };
+  if (rgb332) _runtimeStatus = rasterIndexed<8,true>(w, view, read, palette, bitmap_fg, bitmap_bg, key, send);
+  else if (palette) _runtimeStatus = rasterIndexed<4,true>(w, view, read, palette, bitmap_fg, bitmap_bg, key, send);
+  else _runtimeStatus = rasterIndexed<1,true>(w, view, read, palette, bitmap_fg, bitmap_bg, key, send);
+}
+
+void NICE_GFX::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, uint8_t *data,
+                         bool rgb332, uint16_t *palette) {
+  submitIndexed(x, y, w, h, data, rgb332, palette, false);
+}
+
+void NICE_GFX::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const uint8_t *data,
+                         bool rgb332, uint16_t *palette) {
+  submitIndexed(x, y, w, h, data, rgb332, palette, true);
+}
+
+void NICE_GFX::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, uint8_t *data,
+                         uint8_t key, bool rgb332, uint16_t *palette) {
+  submitIndexed(x, y, w, h, data, rgb332, palette, false, key);
+}
+
+void NICE_GFX::setSwapBytes(bool enabled) { _swapBytes = enabled; }
+bool NICE_GFX::getSwapBytes() { return _swapBytes; }
+
+void NICE_GFX::readRectRGB(int32_t x, int32_t y, int32_t w, int32_t h, uint8_t *rgb) {
+  using namespace nice_gfx;
+  if (!_panel || !rgb) { _runtimeStatus = Status::InvalidArgument; return; }
+  ClippedRect view;
+  if (_vpOoB || !clipRect(x, y, w, h, _xDatum, _yDatum, _vpX, _vpY, _vpW, _vpH, view)) return;
+  if (uint64_t(w) * h > SIZE_MAX / 3) { _runtimeStatus = Status::InvalidArgument; return; }
+  uint16_t chunk[64];
+  for (int32_t row = 0; row < view.height; ++row) {
+    uint8_t *p = rgb + 3 * (size_t(view.sourceY + row) * w + view.sourceX);
+    for (int32_t col = 0; col < view.width; col += 64) {
+      const int32_t n = std::min<int32_t>(64, view.width - col);
+      _runtimeStatus = _panel->readRect(view.x + col, view.y + row, n, 1, chunk);
+      if (_runtimeStatus != Status::Ok) return;
+      for (int32_t i = 0; i < n; ++i) {
+        const uint32_t color = color16to24(chunk[i]);
+        *p++ = uint8_t(color >> 16);
+        *p++ = uint8_t(color >> 8);
+        *p++ = uint8_t(color);
+      }
     }
   }
 }
-

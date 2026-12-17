@@ -3,6 +3,20 @@
 #include "../Core/Pixel.h"
 
 namespace nice_gfx {
+inline uint16_t wireWord(uint16_t rgb) {
+#if defined(_WIN32) || (defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+  // Some embedded builds disable builtin memcpy, even for two bytes.
+  return uint16_t((rgb >> 8) | (rgb << 8));
+#elif defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+  return rgb;
+#else
+  const uint8_t bytes[] = {uint8_t(rgb >> 8), uint8_t(rgb)};
+  uint16_t word;
+  memcpy(&word, bytes, sizeof(word));
+  return word;
+#endif
+}
+
 inline bool lineBounds(int32_t first,int32_t end,int32_t origin,int32_t &low,int32_t &high) {
   if (end<=first) return false;
   const int32_t last=end-1;
@@ -85,9 +99,9 @@ Status rasterRuns(const ClippedRect &r, Visible visible, Sink sink) {
 }
 
 inline uint16_t rgb332(uint8_t color) {
-  static const uint8_t blue[]={0,11,21,31};
-  return uint16_t(((color&0x1C)>>2 | (color&0xC0)>>3 | (color&0xE0))<<8) |
-         uint16_t((color&0x1C)<<3 | blue[color&3]);
+  const unsigned r = color >> 5, g = (color >> 2) & 7, b = color & 3;
+  // Repeat the high RGB bits, preserving the four legacy blue levels.
+  return uint16_t(((4 * r + r / 2) << 11) | ((9 * g) << 5) | (10 * b + (b != 0)));
 }
 
 // Expand a clipped row segment. Packed input is read once per byte instead of

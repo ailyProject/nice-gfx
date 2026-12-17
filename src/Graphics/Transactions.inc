@@ -1,32 +1,20 @@
-/***************************************************************************************
-** Function name:           beginPanelWrite
-** Description:             Start SPI transaction for writes and select TFT
-***************************************************************************************/
-inline void NICE_GFX::beginPanelWrite(void){
-  if (locked) _runtimeStatus = _panel && _panel->ready() ? _panel->beginWrite() : nice_gfx::Status::NotInitialized;
+// One backend transaction can contain nested drawing scopes. Only its
+// outermost owner finishes queued work and publishes the completion status.
+inline void NICE_GFX::beginPanelWrite() {
+  if (!locked) return;
   locked = false;
-}
-
-// Non-inlined version to permit override
-void NICE_GFX::begin_nin_write(void){
-  beginPanelWrite();
-}
-
-/***************************************************************************************
-** Function name:           endPanelWrite
-** Description:             End transaction for write and deselect TFT
-***************************************************************************************/
-inline void NICE_GFX::endPanelWrite(void){
-  if (!inTransaction) {
-    if (_panel) {
-      const auto status = _panel->finish();
-      if (_runtimeStatus == nice_gfx::Status::Ok) _runtimeStatus = status;
-    }
-    locked = true;
+  if (!_panel || !_panel->ready()) {
+    _runtimeStatus = nice_gfx::Status::NotInitialized;
+    return;
   }
+  _runtimeStatus = _panel->beginWrite();
 }
 
-// Non-inlined version to permit override
-void NICE_GFX::end_nin_write(void){
-  endPanelWrite();
+inline void NICE_GFX::endPanelWrite() {
+  if (locked || inTransaction) return;
+  dmaWait();
+  locked = true;
 }
+
+void NICE_GFX::begin_nin_write() { beginPanelWrite(); }
+void NICE_GFX::end_nin_write() { endPanelWrite(); }

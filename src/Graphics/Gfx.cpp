@@ -1,4 +1,4 @@
-// NICE_GFX graphics implementation. See LICENSE-Bodmer.txt for contributor notices.
+// NICE_GFX graphics implementation. Historical sources are documented in THIRD_PARTY_NOTICES.md.
 
 #include <algorithm>
 
