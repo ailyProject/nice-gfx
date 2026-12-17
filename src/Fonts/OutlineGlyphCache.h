@@ -101,7 +101,7 @@ class OutlineGlyphCache {
     uint8_t *at = buffer + cache.used_;
     memcpy(at, &next, sizeof(next));
     uint8_t *pixels = at + sizeof(next);
-    uint8_t row[48];
+    uint8_t row[detail::outlineRowBytes];
     for (int y = next.top; y < next.top + next.rows; ++y) {
       if (font.outline(font.bitmap, entry, font.width, y, row))
         memcpy(pixels, row + next.xByte, next.pitch);

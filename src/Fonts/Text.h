@@ -140,6 +140,22 @@ void textCoverageRuns(const TextGlyph &glyph, uint16_t width, uint16_t height,
 }
 
 namespace detail {
+// A4 values are areas. Split the local slope symmetrically between four
+// samples so resolving a 2x2 tile restores the original stroke coverage.
+template <typename Sample>
+inline uint8_t doubleGrayCoverage(uint16_t x, uint16_t y, const Sample &sample) {
+  const int32_t sx = x / 2, sy = y / 2;
+  const int center = sample(sx, sy);
+  if (center == 0 || center == 15) return uint8_t(center);
+
+  const int dx = int(sample(sx + 1, sy)) - sample(sx - 1, sy);
+  const int dy = int(sample(sx, sy + 1)) - sample(sx, sy - 1);
+  const int delta = (((x & 1) ? dx : -dx) + ((y & 1) ? dy : -dy)) / 4;
+  const int limit = center < 8 ? center : 15 - center;
+
+  return uint8_t(center + (delta < -limit ? -limit : delta > limit ? limit : delta));
+}
+
 // Native coverage masks are packed high-nibble first. Decode each visible
 // source byte once, retaining row gaps for ROI clips and cross-row full runs.
 template <typename Read, typename Emit>
@@ -288,7 +304,7 @@ void textBinaryEnlargedRuns(const TextGlyph &glyph, uint16_t width, uint16_t hei
 
 // Reconstruct a glyph at its final output resolution. Binary masks use EPX
 // corner coverage, preserving isolated pixels and straight one-pixel stems.
-// Native coverage masks retain their samples; resizing uses bilinear coverage.
+// Preserve native coverage at 1x and 2x. Other sizes use bilinear coverage.
 // The optional nearest dimensions retain the established fallback-then-scale
 // layout when antialiasing is disabled or the source is a binary mask.
 template <typename Read, typename Emit>
@@ -341,12 +357,14 @@ void textRasterRuns(const TextGlyph &glyph, uint16_t width, uint16_t height,
     return gray ? uint8_t((cachedByte >> ((sx & 1) ? 0 : 4)) & 15) :
                   uint8_t((cachedByte & (0x80U >> (sx & 7))) ? 15 : 0);
   };
+  const bool doubleGray = width == 2u * glyph.width && height == 2u * glyph.height;
+
   // Bounded grayscale reconstruction keeps exactly the rational center taps
   // and rounding below. Quotient/remainder stepping avoids per-pixel coordinate
   // division and lookup arrays, including for a cropped raster's first sample.
   // Four coverage taps fit in 15*dx*dy <= 3932160, so the final interpolation
   // needs only a native 32-bit division even on 32-bit embedded targets.
-  if(antialias&&gray&&(width!=glyph.width||height!=glyph.height)&&
+  if(antialias&&gray&&!doubleGray&&(width!=glyph.width||height!=glyph.height)&&
      width<=256&&height<=256&&glyph.width<=256&&glyph.height<=256){
     const int32_t dx=int32_t(width)*2,dy=int32_t(height)*2;
     const uint32_t den=uint32_t(dx)*dy;
@@ -413,6 +431,8 @@ void textRasterRuns(const TextGlyph &glyph, uint16_t width, uint16_t height,
       return uint8_t((sum + 2) / 4);
     }
     if (width == glyph.width && height == glyph.height) return source(x, y);
+    if (doubleGray) return detail::doubleGrayCoverage(x, y, source);
+
     // Rational center coordinates avoid floating-point differences between
     // the browser preview and MCU. Taps beyond the glyph cell are transparent.
     const int64_t dx = int64_t(width) * 2, dy = int64_t(height) * 2;

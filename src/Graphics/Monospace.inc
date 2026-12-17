@@ -31,13 +31,17 @@ const MonoFont *monoFallback(const MonoFont &font, uint16_t codepoint) {
   return font.fallback && !monoGlyphExact(font, codepoint) &&
     monoGlyphExact(*font.fallback, codepoint) ? font.fallback : nullptr;
 }
-uint8_t monoAdvance(const MonoFont &font, uint16_t codepoint) {
+uint8_t monoAdvance(const MonoFont &font, uint16_t codepoint, uint8_t scale) {
   if (codepoint < 32 || codepoint == 127) return 0;
-  if (font.outline) {
-    const uint8_t *entry = monoGlyph(font, codepoint);
-    return entry ? outlineAdvance(font.bitmap, entry, font.width) : 0;
+  const MonoFont *fallback = monoFallback(font, codepoint);
+  if (fallback && !fallback->outline) return font.height;
+
+  const MonoFont &face = fallback ? *fallback : font;
+  if (face.outline) {
+    const uint8_t *entry = monoGlyph(face, codepoint);
+    return entry ? outlineAdvance(face.bitmap, entry, face.width, scale) : 0;
   }
-  if(monoFallback(font,codepoint))return font.height;
+
   if(font.asciiMetrics&&codepoint<=126)return pgm_read_byte(&font.asciiMetrics[codepoint-32].advance);
   if (font.advances) {
     const uint8_t *glyph = monoGlyph(font, codepoint);
@@ -64,7 +68,7 @@ uint8_t monoTextInkTop(const MonoFont &font, const char *text, int32_t width, ui
   for (const auto *at = reinterpret_cast<const uint8_t *>(text); *at; ++at) {
     if (*at < 32 || *at > 126) return 0;
 
-    advance += monoAdvance(font, *at) * scale;
+    advance += monoAdvance(font, *at, scale) * scale;
 
     if (advance > width) return 0;
 

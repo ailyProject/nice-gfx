@@ -38,13 +38,16 @@ bool textDamage(const Style &style, Rect box, const char *before, const char *af
   while (i < oldSize && j < newSize) {
     const uint16_t a = nextCode(before, i, oldSize), b = nextCode(after, j, newSize);
     if (a < 32 || a == 127 || b < 32 || b == 127) return false;
+    // A fallback uses a different path pool and coordinate system.
+    if (font.fallback && (a > 126 || b > 126)) return false;
+
     const uint8_t *prior = nice_gfx::detail::monoGlyph(font, a);
     if (!prior) return false;
-    const int advance = nice_gfx::detail::outlineAdvance(font.bitmap, prior, px);
+    const int advance = nice_gfx::detail::outlineAdvance(font.bitmap, prior, px, scale);
 
     if (a != b) {
       const uint8_t *next = nice_gfx::detail::monoGlyph(font, b);
-      if (!next || advance != nice_gfx::detail::outlineAdvance(font.bitmap, next, px)) return false;
+      if (!next || advance != nice_gfx::detail::outlineAdvance(font.bitmap, next, px, scale)) return false;
       include(prior);
       include(next);
     }

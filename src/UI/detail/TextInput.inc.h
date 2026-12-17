@@ -599,7 +599,7 @@
   }
 
   static int32_t inputGlyphAdvance(const Style &style,uint16_t code,bool compact=false) {
-    if(!style.font)return 0;int32_t advance=nice_gfx::detail::monoAdvance(*style.font,code);
+    if(!style.font)return 0;int32_t advance=nice_gfx::detail::monoAdvance(*style.font,code,style.fontSize);
 
     // Draft text uses half-width Latin cells. Uni16 Latin ink is centered in
     // its square glyph, so inputDrawLine recenters it without scaling pixels.
@@ -742,7 +742,7 @@
     if(center)px+=std::max<int32_t>(0,(r.width-inputLineWidth(text,style,0,text.size(),compact))/2);
     auto caret=[&](){if(compact)canvas.fillRect(px,py,std::max<int32_t>(1,style.fontSize),h,style.fillColor);else canvas.drawFastVLine(px,py,h,style.fillColor);};
 
-    const size_t end=text.size();for(size_t i=start;i<end&&px<r.x+r.width;){if(i==cursor)caret();uint16_t cp=nextCode(text.c_str(),i,end);if(masked)cp='*';const int32_t advance=inputGlyphAdvance(style,cp,compact),offset=compact&&cp>=32&&cp<=126?(nice_gfx::detail::monoAdvance(*style.font,cp)*style.fontSize-advance)/2:0;if(compact&&px+advance>r.x+r.width)break;
+    const size_t end=text.size();for(size_t i=start;i<end&&px<r.x+r.width;){if(i==cursor)caret();uint16_t cp=nextCode(text.c_str(),i,end);if(masked)cp='*';const int32_t advance=inputGlyphAdvance(style,cp,compact),offset=compact&&cp>=32&&cp<=126?(nice_gfx::detail::monoAdvance(*style.font,cp,style.fontSize)*style.fontSize-advance)/2:0;if(compact&&px+advance>r.x+r.width)break;
       const bool clipCell=cellViewport&&inputGlyphFitsCell(style,cp,advance,offset);
 
       if(clipCell){const Rect cell=intersect(*cellViewport,{px,cellViewport->y,advance,cellViewport->height});canvas.setViewport(cell.x,cell.y,cell.width,cell.height,false);}

@@ -36,7 +36,7 @@ int menuTextNode(int owner) const {
 int32_t menuTextWidth(int node) {
   if(node<0)return 0;const auto &style=styleFor(page(),state(),node);if(!style.font)return 0;
   const char *s=state()[node].text.c_str();const size_t end=strlen(s);int64_t width=0;
-  for(size_t at=0;at<end;){const auto cp=nextCode(s,at,end);if(cp=='\n'||cp=='\r')break;width+=nice_gfx::detail::monoAdvance(*style.font,cp)*style.fontSize;}
+  for(size_t at=0;at<end;){const auto cp=nextCode(s,at,end);if(cp=='\n'||cp=='\r')break;width+=nice_gfx::detail::monoAdvance(*style.font,cp,style.fontSize)*style.fontSize;}
   return int32_t(std::min<int64_t>(INT32_MAX,width));
 }
 bool menuMarqueeText(int node) const {

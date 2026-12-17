@@ -87,7 +87,7 @@ class TileCanvas : public NICE_GFX {
     bottom=_vpH<tile_.y+tile_.height?_vpH:tile_.y+tile_.height;
     return data_ && !_vpOoB && right>left && bottom>top;
   }
-  // Validate this complete glyph ROI once. Native or bounded bilinear coverage
+  // Validate this complete glyph ROI once. Native or resampled coverage
   // touches the actual RGB565 underlay without per-run virtual span calls.
 #if defined(__GNUC__) && !defined(__clang__)
   __attribute__((optimize("O3")))
@@ -112,47 +112,7 @@ class TileCanvas : public NICE_GFX {
     uint16_t palette[16];const uint16_t ink=stored(foreground);
     if(opaque)for(uint8_t c=0;c<16;++c)palette[c]=stored(textCoverageColor(foreground,background,c));
     uint16_t *target=data_+size_t(y-tile_.y)*stride_+size_t(x-tile_.x);
-    if(resized){
-      const int32_t dx=int32_t(width)*2,dy=int32_t(height)*2;
-      const uint32_t den=uint32_t(dx)*dy;
-      const auto floor32=[](int32_t n,int32_t d){return n>=0?n/d:-((-n+d-1)/d);};
-      const int32_t nx=(int32_t(clip.left)*2+1)*glyph.width-width;
-      const int32_t ny=(int32_t(clip.top)*2+1)*glyph.height-height;
-      const int32_t firstSx=floor32(nx,dx);const uint32_t firstFx=uint32_t(nx-firstSx*dx);
-      int32_t sy=floor32(ny,dy);uint32_t fy=uint32_t(ny-sy*dy);
-      const int32_t stepX=int32_t(glyph.width)*2,stepY=int32_t(glyph.height)*2;
-      const int32_t quotientX=stepX/dx,quotientY=stepY/dy;
-      const uint32_t remainderX=uint32_t(stepX%dx),remainderY=uint32_t(stepY%dy);
-      const auto sample=[&](int32_t sx,int32_t yy)
-#if defined(__GNUC__) || defined(__clang__)
-          __attribute__((always_inline))
-#endif
-          {
-        if(sx<0||yy<0||sx>=glyph.width||yy>=glyph.height)return uint8_t(0);
-        const uint8_t p=uint8_t(pgm_read_byte(glyph.data+size_t(yy)*glyph.stride+uint32_t(sx)/2));
-        return uint8_t((sx&1)?p&15:p>>4);
-      };
-      for(uint16_t yy=clip.top;yy<clip.bottom;++yy){
-        int32_t sx=firstSx;uint32_t fx=firstFx;uint16_t *dst=target;
-        for(uint16_t xx=clip.left;xx<clip.right;++xx,++dst){
-          const uint32_t a=uint32_t(sample(sx,sy))*(dx-fx)+uint32_t(sample(sx+1,sy))*fx;
-          const uint32_t b=uint32_t(sample(sx,sy+1))*(dx-fx)+uint32_t(sample(sx+1,sy+1))*fx;
-          const uint8_t coverage=uint8_t((a*(dy-fy)+b*fy+den/2)/den);
-          if(opaque)*dst=palette[coverage];
-          else if(coverage==15)*dst=ink;
-          else if(coverage){
-#if defined(CONFIG_IDF_TARGET_ESP32S31)
-            *dst=paletteBlend(foreground,*dst,coverage);
-#else
-            *dst=stored(textCoverageColor(foreground,stored(*dst),coverage));
-#endif
-          }
-          sx+=quotientX;fx+=remainderX;if(fx>=uint32_t(dx)){fx-=dx;++sx;}
-        }
-        target+=stride_;sy+=quotientY;fy+=remainderY;if(fy>=uint32_t(dy)){fy-=dy;++sy;}
-      }
-      return true;
-    }
+
     const auto paint = [&](uint16_t *dst, uint8_t coverage) {
       if (opaque) *dst = palette[coverage];
       else if (coverage == 15) *dst = ink;
@@ -165,6 +125,52 @@ class TileCanvas : public NICE_GFX {
       }
     };
 
+    if(resized){
+      const auto sample=[&](int32_t sx,int32_t yy)
+#if defined(__GNUC__) || defined(__clang__)
+          __attribute__((always_inline))
+#endif
+          {
+        if(sx<0||yy<0||sx>=glyph.width||yy>=glyph.height)return uint8_t(0);
+        const uint8_t p=uint8_t(pgm_read_byte(glyph.data+size_t(yy)*glyph.stride+uint32_t(sx)/2));
+        return uint8_t((sx&1)?p&15:p>>4);
+      };
+
+      if (width == 2u * glyph.width && height == 2u * glyph.height) {
+        for (uint16_t yy = clip.top; yy < clip.bottom; ++yy) {
+          uint16_t *dst = target;
+
+          for (uint16_t xx = clip.left; xx < clip.right; ++xx)
+            paint(dst++, detail::doubleGrayCoverage(xx, yy, sample));
+
+          target += stride_;
+        }
+        return true;
+      }
+
+      const int32_t dx=int32_t(width)*2,dy=int32_t(height)*2;
+      const uint32_t den=uint32_t(dx)*dy;
+      const auto floor32=[](int32_t n,int32_t d){return n>=0?n/d:-((-n+d-1)/d);};
+      const int32_t nx=(int32_t(clip.left)*2+1)*glyph.width-width;
+      const int32_t ny=(int32_t(clip.top)*2+1)*glyph.height-height;
+      const int32_t firstSx=floor32(nx,dx);const uint32_t firstFx=uint32_t(nx-firstSx*dx);
+      int32_t sy=floor32(ny,dy);uint32_t fy=uint32_t(ny-sy*dy);
+      const int32_t stepX=int32_t(glyph.width)*2,stepY=int32_t(glyph.height)*2;
+      const int32_t quotientX=stepX/dx,quotientY=stepY/dy;
+      const uint32_t remainderX=uint32_t(stepX%dx),remainderY=uint32_t(stepY%dy);
+      for(uint16_t yy=clip.top;yy<clip.bottom;++yy){
+        int32_t sx=firstSx;uint32_t fx=firstFx;uint16_t *dst=target;
+        for(uint16_t xx=clip.left;xx<clip.right;++xx){
+          const uint32_t a=uint32_t(sample(sx,sy))*(dx-fx)+uint32_t(sample(sx+1,sy))*fx;
+          const uint32_t b=uint32_t(sample(sx,sy+1))*(dx-fx)+uint32_t(sample(sx+1,sy+1))*fx;
+          const uint8_t coverage=uint8_t((a*(dy-fy)+b*fy+den/2)/den);
+          paint(dst++, coverage);
+          sx+=quotientX;fx+=remainderX;if(fx>=uint32_t(dx)){fx-=dx;++sx;}
+        }
+        target+=stride_;sy+=quotientY;fy+=remainderY;if(fy>=uint32_t(dy)){fy-=dy;++sy;}
+      }
+      return true;
+    }
     for (uint16_t sy = clip.top; sy < clip.bottom; ++sy) {
       const uint8_t *source = glyph.data + size_t(sy) * glyph.stride;
       uint16_t *dst = target;

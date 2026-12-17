@@ -17,7 +17,7 @@ size_t NICE_GFX::write(uint8_t utf8)
     cursor_x = 0;
     cursor_y += lineHeight;
   } else if (code >= 32 && code != 127) {
-    const int32_t advance = nice_gfx::detail::monoAdvance(*_monoFont, code) * textsize;
+    const int32_t advance = nice_gfx::detail::monoAdvance(*_monoFont, code, textsize) * textsize;
     if (textwrapX && cursor_x + advance > width()) {
       cursor_x = 0;
       cursor_y += lineHeight;
@@ -177,12 +177,28 @@ int16_t NICE_GFX::drawChar(uint16_t uniCode, int32_t x, int32_t y)
 {
   if (!_monoFont) return 0;
   const nice_gfx::MonoFont *mono = _monoFont;
+  const nice_gfx::MonoFont *fallback = nice_gfx::detail::monoFallback(*mono, uniCode);
+
+  if (fallback && !fallback->outline) {
+    // Nearest-neighbor resampling to the primary font's square em keeps CJK
+    // text the same height at every integer scale, including small fonts.
+    const uint8_t *data = nice_gfx::detail::monoGlyphExact(*fallback, uniCode);
+    const nice_gfx::TextGlyph image = {data, fallback->width, fallback->height,
+      nice_gfx::detail::monoStride(*fallback), fallback->bitsPerPixel == 4 ?
+      nice_gfx::TextEncoding::Coverage4 : nice_gfx::TextEncoding::Rows};
+    renderTextGlyph(image, x, y, textcolor, textbgcolor, textsize, textcolor != textbgcolor,
+                    mono->height, mono->height);
+    return mono->height * textsize;
+  }
+
+  if (fallback) mono = fallback;
+
   if (mono->outline) {
     const uint8_t *entry = nice_gfx::detail::monoGlyph(*mono, uniCode);
     if (!entry) return 0;
 
     const int px = mono->width;
-    const int advance = nice_gfx::detail::outlineAdvance(mono->bitmap, entry, px) * textsize;
+    const int advance = nice_gfx::detail::outlineAdvance(mono->bitmap, entry, px, textsize) * textsize;
     const int64_t origin = int64_t(x) + nice_gfx::detail::outlineLeft(mono->bitmap, px) * textsize;
     const uint16_t width = uint16_t(nice_gfx::detail::outlineWidth(mono->bitmap, px));
     int32_t l, t, r, b;
@@ -260,7 +276,7 @@ int16_t NICE_GFX::drawChar(uint16_t uniCode, int32_t x, int32_t y)
           (*static_cast<decltype(emit) *>(context))(line, row);
         }, &emit);
     } else {
-      uint8_t row[48];
+      uint8_t row[nice_gfx::detail::outlineRowBytes];
 
       for (int line = first; line < last; ++line) {
         if (mask.data) {
@@ -279,17 +295,6 @@ int16_t NICE_GFX::drawChar(uint16_t uniCode, int32_t x, int32_t y)
 
     if (stream) endPanelWrite();
     return advance;
-  }
-  if (const nice_gfx::MonoFont *fallback = nice_gfx::detail::monoFallback(*mono, uniCode)) {
-    // Nearest-neighbor resampling to the primary font's square em keeps CJK
-    // text the same height at every integer scale, including small fonts.
-    const uint8_t *data = nice_gfx::detail::monoGlyphExact(*fallback, uniCode);
-    const nice_gfx::TextGlyph image = {data, fallback->width, fallback->height,
-      nice_gfx::detail::monoStride(*fallback), fallback->bitsPerPixel == 4 ?
-      nice_gfx::TextEncoding::Coverage4 : nice_gfx::TextEncoding::Rows};
-    renderTextGlyph(image, x, y, textcolor, textbgcolor, textsize, textcolor != textbgcolor,
-                    mono->height, mono->height);
-    return mono->height * textsize;
   }
   const uint8_t *data = nice_gfx::detail::monoGlyph(*mono, uniCode);
   if (!data) return 0;

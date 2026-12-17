@@ -628,7 +628,7 @@ void paintTransformedNode(int i,Rect clipped,const DirtyRect &area,uint16_t *pix
       return;
     }
   }
-  uint8_t iconRow[64];
+  uint8_t iconRow[128];
   int32_t decodedIconY = -1;
   for(int32_t y=clipped.y;y<clipped.y+clipped.height;++y){
     int64_t localX,localY;inverse.point(box,clipped.x,y,localX,localY);

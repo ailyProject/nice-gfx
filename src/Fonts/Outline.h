@@ -6,7 +6,7 @@
 #include <avr/pgmspace.h>
 #endif
 
-#define NICE_GFX_OUTLINE_FONT_VERSION 1
+#define NICE_GFX_OUTLINE_FONT_VERSION 3
 
 namespace nice_gfx {
 namespace detail {
@@ -38,10 +38,14 @@ inline const uint8_t *outlineEntry(const uint8_t *font, uint16_t code) {
   return nullptr;
 }
 
-inline uint8_t outlineAdvance(const uint8_t *font, const uint8_t *entry, uint8_t px) {
+inline uint8_t outlineAdvance(const uint8_t *font, const uint8_t *entry, uint8_t px, uint8_t scale) {
+  // An enlarged logical glyph is already scaled by its caller. Only a
+  // high-density outline needs its advance rounded in logical pixels first.
+  const int ratio = scale > 1 ? 1 : NICE_GFX_PIXEL_RATIO;
   const int em = outlineByte(font + 2);
-  const int logical = px / NICE_GFX_PIXEL_RATIO;
-  return uint8_t(devicePixels((int(outlineByte(entry + 2)) * logical + em / 2) / em));
+  const int logical = px / ratio;
+
+  return uint8_t(((int(outlineByte(entry + 2)) * logical + em / 2) / em) * ratio);
 }
 
 inline int outlineLeft(const uint8_t *font, int px) {
@@ -54,7 +58,16 @@ inline int outlineWidth(const uint8_t *font, int px) {
   return ((255 - outlineByte(font + 3)) * px + em - 1) / em - outlineLeft(font, px);
 }
 
-inline int outlineHeight(int px) { return px + (px * 3 + 9) / 10; }
+constexpr int outlineHeight(int px) { return px + (px * 3 + 9) / 10; }
+
+constexpr int maxOutlineSize = 120;
+constexpr int maxOutlineWidth = 160; // Includes left and right overhangs.
+constexpr int outlineRowBytes = (maxOutlineWidth + 1) / 2;
+
+inline bool validOutlineSize(const uint8_t *font, int px) {
+  // The 4x6 bitmap font needs a 4px fallback. Authored outlines start at 8px.
+  return px >= 4 && px <= maxOutlineSize && outlineByte(font + 2) && outlineWidth(font, px) <= maxOutlineWidth;
+}
 
 // Traverse the path once for each batch of vertical subsamples.
 #ifndef NICE_GFX_OUTLINE_BATCH
@@ -91,17 +104,24 @@ struct OutlineBounds {
   bool empty() const { return x0 >= x1 || y0 >= y1; }
 };
 
+// Origin is measured in eighths of a pixel times em. A font uses a
+// baseline, while a fitted icon centers its view box on the same grid.
+struct OutlineGrid {
+  int px, em, width;
+  int32_t originX, originY;
+};
+
 // Temporary index for one visible run of scanlines. Store vertex offsets
 // instead of pointers. Oversized or fragmented paths use the original walker.
 struct OutlineScan {
   struct Edge { uint8_t from, to, next, end; };
   static constexpr uint8_t none = 255;
   Edge edges[128];
-  uint8_t heads[84], active = none;
+  uint8_t heads[outlineHeight(maxOutlineSize)], active = none;
 
-  bool prepare(const uint8_t *font, const uint8_t *entry, int px, int first, int last) {
-    const int em = outlineByte(font + 2), base = em + outlineByte(font + 4);
-    const uint8_t *path = outlinePath(font, entry);
+  bool prepare(const uint8_t *path, const OutlineGrid &grid, int first, int last) {
+    const int em = grid.em, px = grid.px;
+    if (last > int(sizeof(heads))) return false;
     int used = 0;
     for (int y = first; y < last; ++y) heads[y] = none;
 
@@ -116,8 +136,8 @@ struct OutlineScan {
         if (a == b) continue;
 
         // First and last rows whose four subpixel samples can cross this edge.
-        const int top = (base - (a > b ? a : b)) * px * 8;
-        const int bottom = (base - (a < b ? a : b)) * px * 8;
+        const int32_t top = grid.originY - int32_t(a > b ? a : b) * px * 8;
+        const int32_t bottom = grid.originY - int32_t(a < b ? a : b) * px * 8;
         if (bottom <= first * 8 * em || top >= last * 8 * em) continue;
 
         const int begin = top <= first * 8 * em ? first : (top + em) / (8 * em);
@@ -143,20 +163,18 @@ struct OutlineScan {
   }
 };
 
-inline bool rasterOutlineRow(const uint8_t *font, const uint8_t *entry, int px, int y,
-                             uint8_t *packed, const OutlineScan *scan) {
-  const int em = outlineByte(font + 2);
-  const int xo = outlineByte(font + 3), yo = outlineByte(font + 4);
-  const int width = outlineWidth(font, px), left = outlineLeft(font, px);
-  const uint8_t *path = outlinePath(font, entry);
-  uint8_t row[96] = {};
+template<int capacity>
+inline bool rasterPathRow(const uint8_t *path, const OutlineGrid &grid, int y,
+                          uint8_t *packed, const OutlineScan *scan) {
+  const int em = grid.em, px = grid.px, width = grid.width;
+  uint8_t row[capacity] = {};
 
   for (int group = 0; group < 4; group += NICE_GFX_OUTLINE_BATCH) {
     // Pack subpixel x and winding direction in one word.
     uint16_t hits[NICE_GFX_OUTLINE_BATCH][32];
     int counts[NICE_GFX_OUTLINE_BATCH] = {};
 
-    const int32_t top = int32_t(yo) * px * 8 - int32_t((y - px) * 8 + group * 2 + 1) * em;
+    const int32_t top = grid.originY - int32_t(y * 8 + group * 2 + 1) * em;
     const int32_t bottom = top - (NICE_GFX_OUTLINE_BATCH - 1) * 2 * em;
 
     const auto intersect = [&](const uint8_t *last, const uint8_t *p) {
@@ -170,11 +188,11 @@ inline bool rasterOutlineRow(const uint8_t *font, const uint8_t *entry, int px, 
         if ((a > v) == (b > v)) continue;
         if (counts[sy] == 32) return false;
 
-        const int32_t x8 = int32_t(x0 - xo) * px * 8 +
+        const int32_t x8 = grid.originX + int32_t(x0) * px * 8 +
             (outlineByte(p) - x0) * (v - a) / (int(outlineByte(p + 1)) - outlineByte(last + 1));
         // Quantize intersections, not whole pixels. Four scanlines each
         // contribute 0..16 horizontal units, resolved once to an A4 mask.
-        int x = int(((x8 - left * em * 8) * 2 + em / 2) / em);
+        int x = int((x8 * 2 + em / 2) / em);
         if (x < 0) x = 0;
         if (x > width * 16) x = width * 16;
 
@@ -231,8 +249,16 @@ inline bool rasterOutlineRow(const uint8_t *font, const uint8_t *entry, int px, 
   return visible;
 }
 
+inline OutlineGrid glyphGrid(const uint8_t *font, int px) {
+  const int em = outlineByte(font + 2);
+  const int xo = outlineByte(font + 3), yo = outlineByte(font + 4);
+  const int left = outlineLeft(font, px);
+  return {px, em, outlineWidth(font, px),
+    -8 * (int32_t(xo) * px + int32_t(left) * em), 8 * int32_t(em + yo) * px};
+}
+
 inline bool outlineRow(const uint8_t *font, const uint8_t *entry, int px, int y, uint8_t *packed) {
-  return rasterOutlineRow(font, entry, px, y, packed, nullptr);
+  return rasterPathRow<maxOutlineWidth>(outlinePath(font, entry), glyphGrid(font, px), y, packed, nullptr);
 }
 
 using OutlineSink = void (*)(void *, int, const uint8_t *);
@@ -244,13 +270,15 @@ __attribute__((noinline))
 #endif
 inline void outlineRows(const uint8_t *font, const uint8_t *entry, int px, int first, int last,
                         OutlineSink sink, void *context) {
+  const uint8_t *path = outlinePath(font, entry);
+  const OutlineGrid grid = glyphGrid(font, px);
   OutlineScan scan;
-  const bool indexed = scan.prepare(font, entry, px, first, last);
-  uint8_t row[48];
+  const bool indexed = scan.prepare(path, grid, first, last);
+  uint8_t row[outlineRowBytes];
 
   for (int y = first; y < last; ++y) {
     if (indexed) scan.advance(y);
-    const bool ink = rasterOutlineRow(font, entry, px, y, row, indexed ? &scan : nullptr);
+    const bool ink = rasterPathRow<maxOutlineWidth>(path, grid, y, row, indexed ? &scan : nullptr);
     sink(context, y, ink ? row : nullptr);
   }
 }

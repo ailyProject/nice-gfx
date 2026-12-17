@@ -197,7 +197,8 @@ uint16_t switchColor(uint16_t from,uint16_t to,uint16_t position) {
 bool validFont(const MonoFont &font) {
   if(!font.bitmap||!font.count||!font.width||!font.height||font.baseline>font.height)return false;
 
-  if(font.outline)return font.width<=64&&font.height==nice_gfx::detail::outlineHeight(font.width)&&
+  if(font.outline)return nice_gfx::detail::validOutlineSize(font.bitmap,font.width)&&
+      font.height==nice_gfx::detail::outlineHeight(font.width)&&
       nice_gfx::detail::outlineEntry(font.bitmap,'?');
 
   if(!font.codepoints)return font.count>=95;
@@ -3002,7 +3003,10 @@ struct View::Impl {
 
     int low=255,high=0;
     for(size_t i=0;i<length;){
-      const auto *entry=nice_gfx::detail::monoGlyph(font,nextCode(text,i,length));
+      const uint16_t code=nextCode(text,i,length);
+      if(font.fallback&&code>126)return room/2;
+
+      const auto *entry=nice_gfx::detail::monoGlyph(font,code);
       if(!entry)continue;
 
       const nice_gfx::detail::OutlineBounds bounds(font.bitmap,entry);
@@ -3062,16 +3066,16 @@ struct View::Impl {
     if (n.textBoxTrim && (v.kind == Kind::Text || v.kind == Kind::Label)) g.textY = -int32_t(nice_gfx::detail::monoTextInkTop(*style.font, s, r.width, style.fontSize)) * style.fontSize;
 
     if(n.id==snapshotMarqueeId&&snapshotMarqueeId){
-      int32_t width=0;const size_t length=strlen(s);for(size_t at=0;at<length;){const auto cp=nextCode(s,at,length);if(cp=='\n'||cp=='\r')break;width+=nice_gfx::detail::monoAdvance(*style.font,cp)*style.fontSize;}
+      int32_t width=0;const size_t length=strlen(s);for(size_t at=0;at<length;){const auto cp=nextCode(s,at,length);if(cp=='\n'||cp=='\r')break;width+=nice_gfx::detail::monoAdvance(*style.font,cp,style.fontSize)*style.fontSize;}
 
       cache.lines.push_back({0,length,width});g.lineCount=1;g.textY=std::max<int32_t>(0,(r.height-h)/2);return;
     }
 
     if(menuMotionEnabled()&&menuMotionConfig.ellipsis&&(v.kind==Kind::Button||v.kind==Kind::Checkbox||r.height<2*h)){
-      int32_t full=0;const size_t length=strlen(s);for(size_t at=0;at<length;){const auto cp=nextCode(s,at,length);if(cp=='\n'||cp=='\r')break;full+=nice_gfx::detail::monoAdvance(*style.font,cp)*style.fontSize;}
+      int32_t full=0;const size_t length=strlen(s);for(size_t at=0;at<length;){const auto cp=nextCode(s,at,length);if(cp=='\n'||cp=='\r')break;full+=nice_gfx::detail::monoAdvance(*style.font,cp,style.fontSize)*style.fontSize;}
 
-      if(full>r.width){const int32_t dot=std::max<int32_t>(1,nice_gfx::detail::monoAdvance(*style.font,'.')*style.fontSize);g.ellipsisCount=uint8_t(std::min<int32_t>(3,r.width/dot));const int32_t budget=r.width-g.ellipsisCount*dot;size_t end=0;int32_t width=0;
-        for(size_t at=0;at<length;){const size_t before=at;const auto cp=nextCode(s,at,length);const int32_t advance=nice_gfx::detail::monoAdvance(*style.font,cp)*style.fontSize;if(cp=='\n'||cp=='\r'||width+advance>budget){end=before;break;}width+=advance;end=at;}
+      if(full>r.width){const int32_t dot=std::max<int32_t>(1,nice_gfx::detail::monoAdvance(*style.font,'.',style.fontSize)*style.fontSize);g.ellipsisCount=uint8_t(std::min<int32_t>(3,r.width/dot));const int32_t budget=r.width-g.ellipsisCount*dot;size_t end=0;int32_t width=0;
+        for(size_t at=0;at<length;){const size_t before=at;const auto cp=nextCode(s,at,length);const int32_t advance=nice_gfx::detail::monoAdvance(*style.font,cp,style.fontSize)*style.fontSize;if(cp=='\n'||cp=='\r'||width+advance>budget){end=before;break;}width+=advance;end=at;}
 
         cache.lines.push_back({0,end,width+g.ellipsisCount*dot});g.lineCount=1;g.textY=std::max<int32_t>(0,(r.height-h)/2);return;}
     }
@@ -3082,7 +3086,7 @@ struct View::Impl {
       for(size_t pos=0;pos<length;) {const uint16_t cp=nextCode(s,pos,length);
         if(cp=='\n'||cp=='\r'){fits=false;break;}
 
-        const int32_t advance=nice_gfx::detail::monoAdvance(*style.font,cp)*style.fontSize;
+        const int32_t advance=nice_gfx::detail::monoAdvance(*style.font,cp,style.fontSize)*style.fontSize;
 
         if(advance>available){fits=false;break;}available-=advance;
       }
@@ -3095,7 +3099,7 @@ struct View::Impl {
 
     // Keep the visible portion of the final line; the viewport clips glyphs.
     while(i<end&&y<r.height){if(s[i]=='\r'||s[i]=='\n'){line(i);const char separator=s[i++];if(separator=='\r'&&i<end&&s[i]=='\n')++i;begin=i;width=0;y+=h;continue;}
-      size_t next=i;const uint16_t cp=nextCode(s,next,end);const int32_t w=nice_gfx::detail::monoAdvance(*style.font,cp)*style.fontSize;
+      size_t next=i;const uint16_t cp=nextCode(s,next,end);const int32_t w=nice_gfx::detail::monoAdvance(*style.font,cp,style.fontSize)*style.fontSize;
 
       if(width>0&&width+w>r.width){line(i);begin=i;width=0;y+=h;continue;}width+=w;i=next;
     }

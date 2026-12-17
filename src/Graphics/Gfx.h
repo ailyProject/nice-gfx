@@ -565,6 +565,10 @@ class NICE_GFX : public nice_gfx::PrintBase { friend class GFX_Sprite; // Sprite
   void drawPackedIcon(int32_t x, int32_t y, const nice_gfx::MonoIcon &icon,
                       uint16_t ink, uint16_t background, uint8_t scale, bool opaque);
 
+  void drawScaledIconRows(int32_t x, int32_t y, const nice_gfx::MonoIcon &icon,
+                          uint16_t ink, uint16_t background, uint8_t scale, bool opaque,
+                          int32_t top, int32_t bottom);
+
   struct FilledCell {
     int64_t left, right;
     uint16_t colors[16];

@@ -18,8 +18,7 @@ struct MonoFont {
   const uint16_t *codepoints; // nullptr for contiguous printable ASCII
   uint16_t count;
   uint8_t width, height, baseline;
-  // Optional one-level fallback. Missing glyphs retain the primary line height
-  // and use a square advance; existing six-field descriptors remain valid.
+  // One-level fallback. Outlines carry their own advance, bitmaps fit a square cell.
   const MonoFont *fallback;
   // Zero (including omitted fields) and 1 retain the original 1bpp rows.
   // 4 stores row-aligned coverage, 0..15, with the left pixel in the high nibble.
@@ -35,13 +34,13 @@ struct MonoFont {
   decltype(&detail::outlineRows) outlineRows = nullptr;
 };
 
-inline MonoFont makeOutlineFont(const uint8_t *data, uint8_t px) {
+inline MonoFont makeOutlineFont(const uint8_t *data, uint8_t px, const MonoFont *fallback = nullptr) {
   MonoFont result{};
 
-  if (!data || px < 8 || px > 64 || !detail::outlineByte(data + 2) ||
-      detail::outlineWidth(data, px) > 96) return result;
+  if (!data || !detail::validOutlineSize(data, px)) return result;
 
   result.bitmap = data;
+  result.fallback = fallback;
   result.count = detail::outlineWord(data);
   result.width = result.baseline = px;
   result.height = uint8_t(detail::outlineHeight(px));
@@ -59,7 +58,7 @@ const uint8_t *monoGlyph(const MonoFont &font, uint16_t codepoint);
 const uint8_t *monoGlyphExact(const MonoFont &font, uint16_t codepoint);
 const MonoFont *monoFallback(const MonoFont &font, uint16_t codepoint);
 
-uint8_t monoAdvance(const MonoFont &font, uint16_t codepoint);
+uint8_t monoAdvance(const MonoFont &font, uint16_t codepoint, uint8_t scale = 1);
 uint8_t monoTextInkTop(const MonoFont &font, const char *text, int32_t width, uint8_t scale);
 
 struct MonoTextInk { uint8_t top, height; };

@@ -197,7 +197,7 @@ int16_t NICE_GFX::textWidth(const char *string)
   const uint16_t length = strlen(string);
   while (n < length) {
     const uint16_t code = decodeUTF8((uint8_t *)string, &n, length - n);
-    if (code >= 32 && code != 127) width += nice_gfx::detail::monoAdvance(*_monoFont, code);
+    if (code >= 32 && code != 127) width += nice_gfx::detail::monoAdvance(*_monoFont, code, textsize);
   }
   return width * textsize;
 }

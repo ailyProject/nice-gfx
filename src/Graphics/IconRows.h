@@ -1,13 +1,14 @@
 #pragma once
 
 #include "Icon.h"
+#include "IconOutline.h"
 #include "../Fonts/FontStorage.h"
 #include <string.h>
 
 namespace nice_gfx { namespace detail {
 
 inline bool packedIcon(const MonoIcon &icon) {
-  return NICE_GFX_ENABLE_ICON_RLE && icon.bitsPerPixel == IconRle4;
+  return NICE_GFX_ENABLE_ICON_RLE && (icon.bitsPerPixel == IconRle4 || icon.bitsPerPixel == IconOutline4);
 }
 
 // Each row starts at a little-endian offset. A token carries 1..64 bytes:
@@ -21,6 +22,8 @@ inline uint16_t iconRowOffset(const MonoIcon &icon, uint16_t y) {
 }
 
 inline bool decodeIconRow(const MonoIcon &icon, uint16_t y, uint8_t *out) {
+  if (icon.bitsPerPixel == IconOutline4) return decodeIconOutlineRow(icon, y, out);
+
   const uint16_t stride = (icon.width + 1) / 2;
   const uint16_t directory = icon.height * (stride * icon.height <= 255 ? 1 : 2);
   if (y >= icon.height || stride > 64 || directory >= icon.bytes) return false;
@@ -47,7 +50,9 @@ inline bool decodeIconRow(const MonoIcon &icon, uint16_t y, uint8_t *out) {
 }
 
 inline bool validIcon(const MonoIcon &icon) {
-  if (!icon.bitmap || !icon.width || !icon.height || icon.width > 128 || icon.height > 128) return false;
+  if (!icon.bitmap || !icon.width || !icon.height) return false;
+  if (NICE_GFX_ENABLE_ICON_RLE && icon.bitsPerPixel == IconOutline4) return validIconOutline(icon);
+  if (icon.width > 128 || icon.height > 128) return false;
   if (packedIcon(icon)) {
     for (uint16_t y = 0; y < icon.height; ++y)
       if (!decodeIconRow(icon, y, nullptr)) return false;

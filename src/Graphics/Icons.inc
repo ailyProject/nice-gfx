@@ -44,8 +44,10 @@ void NICE_GFX::drawIcon(int32_t x, int32_t y, const nice_gfx::MonoIcon &icon,
 void NICE_GFX::drawPackedIcon(int32_t x, int32_t y, const nice_gfx::MonoIcon &icon,
                               uint16_t ink, uint16_t bg, uint8_t scale, bool opaque) {
   using namespace nice_gfx;
-  if (!icon.bitmap || !icon.width || !icon.height || icon.width > 128 ||
-      icon.height > 128 || !scale || scale > 8) {
+  const int limit = icon.bitsPerPixel == IconOutline4 ? 256 : 128;
+  if ((icon.bitsPerPixel == IconOutline4 && !detail::validIconOutline(icon)) ||
+      !icon.bitmap || !icon.width || !icon.height || icon.width > limit ||
+      icon.height > limit || !scale || scale > 8) {
     _runtimeStatus = Status::InvalidArgument;
     return;
   }
@@ -55,7 +57,32 @@ void NICE_GFX::drawPackedIcon(int32_t x, int32_t y, const nice_gfx::MonoIcon &ic
       int64_t(x) + _xDatum + icon.width * scale <= l) return;
 
   const uint16_t pitch = (icon.width + 1) / 2;
-  uint8_t rows[3 * 64];
+  if (icon.bitsPerPixel == IconOutline4 && scale == 1) {
+    const int64_t top = int64_t(y) + _yDatum;
+    if (top >= b || top + icon.height <= t) return;
+    const int first = top < t ? int(t - top) : 0;
+    const int last = top + icon.height > b ? int(b - top) : icon.height;
+
+    detail::iconOutlineRows(icon, first, last, [&](int line, const uint8_t *row) {
+      const TextGlyph band{row, icon.width, 1, pitch, TextEncoding::Coverage4};
+      if (int64_t(y) + line <= INT32_MAX) renderTextGlyph(band, x, y + line, ink, bg, 1, opaque);
+    });
+    return;
+  }
+
+  drawScaledIconRows(x, y, icon, ink, bg, scale, opaque, t, b);
+}
+
+// Keep the resampling buffer out of the contour scan converter's stack frame.
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+void NICE_GFX::drawScaledIconRows(int32_t x, int32_t y, const nice_gfx::MonoIcon &icon,
+                                  uint16_t ink, uint16_t bg, uint8_t scale, bool opaque,
+                                  int32_t t, int32_t b) {
+  using namespace nice_gfx;
+  const uint16_t pitch = (icon.width + 1) / 2;
+  uint8_t rows[3 * 128];
   const bool sampleNeighbors = scale > 1 && _antialiasing && supportsTextCoverage();
   const int32_t savedTop = _vpY, savedBottom = _vpH;
   for (int row = 0; row < icon.height; ++row) {
